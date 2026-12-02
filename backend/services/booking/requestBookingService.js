@@ -42,9 +42,7 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
     typeof date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
     !Number.isFinite(Date.parse(`${date}T00:00:00.000Z`)) ||
-    new Date(`${date}T00:00:00.000Z`)
-      .toISOString()
-      .slice(0, 10) !== date
+    new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) !== date
   ) {
     throw new Error("INVALID_DATE");
   }
@@ -67,7 +65,7 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
   // Fetch active services belonging to the barber's branch
   const services = await serviceRepository.findServicesByIds(
     serviceIds,
-    branchId
+    branchId,
   );
 
   if (services.length !== serviceIds.length) {
@@ -100,8 +98,7 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
   // Calculate booking end time
   const [startHour, startMin] = startTime.split(":").map(Number);
 
-  const endTotalMin =
-    startHour * 60 + startMin + totalDuration;
+  const endTotalMin = startHour * 60 + startMin + totalDuration;
 
   if (endTotalMin > 24 * 60) {
     throw new Error("INVALID_BOOKING_DURATION");
@@ -114,24 +111,26 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
   const bookingDate = new Date(`${date}T00:00:00.000Z`);
 
   // Check existing booking conflicts
-  const conflicts = await bookingRepository.findConflictingBookings(
-    barber.userId,
-    bookingDate,
+  const dateStart = bookingDate;
+  const dateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
+
+  const conflicts = await bookingRepository.findOverlappingBookings({
+    barberUserId: barber.userId,
+    dateStart,
+    dateEnd,
     startTime,
-    endTime
-  );
+    endTime,
+  });
 
   const activeConflict = conflicts.some((booking) => {
     const statusName = booking.statusId?.name;
 
-    if (
-      ["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(statusName)
-    ) {
+    if (["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(statusName)) {
       return true;
     }
 
     if (
-      statusName === "PENDING" &&
+      statusName === "PENDING_BARBER" &&
       booking.holdExpiresAt &&
       new Date(booking.holdExpiresAt) > new Date()
     ) {
@@ -146,20 +145,21 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
   }
 
   // Get pending booking status
-  const pendingStatus = await Status.findOne({
-    name: "PENDING",
-    type: "BOOKING",
-  });
+ // Get pending barber booking status
+const pendingStatus = await Status.findOne({
+  name: "PENDING_BARBER",
+  type: "BOOKING",
+  deletedAt: null,
+});
 
-  if (!pendingStatus) {
-    throw new Error("PENDING_STATUS_NOT_FOUND");
-  }
+if (!pendingStatus) {
+  throw new Error("PENDING_BARBER_STATUS_NOT_FOUND");
+}
 
   // Barber has 2 minutes to accept
   const holdExpiresAt = new Date(Date.now() + 2 * 60 * 1000);
 
-  const appointmentCode =
-    `TRM-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+  const appointmentCode = `TRM-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
 
   const depositAmount = totalAmount * 0.3;
 
@@ -181,7 +181,6 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
   });
   // Fetch populated booking details for notification
 
-
   // Notify the assigned barber
   try {
     const notificationBooking =
@@ -195,8 +194,7 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
         customer: {
           id: String(customerId),
           name: notificationBooking?.customerId?.name || "Customer",
-          profilePhoto:
-            notificationBooking?.customerId?.profilePhoto || null,
+          profilePhoto: notificationBooking?.customerId?.profilePhoto || null,
         },
 
         branch: {
@@ -214,9 +212,7 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
         status: "PENDING",
       });
 
-    console.log(
-      `New booking notification sent to barber: ${booking.barberId}`
-    );
+    console.log(`New booking notification sent to barber: ${booking.barberId}`);
   } catch (socketError) {
     console.error("Booking notification error:", socketError.message);
   }
@@ -238,5 +234,4 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
     status: "PENDING",
     message: "Booking requested. Barber has 2 minutes to accept.",
   };
-
 };

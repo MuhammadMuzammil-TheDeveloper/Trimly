@@ -1,7 +1,11 @@
 import mongoose from "mongoose";
-import { setServers } from "dns";
+import { setServers } from "node:dns";
+import Status from "../model/statusModel.js";
+import dotenv from "dotenv";
 
 setServers(["8.8.8.8", "1.1.1.1"]);
+
+dotenv.config({ path: "../../.env" });
 
 const connectDB = async () => {
   try {

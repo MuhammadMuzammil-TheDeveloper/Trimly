@@ -6,6 +6,7 @@ const getStatus = async (name, type = "BOOKING") => {
   const status = await Status.findOne({
     name,
     type,
+    deletedAt: null,
   });
 
   if (!status) {
@@ -30,7 +31,7 @@ export const acceptBooking = async (barberUserId, bookingId) => {
     throw new Error("BOOKING_NOT_FOUND");
   }
 
-  const pendingStatus = await getStatus("PENDING");
+  const pendingStatus = await getStatus("PENDING_BARBER");
 
   if (String(booking.statusId) !== String(pendingStatus._id)) {
     throw new Error("INVALID_STATE");
@@ -42,22 +43,15 @@ export const acceptBooking = async (barberUserId, bookingId) => {
   ) {
     const expiredStatus = await getStatus("EXPIRED");
 
-    await Booking.findByIdAndUpdate(
-      bookingId,
-      {
-        statusId: expiredStatus._id,
-      },
-      {
-        returnDocument: "after",
-      }
-    );
+    await Booking.findByIdAndUpdate(bookingId, {
+      statusId: expiredStatus._id,
+    });
 
     throw new Error("TIMER_EXPIRED");
   }
 
-  const acceptedStatus = await getStatus("ACCEPTED");
+  const acceptedStatus = await getStatus("PENDING_CUSTOMER");
 
-  // Customer gets 3 minutes to pay deposit
   const newHoldExpiresAt = new Date(Date.now() + 3 * 60 * 1000);
 
   const updatedBooking = await Booking.findByIdAndUpdate(
@@ -66,17 +60,14 @@ export const acceptBooking = async (barberUserId, bookingId) => {
       statusId: acceptedStatus._id,
       holdExpiresAt: newHoldExpiresAt,
     },
-    {
-      returnDocument: "after",
-    }
+    { new: true }
   );
 
   return {
     bookingId: updatedBooking._id,
-    status: "ACCEPTED",
+    status: "PENDING_CUSTOMER",
     holdExpiresAt: newHoldExpiresAt,
-    message:
-      "Booking accepted. Customer has 3 minutes to pay the deposit.",
+    message: "Booking accepted. Customer has 3 minutes to pay the deposit.",
   };
 };
 
@@ -99,7 +90,7 @@ export const rejectBooking = async (
     throw new Error("BOOKING_NOT_FOUND");
   }
 
-  const pendingStatus = await getStatus("PENDING");
+  const pendingStatus = await getStatus("PENDING_BARBER");
 
   if (String(booking.statusId) !== String(pendingStatus._id)) {
     throw new Error("INVALID_STATE");
@@ -112,10 +103,9 @@ export const rejectBooking = async (
     {
       statusId: rejectedStatus._id,
       cancelReason: reason,
+      holdExpiresAt: null,
     },
-    {
-      returnDocument: "after",
-    }
+    { new: true }
   );
 
   return {
@@ -141,7 +131,7 @@ export const payDeposit = async (customerId, bookingId) => {
     throw new Error("BOOKING_NOT_FOUND");
   }
 
-  const acceptedStatus = await getStatus("ACCEPTED");
+  const acceptedStatus = await getStatus("PENDING_CUSTOMER");
 
   if (String(booking.statusId) !== String(acceptedStatus._id)) {
     throw new Error("INVALID_STATE");
@@ -153,32 +143,25 @@ export const payDeposit = async (customerId, bookingId) => {
   ) {
     const expiredStatus = await getStatus("EXPIRED");
 
-    await Booking.findByIdAndUpdate(
-      bookingId,
-      {
-        statusId: expiredStatus._id,
-      },
-      {
-        returnDocument: "after",
-      }
-    );
+    await Booking.findByIdAndUpdate(bookingId, {
+      statusId: expiredStatus._id,
+      holdExpiresAt: null,
+    });
 
     throw new Error("TIMER_EXPIRED");
   }
 
   const confirmedStatus = await getStatus("CONFIRMED");
 
-  // Payment confirmation should happen only
-  // after the payment provider verifies the deposit.
+  // IMPORTANT:
+  // Call this function only after payment provider verification.
   const updatedBooking = await Booking.findByIdAndUpdate(
     bookingId,
     {
       statusId: confirmedStatus._id,
       holdExpiresAt: null,
     },
-    {
-      returnDocument: "after",
-    }
+    { new: true }
   );
 
   return {
