@@ -18,7 +18,6 @@ import UpdatePasswordScreen from '../screens/Auth/UpdatePasswordScreen';
 
 import Colors from '../constants/Colors';
 import LeaveModal from '../components/Barber/LeaveModal';
-import LeaveModal from '../components/Barber/LeaveModal';
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
 
 const Tab = createBottomTabNavigator();

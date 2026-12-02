@@ -1,4 +1,3 @@
-
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 
@@ -31,36 +30,60 @@ export const acceptBooking = async (barberUserId, bookingId) => {
     throw new Error("BOOKING_NOT_FOUND");
   }
 
+<<<<<<< HEAD
+=======
+  // FIX: PENDING_BARBER (not PENDING)
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   const pendingStatus = await getStatus("PENDING_BARBER");
 
   if (String(booking.statusId) !== String(pendingStatus._id)) {
     throw new Error("INVALID_STATE");
   }
 
-  if (
-    !booking.holdExpiresAt ||
-    new Date(booking.holdExpiresAt) <= new Date()
-  ) {
+  if (!booking.holdExpiresAt || new Date(booking.holdExpiresAt) <= new Date()) {
     const expiredStatus = await getStatus("EXPIRED");
 
+<<<<<<< HEAD
     await Booking.findByIdAndUpdate(bookingId, {
       statusId: expiredStatus._id,
     });
+=======
+    await Booking.findByIdAndUpdate(
+      bookingId,
+      {
+        statusId: expiredStatus._id,
+      },
+      {
+        returnDocument: "after",
+      },
+    );
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
     throw new Error("TIMER_EXPIRED");
   }
 
+<<<<<<< HEAD
   const acceptedStatus = await getStatus("PENDING_CUSTOMER");
+=======
+  // FIX: PENDING_CUSTOMER (not ACCEPTED)
+  const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
   const newHoldExpiresAt = new Date(Date.now() + 3 * 60 * 1000);
 
   const updatedBooking = await Booking.findByIdAndUpdate(
     bookingId,
     {
-      statusId: acceptedStatus._id,
+      statusId: pendingCustomerStatus._id,
       holdExpiresAt: newHoldExpiresAt,
     },
+<<<<<<< HEAD
     { new: true }
+=======
+    {
+      returnDocument: "after",
+    },
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   );
 
   return {
@@ -75,11 +98,7 @@ export const acceptBooking = async (barberUserId, bookingId) => {
 // REJECT BOOKING
 // ==========================================
 
-export const rejectBooking = async (
-  barberUserId,
-  bookingId,
-  reason
-) => {
+export const rejectBooking = async (barberUserId, bookingId, reason) => {
   const booking = await Booking.findOne({
     _id: bookingId,
     barberId: barberUserId,
@@ -90,6 +109,10 @@ export const rejectBooking = async (
     throw new Error("BOOKING_NOT_FOUND");
   }
 
+<<<<<<< HEAD
+=======
+  // FIX: PENDING_BARBER (not PENDING)
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   const pendingStatus = await getStatus("PENDING_BARBER");
 
   if (String(booking.statusId) !== String(pendingStatus._id)) {
@@ -105,7 +128,13 @@ export const rejectBooking = async (
       cancelReason: reason,
       holdExpiresAt: null,
     },
+<<<<<<< HEAD
     { new: true }
+=======
+    {
+      returnDocument: "after",
+    },
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   );
 
   return {
@@ -131,22 +160,36 @@ export const payDeposit = async (customerId, bookingId) => {
     throw new Error("BOOKING_NOT_FOUND");
   }
 
+<<<<<<< HEAD
   const acceptedStatus = await getStatus("PENDING_CUSTOMER");
+=======
+  // FIX: PENDING_CUSTOMER (not ACCEPTED)
+  const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
-  if (String(booking.statusId) !== String(acceptedStatus._id)) {
+  if (String(booking.statusId) !== String(pendingCustomerStatus._id)) {
     throw new Error("INVALID_STATE");
   }
 
-  if (
-    !booking.holdExpiresAt ||
-    new Date(booking.holdExpiresAt) <= new Date()
-  ) {
+  if (!booking.holdExpiresAt || new Date(booking.holdExpiresAt) <= new Date()) {
     const expiredStatus = await getStatus("EXPIRED");
 
+<<<<<<< HEAD
     await Booking.findByIdAndUpdate(bookingId, {
       statusId: expiredStatus._id,
       holdExpiresAt: null,
     });
+=======
+    await Booking.findByIdAndUpdate(
+      bookingId,
+      {
+        statusId: expiredStatus._id,
+      },
+      {
+        returnDocument: "after",
+      },
+    );
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
     throw new Error("TIMER_EXPIRED");
   }
@@ -161,7 +204,13 @@ export const payDeposit = async (customerId, bookingId) => {
       statusId: confirmedStatus._id,
       holdExpiresAt: null,
     },
+<<<<<<< HEAD
     { new: true }
+=======
+    {
+      returnDocument: "after",
+    },
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   );
 
   return {

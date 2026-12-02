@@ -28,6 +28,7 @@ import { timelineQuerySchema, paginationQuerySchema } from "../validation/barber
 import { leaveIdParamSchema } from "../validation/barber/paramsValidation.js";
 import { updateProfileSchema } from "../validation/barber/profileValidation.js";
 import { createScheduleRequestSchema } from "../validation/schedule/scheduleRequestValidation.js";
+import { getBarberBookingRequestDetails } from "../controller/bookingController.js";
 
 const router = express.Router();
 
@@ -53,7 +54,10 @@ router.get("/schedule/my-requests", GetScheduleRequests);
 
 // Availability
 router.patch("/availability", validateBody(toggleAvailabilitySchema), ToggleAvailability);
-
+router.get(
+  "/booking-requests/:bookingId",
+  getBarberBookingRequestDetails
+);
 // Leaves
 router.post("/leaves", validateBody(addLeaveSchema), AddLeave);
 router.get("/leaves", GetLeaves);

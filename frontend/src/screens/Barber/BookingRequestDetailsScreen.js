@@ -153,7 +153,7 @@ const BookingRequestDetailsScreen = () => {
     });
   };
 
-  const isPending = booking?.status === 'PENDING';
+  const isPending = booking?.status === 'PENDING_BARBER';
 
   // Accept booking
   const handleAccept = () => {

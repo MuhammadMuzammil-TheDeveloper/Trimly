@@ -110,6 +110,7 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
 
   const bookingDate = new Date(`${date}T00:00:00.000Z`);
 
+<<<<<<< HEAD
   // Check existing booking conflicts
   const dateStart = bookingDate;
   const dateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
@@ -121,16 +122,45 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
     startTime,
     endTime,
   });
+=======
+  // FIX: Correct function name + object args
+  const bookingDateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
+  const conflicts = await bookingRepository.findOverlappingBookings({
+    barberUserId: barber.userId,
+    dateStart: bookingDate,
+    dateEnd: bookingDateEnd,
+    startTime,
+    endTime,
+  });
+
+  // FIX: Correct status names + added missing statuses
   const activeConflict = conflicts.some((booking) => {
     const statusName = booking.statusId?.name;
 
+<<<<<<< HEAD
     if (["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(statusName)) {
+=======
+    if (
+      [
+        "CONFIRMED",
+        "IN_PROGRESS",
+        "COMPLETED",
+        "PENDING_CUSTOMER_RESCHEDULE",
+        "PENDING_BARBER_APPROVAL",
+      ].includes(statusName)
+    ) {
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
       return true;
     }
 
     if (
+<<<<<<< HEAD
       statusName === "PENDING_BARBER" &&
+=======
+      ["PENDING_BARBER", "PENDING_CUSTOMER"].includes(statusName) &&
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
       booking.holdExpiresAt &&
       new Date(booking.holdExpiresAt) > new Date()
     ) {
@@ -140,10 +170,22 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
     return false;
   });
 
-  if (activeConflict) {
-    throw new Error("SLOT_NOT_AVAILABLE");
-  }
+    if (activeConflict) {
+      // FIX: Instead of throwing error, add to queue
+      const queueService = await import("./queueService.js");
+      const queueResult = await queueService.addToQueue({
+        barberId: barber.userId,
+        branchId,
+        customerId,
+        bookingDate,
+        startTime,
+        endTime,
+        serviceIds,
+      });
+      return queueResult;
+    }
 
+<<<<<<< HEAD
   // Get pending booking status
  // Get pending barber booking status
 const pendingStatus = await Status.findOne({
@@ -151,6 +193,13 @@ const pendingStatus = await Status.findOne({
   type: "BOOKING",
   deletedAt: null,
 });
+=======
+  // FIX: PENDING_BARBER (not PENDING)
+  const pendingStatus = await Status.findOne({
+    name: "PENDING_BARBER",
+    type: "BOOKING",
+  });
+>>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
 if (!pendingStatus) {
   throw new Error("PENDING_BARBER_STATUS_NOT_FOUND");
@@ -209,7 +258,7 @@ if (!pendingStatus) {
         totalAmount,
         depositAmount,
         holdExpiresAt: booking.holdExpiresAt,
-        status: "PENDING",
+        status: "PENDING_BARBER",
       });
 
     console.log(`New booking notification sent to barber: ${booking.barberId}`);
@@ -231,7 +280,7 @@ if (!pendingStatus) {
     totalAmount,
     depositAmount,
     holdExpiresAt,
-    status: "PENDING",
+    status: "PENDING_BARBER",
     message: "Booking requested. Barber has 2 minutes to accept.",
   };
 };
