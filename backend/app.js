@@ -1,4 +1,3 @@
-
 import "./config/env.js";
 import express from "express";
 import cors from "cors";
@@ -15,6 +14,9 @@ import barberRoute from "./route/barberRoute.js";
 import reviewRoutes from "./route/reviewRoute.js";
 import ownerRoute from "./route/ownerRoute.js";
 
+// NEW IMPORT
+import chatRoute from "./route/chatRoute.js";
+
 const app = express();
 const httpServer = http.createServer(app);
 
@@ -27,6 +29,9 @@ app.use("/api/bookings", bookingRoute);
 app.use("/api/barber", barberRoute);
 app.use("/api/owner", ownerRoute);
 app.use("/api/reviews", reviewRoutes);
+
+// NEW ROUTE
+app.use("/api/chat", chatRoute);
 
 app.use("/auth", authRoutes);
 
@@ -43,6 +48,6 @@ connectDB().then(() => {
   initializeSocket(httpServer);
 
   httpServer.listen(PORT, () => {
-    console.log(`🚀 Server running on port ${PORT}`);
+    console.log(`Server running on port ${PORT}`);
   });
 });
