@@ -110,22 +110,8 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
 
   const bookingDate = new Date(`${date}T00:00:00.000Z`);
 
-<<<<<<< HEAD
-  // Check existing booking conflicts
-  const dateStart = bookingDate;
-  const dateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
-
-  const conflicts = await bookingRepository.findOverlappingBookings({
-    barberUserId: barber.userId,
-    dateStart,
-    dateEnd,
-    startTime,
-    endTime,
-  });
-=======
   // FIX: Correct function name + object args
   const bookingDateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
   const conflicts = await bookingRepository.findOverlappingBookings({
     barberUserId: barber.userId,
@@ -139,9 +125,6 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
   const activeConflict = conflicts.some((booking) => {
     const statusName = booking.statusId?.name;
 
-<<<<<<< HEAD
-    if (["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(statusName)) {
-=======
     if (
       [
         "CONFIRMED",
@@ -151,16 +134,11 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
         "PENDING_BARBER_APPROVAL",
       ].includes(statusName)
     ) {
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
       return true;
     }
 
     if (
-<<<<<<< HEAD
-      statusName === "PENDING_BARBER" &&
-=======
       ["PENDING_BARBER", "PENDING_CUSTOMER"].includes(statusName) &&
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
       booking.holdExpiresAt &&
       new Date(booking.holdExpiresAt) > new Date()
     ) {
@@ -185,21 +163,11 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
       return queueResult;
     }
 
-<<<<<<< HEAD
-  // Get pending booking status
- // Get pending barber booking status
-const pendingStatus = await Status.findOne({
-  name: "PENDING_BARBER",
-  type: "BOOKING",
-  deletedAt: null,
-});
-=======
   // FIX: PENDING_BARBER (not PENDING)
   const pendingStatus = await Status.findOne({
     name: "PENDING_BARBER",
     type: "BOOKING",
   });
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
 if (!pendingStatus) {
   throw new Error("PENDING_BARBER_STATUS_NOT_FOUND");

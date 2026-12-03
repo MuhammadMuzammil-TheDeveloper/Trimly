@@ -93,6 +93,49 @@ export const getProfile = async (req, res) => {
   }
 };
 
+export const RefreshToken = async (req, res) => {
+  try {
+    const { refreshToken } = req.body;
+    if (!refreshToken) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "REFRESH_TOKEN_REQUIRED",
+          message: "Refresh token required",
+        },
+      });
+    }
+
+    const result = await tokenService.refreshAccessToken(refreshToken, {
+      ip: req.ip,
+      userAgent: req.headers["user-agent"],
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Token refreshed",
+      data: result,
+    });
+  } catch (error) {
+    if (
+      error.message === "INVALID_REFRESH_TOKEN" ||
+      error.message === "TOKEN_REVOKED"
+    ) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: error.message,
+          message: "Invalid or revoked refresh token",
+        },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
 export const ForgotPassword = async (req, res) => {
   try {
     const { email } = req.body;

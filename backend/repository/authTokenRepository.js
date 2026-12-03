@@ -16,3 +16,10 @@ export const revokeAuthToken = async (refreshTokenHash) => {
     },
   );
 };
+
+export const findByHash = async (hash) => {
+  return await AuthToken.findOne({
+    refreshTokenHash: hash,
+    deletedAt: null,
+  });
+};
