@@ -4,6 +4,9 @@ import * as serviceRepository from "../../repository/serviceRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 
+const BOOKING_DURATION_MINUTES = 60;
+const SLOT_INTERVAL_MINUTES = 60;
+
 const createError = (message, statusCode = 400) => {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -131,7 +134,7 @@ export const getBarberAvailability = async (barberId, query = {}) => {
     throw createError("Service does not belong to barber's salon");
   }
 
-  const duration = service.durationMinutes;
+  const duration = BOOKING_DURATION_MINUTES;
 
   if (!Number.isInteger(duration) || duration < 5) {
     throw createError("Invalid service duration", 500);
@@ -205,10 +208,10 @@ export const getBarberAvailability = async (barberId, query = {}) => {
   const availableSlots = [];
 
   for (
-    let start = workStart;
-    start + duration <= workEnd;
-    start += 15
-  ) {
+  let start = workStart;
+  start + duration <= workEnd;
+  start += SLOT_INTERVAL_MINUTES
+) { 
     const end = start + duration;
 
     // Skip past slots for today
