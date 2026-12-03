@@ -4,7 +4,7 @@ import * as barberProfileRepository from "../../repository/barberProfileReposito
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as barberLeaveRepository from "../../repository/barberLeaveRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
-import { calculateCustomerRiskScore } from "../customer/riskStoreService.js"; 
+import { calculateCustomerRiskScore } from "../customer/riskStoreService.js";
 
 export const getBarberDailyTimeline = async (barberUserId, dateString) => {
   const profile =
@@ -107,22 +107,17 @@ export const getBarberUpcomingBookings = async (barberUserId, query = {}) => {
     throw new Error("INVALID_PAGINATION");
   }
 
-  const activeStatuses = await Status.find({
+  const confirmedStatus = await Status.findOne({
     type: "BOOKING",
-    name: {
-      $in: [
-        "PENDING",
-        "PENDING_BARBER",
-        "PENDING_CUSTOMER",
-        "PENDING_CUSTOMER_RESCHEDULE",
-        "PENDING_BARBER_APPROVAL",
-        "CONFIRMED",
-        "IN_PROGRESS",
-      ],
-    },
+    name: "CONFIRMED",
+    deletedAt: null,
   }).select("_id");
 
-  const statusIds = activeStatuses.map((s) => s._id);
+  if (!confirmedStatus) {
+    throw new Error("CONFIRMED_STATUS_NOT_FOUND");
+  }
+
+  const statusIds = [confirmedStatus._id];
 
   const now = new Date();
   const karachiDate = new Intl.DateTimeFormat("en-CA", {

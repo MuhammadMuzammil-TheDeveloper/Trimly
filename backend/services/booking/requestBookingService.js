@@ -1,6 +1,5 @@
 
 import mongoose from "mongoose";
-import { randomUUID } from "node:crypto";
 
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
@@ -193,16 +192,10 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
   // Barber has 2 minutes to accept
   const holdExpiresAt = new Date(Date.now() + 2 * 60 * 1000);
 
-  const appointmentCode = `TRM-${randomUUID()
-    .replaceAll("-", "")
-    .slice(0, 12)
-    .toUpperCase()}`;
-
   const depositAmount = totalAmount * 0.3;
 
   // Create booking
   const booking = await bookingRepository.createPendingBooking({
-    appointmentCode,
     customerId,
     barberId: barber.userId,
     branchId,
@@ -226,7 +219,6 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
       .to(`barber:${String(booking.barberId)}`)
       .emit("booking:new-request", {
         bookingId: String(booking._id),
-        appointmentCode: booking.appointmentCode,
 
         customer: {
           id: String(customerId),
@@ -259,7 +251,6 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
 
   return {
     bookingId: booking._id,
-    appointmentCode: booking.appointmentCode,
     customerId,
     barberId: barber.userId,
     barberProfileId,

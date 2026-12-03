@@ -1,6 +1,7 @@
 
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
+import { randomUUID } from "node:crypto";
 
 const getStatus = async (name, type = "BOOKING") => {
   const status = await Status.findOne({
@@ -152,15 +153,33 @@ export const payDeposit = async (customerId, bookingId) => {
 
   const confirmedStatus = await getStatus("CONFIRMED");
 
-  // Call only after payment provider verification.
-  const updatedBooking = await Booking.findByIdAndUpdate(
-    bookingId,
+  // Generate appointment code after successful payment verification.
+  const appointmentCode = `TRM-${randomUUID()
+    .replaceAll("-", "")
+    .slice(0, 12)
+    .toUpperCase()}`;
+
+  // Confirm booking and save appointment code.
+  const updatedBooking = await Booking.findOneAndUpdate(
     {
-      statusId: confirmedStatus._id,
-      holdExpiresAt: null,
+      _id: bookingId,
+      customerId,
+      statusId: pendingCustomerStatus._id,
+      deletedAt: null,
+    },
+    {
+      $set: {
+        statusId: confirmedStatus._id,
+        appointmentCode,
+        holdExpiresAt: null,
+      },
     },
     { new: true }
   );
+
+  if (!updatedBooking) {
+    throw new Error("BOOKING_CONFIRMATION_FAILED");
+  }
 
   return {
     bookingId: updatedBooking._id,
