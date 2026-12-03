@@ -1,3 +1,4 @@
+
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 
@@ -30,10 +31,6 @@ export const acceptBooking = async (barberUserId, bookingId) => {
     throw new Error("BOOKING_NOT_FOUND");
   }
 
-<<<<<<< HEAD
-=======
-  // FIX: PENDING_BARBER (not PENDING)
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   const pendingStatus = await getStatus("PENDING_BARBER");
 
   if (String(booking.statusId) !== String(pendingStatus._id)) {
@@ -43,31 +40,19 @@ export const acceptBooking = async (barberUserId, bookingId) => {
   if (!booking.holdExpiresAt || new Date(booking.holdExpiresAt) <= new Date()) {
     const expiredStatus = await getStatus("EXPIRED");
 
-<<<<<<< HEAD
-    await Booking.findByIdAndUpdate(bookingId, {
-      statusId: expiredStatus._id,
-    });
-=======
     await Booking.findByIdAndUpdate(
       bookingId,
       {
         statusId: expiredStatus._id,
+        holdExpiresAt: null,
       },
-      {
-        returnDocument: "after",
-      },
+      { new: true }
     );
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
     throw new Error("TIMER_EXPIRED");
   }
 
-<<<<<<< HEAD
-  const acceptedStatus = await getStatus("PENDING_CUSTOMER");
-=======
-  // FIX: PENDING_CUSTOMER (not ACCEPTED)
   const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
   const newHoldExpiresAt = new Date(Date.now() + 3 * 60 * 1000);
 
@@ -77,13 +62,7 @@ export const acceptBooking = async (barberUserId, bookingId) => {
       statusId: pendingCustomerStatus._id,
       holdExpiresAt: newHoldExpiresAt,
     },
-<<<<<<< HEAD
     { new: true }
-=======
-    {
-      returnDocument: "after",
-    },
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   );
 
   return {
@@ -109,10 +88,6 @@ export const rejectBooking = async (barberUserId, bookingId, reason) => {
     throw new Error("BOOKING_NOT_FOUND");
   }
 
-<<<<<<< HEAD
-=======
-  // FIX: PENDING_BARBER (not PENDING)
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   const pendingStatus = await getStatus("PENDING_BARBER");
 
   if (String(booking.statusId) !== String(pendingStatus._id)) {
@@ -128,13 +103,7 @@ export const rejectBooking = async (barberUserId, bookingId, reason) => {
       cancelReason: reason,
       holdExpiresAt: null,
     },
-<<<<<<< HEAD
     { new: true }
-=======
-    {
-      returnDocument: "after",
-    },
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   );
 
   return {
@@ -160,12 +129,7 @@ export const payDeposit = async (customerId, bookingId) => {
     throw new Error("BOOKING_NOT_FOUND");
   }
 
-<<<<<<< HEAD
-  const acceptedStatus = await getStatus("PENDING_CUSTOMER");
-=======
-  // FIX: PENDING_CUSTOMER (not ACCEPTED)
   const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
   if (String(booking.statusId) !== String(pendingCustomerStatus._id)) {
     throw new Error("INVALID_STATE");
@@ -174,43 +138,28 @@ export const payDeposit = async (customerId, bookingId) => {
   if (!booking.holdExpiresAt || new Date(booking.holdExpiresAt) <= new Date()) {
     const expiredStatus = await getStatus("EXPIRED");
 
-<<<<<<< HEAD
-    await Booking.findByIdAndUpdate(bookingId, {
-      statusId: expiredStatus._id,
-      holdExpiresAt: null,
-    });
-=======
     await Booking.findByIdAndUpdate(
       bookingId,
       {
         statusId: expiredStatus._id,
+        holdExpiresAt: null,
       },
-      {
-        returnDocument: "after",
-      },
+      { new: true }
     );
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
     throw new Error("TIMER_EXPIRED");
   }
 
   const confirmedStatus = await getStatus("CONFIRMED");
 
-  // IMPORTANT:
-  // Call this function only after payment provider verification.
+  // Call only after payment provider verification.
   const updatedBooking = await Booking.findByIdAndUpdate(
     bookingId,
     {
       statusId: confirmedStatus._id,
       holdExpiresAt: null,
     },
-<<<<<<< HEAD
     { new: true }
-=======
-    {
-      returnDocument: "after",
-    },
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
   );
 
   return {

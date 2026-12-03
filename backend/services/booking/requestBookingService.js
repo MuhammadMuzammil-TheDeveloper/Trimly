@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import { randomUUID } from "node:crypto";
 
@@ -50,22 +51,31 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
   // Find barber profile
   const barber =
     await barberProfileRepository.findBarberProfile(barberProfileId);
-
   if (!barber) {
     throw new Error("BARBER_NOT_FOUND");
   }
 
-  // FIX: Database uses branchId, not currentBranchId
-  const branchId = barber.currentBranchId;
+  // Database branch reference
+  
+  // Get barber's currently assigned branch
+  const branchId =
+    barber.currentBranchId?._id || barber.currentBranchId;
 
   if (!branchId || !mongoose.isValidObjectId(branchId)) {
+    console.error("Barber branch debug:", {
+      barberProfileId,
+      currentBranchId: barber.currentBranchId,
+      barberUserId: barber.userId,
+    });
+
     throw new Error("BARBER_BRANCH_NOT_FOUND");
   }
+
 
   // Fetch active services belonging to the barber's branch
   const services = await serviceRepository.findServicesByIds(
     serviceIds,
-    branchId,
+    branchId
   );
 
   if (services.length !== serviceIds.length) {
@@ -110,10 +120,11 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
 
   const bookingDate = new Date(`${date}T00:00:00.000Z`);
 
-<<<<<<< HEAD
   // Check existing booking conflicts
   const dateStart = bookingDate;
-  const dateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
+  const dateEnd = new Date(
+    bookingDate.getTime() + 24 * 60 * 60 * 1000
+  );
 
   const conflicts = await bookingRepository.findOverlappingBookings({
     barberUserId: barber.userId,
@@ -122,26 +133,11 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
     startTime,
     endTime,
   });
-=======
-  // FIX: Correct function name + object args
-  const bookingDateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
-  const conflicts = await bookingRepository.findOverlappingBookings({
-    barberUserId: barber.userId,
-    dateStart: bookingDate,
-    dateEnd: bookingDateEnd,
-    startTime,
-    endTime,
-  });
-
-  // FIX: Correct status names + added missing statuses
+  // Check active booking statuses
   const activeConflict = conflicts.some((booking) => {
     const statusName = booking.statusId?.name;
 
-<<<<<<< HEAD
-    if (["CONFIRMED", "IN_PROGRESS", "COMPLETED"].includes(statusName)) {
-=======
     if (
       [
         "CONFIRMED",
@@ -151,16 +147,12 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
         "PENDING_BARBER_APPROVAL",
       ].includes(statusName)
     ) {
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
       return true;
     }
 
+    // Pending bookings block the slot only while their timer is active
     if (
-<<<<<<< HEAD
-      statusName === "PENDING_BARBER" &&
-=======
       ["PENDING_BARBER", "PENDING_CUSTOMER"].includes(statusName) &&
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
       booking.holdExpiresAt &&
       new Date(booking.holdExpiresAt) > new Date()
     ) {
@@ -170,45 +162,41 @@ export const requestBookingWithTimer = async (customerId, payload = {}) => {
     return false;
   });
 
-    if (activeConflict) {
-      // FIX: Instead of throwing error, add to queue
-      const queueService = await import("./queueService.js");
-      const queueResult = await queueService.addToQueue({
-        barberId: barber.userId,
-        branchId,
-        customerId,
-        bookingDate,
-        startTime,
-        endTime,
-        serviceIds,
-      });
-      return queueResult;
-    }
+  // Add conflicting booking to queue
+  if (activeConflict) {
+    const queueService = await import("./queueService.js");
 
-<<<<<<< HEAD
-  // Get pending booking status
- // Get pending barber booking status
-const pendingStatus = await Status.findOne({
-  name: "PENDING_BARBER",
-  type: "BOOKING",
-  deletedAt: null,
-});
-=======
-  // FIX: PENDING_BARBER (not PENDING)
+    const queueResult = await queueService.addToQueue({
+      barberId: barber.userId,
+      branchId,
+      customerId,
+      bookingDate,
+      startTime,
+      endTime,
+      serviceIds,
+    });
+
+    return queueResult;
+  }
+
+  // Get pending barber booking status
   const pendingStatus = await Status.findOne({
     name: "PENDING_BARBER",
     type: "BOOKING",
+    deletedAt: null,
   });
->>>>>>> 0f73b6de7841c1a996a213662ec30b9b9ece5709
 
-if (!pendingStatus) {
-  throw new Error("PENDING_BARBER_STATUS_NOT_FOUND");
-}
+  if (!pendingStatus) {
+    throw new Error("PENDING_BARBER_STATUS_NOT_FOUND");
+  }
 
   // Barber has 2 minutes to accept
   const holdExpiresAt = new Date(Date.now() + 2 * 60 * 1000);
 
-  const appointmentCode = `TRM-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
+  const appointmentCode = `TRM-${randomUUID()
+    .replaceAll("-", "")
+    .slice(0, 12)
+    .toUpperCase()}`;
 
   const depositAmount = totalAmount * 0.3;
 
@@ -228,12 +216,12 @@ if (!pendingStatus) {
     isOffPeakBooking: false,
     holdExpiresAt,
   });
-  // Fetch populated booking details for notification
 
-  // Notify the assigned barber
+  // Notify assigned barber
   try {
     const notificationBooking =
       await bookingRepository.findBookingNotificationById(booking._id);
+
     getIO()
       .to(`barber:${String(booking.barberId)}`)
       .emit("booking:new-request", {
@@ -243,7 +231,8 @@ if (!pendingStatus) {
         customer: {
           id: String(customerId),
           name: notificationBooking?.customerId?.name || "Customer",
-          profilePhoto: notificationBooking?.customerId?.profilePhoto || null,
+          profilePhoto:
+            notificationBooking?.customerId?.profilePhoto || null,
         },
 
         branch: {
@@ -261,10 +250,13 @@ if (!pendingStatus) {
         status: "PENDING_BARBER",
       });
 
-    console.log(`New booking notification sent to barber: ${booking.barberId}`);
+    console.log(
+      `New booking notification sent to barber: ${booking.barberId}`
+    );
   } catch (socketError) {
     console.error("Booking notification error:", socketError.message);
   }
+
   return {
     bookingId: booking._id,
     appointmentCode: booking.appointmentCode,
