@@ -47,12 +47,14 @@ export const barberRescheduleRequest = async (
   const newDate = new Date(
     `${booking.bookingDate.toISOString().split("T")[0]}T00:00:00.000Z`,
   );
-  const conflicts = await bookingRepository.findConflictingBookings(
-    barberUserId,
-    newDate,
-    newStartTime,
-    newEndTime,
-  );
+  const dateEnd = new Date(newDate.getTime() + 24 * 60 * 60 * 1000);
+  const conflicts = await bookingRepository.findOverlappingBookings({
+    barberUserId: barberUserId,
+    dateStart: newDate,
+    dateEnd: dateEnd,
+    startTime: newStartTime,
+    endTime: newEndTime,
+  });
 
   const activeConflict = conflicts.some(
     (c) =>
