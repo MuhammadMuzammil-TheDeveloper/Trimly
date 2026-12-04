@@ -5,8 +5,6 @@ const bookingSchema = new mongoose.Schema(
     appointmentCode: {
       type: String,
       default: null,
-      unique: true,
-      sparse: true,
       uppercase: true,
       trim: true,
     },
@@ -127,7 +125,7 @@ bookingSchema.index(
       appointmentCode: { $type: "string" },
     },
     name: "unique_appointment_code",
-  },
+  }
 );
 const Booking = mongoose.model("Booking", bookingSchema);
 

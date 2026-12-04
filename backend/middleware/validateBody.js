@@ -58,7 +58,6 @@ export const validateQuery = (schema) => {
       });
     }
 
-    req.query = value;
     res.locals.validatedQuery = value;
 
     next();
