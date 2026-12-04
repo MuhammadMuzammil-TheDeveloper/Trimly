@@ -86,7 +86,7 @@ const STATUS = {
   },
 };
 
-const DONE = ['COMPLETED', 'CANCELLED', 'REJECTED'];
+const DONE = ['COMPLETED', 'CANCELLED', 'REJECTED', 'PENDING_BARBER', 'PENDING_CUSTOMER', 'EXPIRED', 'PENDING'];
 
 const formatWhen = (value) => {
   if (!value) return 'Time unavailable';

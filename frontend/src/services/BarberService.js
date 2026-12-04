@@ -40,7 +40,14 @@ const barberService = {
 
     return response.data;
   },
+  getMyProfile: async (token) => {
+    const response = await api.get(
+      '/api/barber/profile',
+      authHeader(token)
+    );
 
+    return response.data;
+  },
   // APPOINTMENT LIST APIs
 
   getUpcomingBookings: async (params = {}, token) => {
@@ -168,6 +175,20 @@ const barberService = {
     const response = await api.get(
       `/api/barber/booking-requests/${bookingId}`,
       authHeader(token)
+    );
+
+    return response.data;
+  },
+
+  // REVIEWS APIs
+
+  getBarberReviews: async (params = {}, token) => {
+    const response = await api.get(
+      '/api/reviews/barber',
+      {
+        ...authHeader(token),
+        params,
+      }
     );
 
     return response.data;

@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   View,
   Text,
@@ -12,35 +11,46 @@ import {
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-
+import React, { useEffect } from 'react';
+import useBarberStore from '../../store/useBarberStore';
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 
 export default function BarberProfileScreen({ navigation }) {
   const { user, logout } = useAuthStore();
-  console.log('ROUTES:', navigation.getState().routeNames);
-  // Barber-specific information, if available from the backend.
-  const barber = user?.barberProfile || user?.barber || {};
 
+  const {
+    barberProfile,
+    barberProfileLoading,
+    barberProfileError,
+    fetchMyProfile,
+  } = useBarberStore();
+
+  // Fetch barber profile from backend
+  useEffect(() => {
+    fetchMyProfile();
+  }, [fetchMyProfile]);
+
+  // User account information
   const name = user?.name || 'Barber';
   const email = user?.email || 'Not available';
   const phone = user?.phone || 'Not available';
   const profilePhoto = user?.profilePhoto;
 
+  // Barber profile information from API
   const salonName =
-    barber?.salon?.name ||
-    user?.salon?.name ||
-    user?.salonName ||
+    barberProfile?.currentBranchId?.name ||
     'No salon assigned';
 
-  const bio = barber?.bio || '';
-  const specialties = Array.isArray(barber?.specialties)
-    ? barber.specialties
+  const bio = barberProfile?.bio || '';
+
+  const specialties = Array.isArray(barberProfile?.specialties)
+    ? barberProfile.specialties
     : [];
 
-  const experience = barber?.experienceYears;
-  const rating = barber?.rating;
-  const reviewCount = barber?.reviewCount;
+  const rating = barberProfile?.avgRating;
+  const reviewCount = barberProfile?.ratingCount;
+  const experience = null;
 
   const showComingSoon = (feature) => {
     Alert.alert(feature, 'This feature will be available soon.');
@@ -142,6 +152,19 @@ export default function BarberProfileScreen({ navigation }) {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {barberProfileLoading && (
+          <Text style={styles.emptyText}>
+            Loading barber profile...
+          </Text>
+        )}
+
+        {barberProfileError && (
+          <TouchableOpacity onPress={fetchMyProfile}>
+            <Text style={{ color: Colors.error, marginBottom: 12 }}>
+              {barberProfileError} Tap to retry.
+            </Text>
+          </TouchableOpacity>
+        )}
         {/* Profile Hero */}
         <View style={styles.heroCard}>
           <View style={styles.orbitalRingOuter} />
@@ -222,8 +245,8 @@ export default function BarberProfileScreen({ navigation }) {
           <TouchableOpacity
             style={styles.editButton}
             onPress={() =>
-                navigation.navigate('EditCustomerProfile')
-              }
+              navigation.navigate('EditCustomerProfile')
+            }
             activeOpacity={0.85}
           >
             <Ionicons name="pencil" size={15} color={Colors.primary} />
@@ -322,7 +345,7 @@ export default function BarberProfileScreen({ navigation }) {
             title="Customer Reviews"
             description="View ratings and customer feedback"
             color="#FDF0D9"
-            onPress={() => showComingSoon('Customer Reviews')}
+            onPress={() => navigation.getParent()?.navigate('Reviews')}
           />
 
           <View style={styles.lightDivider} />
@@ -342,7 +365,7 @@ export default function BarberProfileScreen({ navigation }) {
             title="Customer Messages"
             description="Manage appointment inquiries"
             color="#F6EAF0"
-            onPress={() => showComingSoon('Customer Messages')}
+            onPress={() => navigation.navigate('Inbox')}
           />
 
           <View style={styles.lightDivider} />

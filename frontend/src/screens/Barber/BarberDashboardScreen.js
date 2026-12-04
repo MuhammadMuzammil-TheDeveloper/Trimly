@@ -194,20 +194,6 @@ export default function BarberDashboardScreen({ navigation }) {
     }
   };
 
-  /* ------------------------ Availability --------------------------- */
-
-  const handleAvailabilityChange = async (value) => {
-    if (availabilityLoading) return;
-
-    setAvailabilityLoading(true);
-
-    try {
-      await toggleAvailability(value);
-    } finally {
-      setAvailabilityLoading(false);
-    }
-  };
-
   /* -------------------------- Derived ------------------------------ */
 
   const sorted = useMemo(
@@ -282,9 +268,6 @@ export default function BarberDashboardScreen({ navigation }) {
       case 'BOOKED':
         return styles.slotBooked;
 
-      case 'BLOCKED':
-        return styles.slotBlocked;
-
       default:
         return styles.slotUnknown;
     }
@@ -310,9 +293,6 @@ export default function BarberDashboardScreen({ navigation }) {
 
       case 'BOOKED':
         return styles.slotBookedText;
-
-      case 'BLOCKED':
-        return styles.slotBlockedText;
 
       default:
         return styles.slotUnknownText;
@@ -540,17 +520,6 @@ export default function BarberDashboardScreen({ navigation }) {
                 </Text>
               </View>
 
-              <View style={styles.legendItem}>
-                <View
-                  style={[
-                    styles.legendDot,
-                    styles.legendBlocked,
-                  ]}
-                />
-                <Text style={styles.legendText}>
-                  Blocked
-                </Text>
-              </View>
             </View>
           </>
         )}
@@ -749,40 +718,6 @@ export default function BarberDashboardScreen({ navigation }) {
             </View>
           );
         })()}
-        {/* Availability */}
-        <View style={styles.availabilityCard}>
-          <View
-            style={[
-              styles.availabilityDot,
-              !isAvailable && styles.availabilityDotOff,
-            ]}
-          />
-
-          <Text style={styles.availabilityText}>
-            {isAvailable
-              ? 'Accepting bookings'
-              : 'Not accepting bookings'}
-          </Text>
-
-          <Switch
-            value={isAvailable}
-            onValueChange={handleAvailabilityChange}
-            disabled={availabilityLoading}
-            trackColor={{
-              false: Colors.border,
-              true: Colors.accent,
-            }}
-            thumbColor={Colors.white}
-          />
-
-          {availabilityLoading && (
-            <ActivityIndicator
-              size="small"
-              color={Colors.secondary}
-              style={{ marginLeft: 8 }}
-            />
-          )}
-        </View>
 
         {dashboardLoading && !refreshing ? (
           <ActivityIndicator
@@ -1136,7 +1071,7 @@ const styles = StyleSheet.create({
   greetingAvatar: {
     width: 62,
     height: 62,
-    borderRadius: 14,
+    borderRadius: 31,
     borderWidth: 1.5,
     borderColor: Colors.secondary,
   },
@@ -1145,20 +1080,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceSecondary,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-
-  /* Availability */
-  availabilityCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 14,
-    paddingVertical: 6,
-    paddingHorizontal: 14,
-    marginTop: 16,
-    marginBottom: 16,
   },
 
   availabilityDot: {
@@ -1298,11 +1219,6 @@ const styles = StyleSheet.create({
     borderColor: '#F2D8D8',
   },
 
-  slotBlocked: {
-    backgroundColor: '#FDF4D9',
-    borderColor: '#EBD9A0',
-  },
-
   slotUnknown: {
     backgroundColor: Colors.surfaceSecondary,
     borderColor: Colors.border,
@@ -1327,10 +1243,6 @@ const styles = StyleSheet.create({
 
   slotBookedText: {
     color: '#B33A3A',
-  },
-
-  slotBlockedText: {
-    color: '#8A6A12',
   },
 
   slotUnknownText: {
@@ -1364,11 +1276,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#B33A3A',
   },
 
-  legendBlocked: {
-    backgroundColor: '#8A6A12',
-  },
-
   legendText: {
+    
     color: Colors.textSecondary,
     fontSize: 10,
   },

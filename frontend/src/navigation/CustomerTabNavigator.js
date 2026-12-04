@@ -4,6 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 
+import ChatStackNavigator from './ChatStackNavigator';
 import ExploreTabNavigator from './ExploreTabNavigator';
 import CustomerProfileScreen from '../screens/Customer/Profile/CustomerProfileScreen';
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
@@ -32,9 +33,6 @@ const ProfileStackNavigator = () => {
     </ProfileStack.Navigator>
   );
 };
-
-// Temporary Inbox screen
-const InboxScreen = () => null;
 
 const CustomerTabNavigator = () => {
   return (
@@ -87,7 +85,7 @@ const CustomerTabNavigator = () => {
 
       <Tab.Screen
         name="Inbox"
-        component={InboxScreen}
+        component={ChatStackNavigator}
       />
 
       <Tab.Screen

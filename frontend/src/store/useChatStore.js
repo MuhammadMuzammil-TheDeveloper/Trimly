@@ -1,0 +1,349 @@
+
+import { create } from 'zustand';
+
+import chatService from '../services/chatService';
+import useAuthStore from './useAuthStore';
+
+const getErrorMessage = (error) => {
+  return (
+    error.response?.data?.error?.message ||
+    error.response?.data?.message ||
+    error.message ||
+    'Something went wrong.'
+  );
+};
+
+const useChatStore = create((set, get) => ({
+  // STATES
+
+  conversations: [],
+  messages: [],
+  pagination: null,
+  activeBookingId: null,
+
+  conversationsLoading: false,
+  chatLoading: false,
+  sendingMessage: false,
+  markingAsRead: false,
+
+  chatError: null,
+
+  // GET MY CONVERSATIONS
+
+  fetchMyConversations: async () => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({
+      conversationsLoading: true,
+      chatError: null,
+    });
+
+    try {
+      const res = await chatService.getMyConversations(token);
+
+      set({
+        conversations: res.data,
+        conversationsLoading: false,
+      });
+
+      return {
+        success: true,
+        data: res.data,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      set({
+        conversationsLoading: false,
+        chatError: errorMessage,
+      });
+
+      return {
+        success: false,
+        error: errorMessage,
+      };
+    }
+  },
+
+  // START OR RETRIEVE CHAT
+
+  startChat: async (bookingId) => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({ chatError: null });
+
+    try {
+      const res = await chatService.startChat(
+        bookingId,
+        token
+      );
+
+      set({
+        activeBookingId: bookingId,
+      });
+
+      return {
+        success: true,
+        data: res.data,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      set({ chatError: errorMessage });
+
+      return {
+        success: false,
+        error: errorMessage,
+      };
+    }
+  },
+
+  // GET CHAT HISTORY
+  fetchMessages: async (bookingId, params = {}) => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({
+      chatLoading: true,
+      chatError: null,
+      activeBookingId: bookingId,
+    });
+
+    try {
+      const res = await chatService.getMessages(
+        bookingId,
+        params,
+        token
+      );
+
+      set({
+        messages: res.data.messages,
+        pagination: res.data.pagination,
+        chatLoading: false,
+      });
+
+      return {
+        success: true,
+        data: res.data,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      set({
+        chatLoading: false,
+        chatError: errorMessage,
+      });
+
+      return {
+        success: false,
+        error: errorMessage,
+      };
+    }
+  },
+
+  // ADD MESSAGE (REST / SOCKET)
+
+  addMessage: (bookingId, newMessage) => {
+    if (!newMessage) return;
+    console.log('Adding message to store:', newMessage.text);
+    console.log('Active booking:', get().activeBookingId);
+    console.log('Incoming booking:', bookingId);
+    set((state) => {
+      if (state.activeBookingId !== bookingId) {
+        return state;
+      }
+
+      const alreadyExists = state.messages.some(
+        (message) =>
+          String(message._id) === String(newMessage._id)
+      );
+
+      if (alreadyExists) {
+        return state;
+      }
+
+      return {
+        messages: [...state.messages, newMessage],
+      };
+    });
+  },
+
+  // SEND MESSAGE
+  sendMessage: async (bookingId, messageData) => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({
+      sendingMessage: true,
+      chatError: null,
+    });
+
+    try {
+      const res = await chatService.sendMessage(
+        bookingId,
+        messageData,
+        token
+      );
+
+      const newMessage = res.data;
+
+      get().addMessage(bookingId, newMessage);
+
+      set({ sendingMessage: false });
+
+      return {
+        success: true,
+        data: newMessage,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      set({
+        sendingMessage: false,
+        chatError: errorMessage,
+      });
+
+      return {
+        success: false,
+        error: errorMessage,
+      };
+    }
+  },
+
+  // MARK MESSAGES AS READ
+
+  markAsRead: async (bookingId) => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({ markingAsRead: true });
+
+    try {
+      const res = await chatService.markAsRead(
+        bookingId,
+        token
+      );
+
+      set((state) => ({
+        markingAsRead: false,
+        conversations: state.conversations.map((item) => {
+          const itemBookingId =
+            item.bookingId?._id || item.bookingId;
+
+          return String(itemBookingId) === String(bookingId)
+            ? { ...item, unreadCount: 0 }
+            : item;
+        }),
+      }));
+
+      return {
+        success: true,
+        data: res.data,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      set({
+        markingAsRead: false,
+        chatError: errorMessage,
+      });
+
+      return {
+        success: false,
+        error: errorMessage,
+      };
+    }
+  },
+
+  updateConversationLastMessage: (
+    bookingId,
+    message,
+    incrementUnread = false,
+  ) => {
+    let conversationFound = false;
+
+    set((state) => {
+      const updatedConversations = state.conversations.map((item) => {
+        const itemBookingId = item.bookingId?._id || item.bookingId;
+
+        if (String(itemBookingId) !== String(bookingId)) {
+          return item;
+        }
+
+        conversationFound = true;
+
+        return {
+          ...item,
+          lastMessage:
+            message.text || (message.imageUrl ? 'Photo' : ''),
+          lastMessageAt: message.createdAt,
+          unreadCount:
+            (item.unreadCount || 0) + (incrementUnread ? 1 : 0),
+        };
+      });
+
+      updatedConversations.sort(
+        (a, b) =>
+          new Date(b.lastMessageAt || 0) -
+          new Date(a.lastMessageAt || 0),
+      );
+
+      return {
+        conversations: updatedConversations,
+      };
+    });
+
+    return conversationFound;
+  },
+
+  // CLEAR ACTIVE CHAT
+
+  clearActiveChat: () => {
+    set({
+      messages: [],
+      pagination: null,
+      activeBookingId: null,
+      chatError: null,
+    });
+  },
+
+  // CLEAR CHAT ERROR
+
+  clearChatError: () => {
+    set({ chatError: null });
+  },
+}));
+
+export default useChatStore;

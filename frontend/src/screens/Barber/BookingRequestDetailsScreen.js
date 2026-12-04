@@ -376,11 +376,6 @@ const BookingRequestDetailsScreen = () => {
           <Text style={styles.sectionTitle}>Booking Information</Text>
 
           <InfoRow
-            label="Appointment Code"
-            value={booking.appointmentCode}
-          />
-
-          <InfoRow
             label="Status"
             value={booking.status}
           />

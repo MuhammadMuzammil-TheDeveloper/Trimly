@@ -7,14 +7,15 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 
+import ChatStackNavigator from './ChatStackNavigator';
 import BarberProfileScreen from '../screens/Barber/BarberProfileScreen';
 import BarberDashboardScreen from '../screens/Barber/BarberDashboardScreen';
 import BarberAppointmentsScreen from '../screens/Barber/BarberAppointmentsScreen';
 import AppointmentDetailsScreen from '../screens/Barber/AppointmentDetailsScreen';
 import BookingRequestDetailsScreen from '../screens/Barber/BookingRequestDetailsScreen';
 import BarberScheduleScreen from '../screens/Barber/BarberScheduleScreen';
-
 import UpdatePasswordScreen from '../screens/Auth/UpdatePasswordScreen';
+import BarberReviewsScreen from '../screens/Barber/BarberReviewsScreen';
 
 import Colors from '../constants/Colors';
 import LeaveModal from '../components/Barber/LeaveModal';
@@ -108,6 +109,10 @@ const BarberTabNavigator = () => {
               iconName = 'person-outline';
               break;
 
+            case 'Inbox':
+              iconName = 'chatbubble-outline';
+              break;
+
             default:
               iconName = 'ellipse-outline';
           }
@@ -141,6 +146,11 @@ const BarberTabNavigator = () => {
         name="Profile"
         component={BarberProfileStackNavigator}
       />
+
+      <Tab.Screen
+        name="Inbox"
+        component={ChatStackNavigator}
+      />
     </Tab.Navigator>
   );
 };
@@ -165,6 +175,11 @@ const BarberNavigator = () => {
         options={{
           presentation: 'modal',
         }}
+      />
+
+      <RootStack.Screen
+        name="Reviews"
+        component={BarberReviewsScreen}
       />
     </RootStack.Navigator>
   );

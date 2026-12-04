@@ -112,11 +112,24 @@ const useBarberStore = create((set, get) => ({
   stats: EMPTY_STATS,
   isAvailable: true,
   dashboardLoading: false,
+
+  barberProfile: null,
+  barberProfileLoading: false,
+  barberProfileError: null,
   // Incoming Booking Request Details
   bookingRequestDetails: null,
   bookingRequestLoading: false,
   bookingRequestError: null,
-
+  // Reviews state
+  reviews: [],
+  reviewsStats: null,
+  reviewsTotal: 0,
+  reviewsPage: 1,
+  reviewsLimit: 10,
+  reviewsTotalPages: 1,
+  reviewsLoading: false,
+  reviewsLoadingMore: false,
+  reviewsError: null,
   // Incoming Booking Notification
   incomingBookingRequest: null,
   // Incoming Booking Notification Actions
@@ -247,12 +260,61 @@ const useBarberStore = create((set, get) => ({
       });
     }
   },
+
   clearBookingRequestDetails: () => {
     set({
       bookingRequestDetails: null,
       bookingRequestError: null,
       bookingRequestLoading: false,
     });
+  },
+  fetchMyProfile: async () => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({
+      barberProfileLoading: true,
+      barberProfileError: null,
+    });
+
+    try {
+      const res = await barberService.getMyProfile(token);
+
+      const profile = res.data;
+
+      set({
+        barberProfile: profile,
+      });
+
+      return {
+        success: true,
+        data: profile,
+      };
+    } catch (error) {
+      const message = getError(
+        error,
+        'Unable to load barber profile.'
+      );
+
+      set({
+        barberProfileError: message,
+      });
+
+      return {
+        success: false,
+        error: message,
+      };
+    } finally {
+      set({
+        barberProfileLoading: false,
+      });
+    }
   },
   // GET /api/barber/dashboard/timeline?date=YYYY-MM-DD
   fetchDailyTimeline: async (date = getLocalDateString()) => {
@@ -648,7 +710,74 @@ const useBarberStore = create((set, get) => ({
     set({ scheduleRequestError: null });
   },
 
-  // Reset store
+  // GET /api/reviews/barber?page=1&limit=10
+
+  fetchBarberReviews: async (page = 1, append = false) => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({
+      ...(append
+        ? { reviewsLoadingMore: true }
+        : { reviewsLoading: true }),
+
+      reviewsError: null,
+    });
+
+    try {
+      const res = await barberService.getBarberReviews(
+        {
+          page,
+          limit: get().reviewsLimit,
+        },
+        token
+      );
+
+      const data = res.data;
+
+      set((state) => ({
+        reviews: append
+          ? [...state.reviews, ...(data?.reviews || [])]
+          : data?.reviews || [],
+
+        reviewsStats: data?.stats || null,
+        reviewsTotal: data?.total || 0,
+        reviewsPage: data?.page || page,
+        reviewsTotalPages: data?.totalPages || 1,
+      }));
+
+      return {
+        success: true,
+        data,
+      };
+    } catch (error) {
+      const message = getError(
+        error,
+        'Unable to load reviews.'
+      );
+
+      set({
+        reviewsError: message,
+      });
+
+      return {
+        success: false,
+        error: message,
+      };
+    } finally {
+      set({
+        reviewsLoading: false,
+        reviewsLoadingMore: false,
+      });
+    }
+  },
+
   // Reset store
   reset: () =>
     set({
@@ -681,6 +810,16 @@ const useBarberStore = create((set, get) => ({
       leaveSubmitting: false,
       leaveDeletingId: null,
       leaveError: null,
+
+      reviews: [],
+      reviewsStats: null,
+      reviewsTotal: 0,
+      reviewsPage: 1,
+      reviewsLimit: 10,
+      reviewsTotalPages: 1,
+      reviewsLoading: false,
+      reviewsLoadingMore: false,
+      reviewsError: null,
     }),
 }));
 

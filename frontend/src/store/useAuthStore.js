@@ -33,9 +33,7 @@ const useAuthStore = create((set, get) => ({
         isAuthenticated: true,
       });
 
-      if (user.roles?.includes('BARBER')) {
-        connectBarberSocket(accessToken);
-      }
+      connectBarberSocket(accessToken);
 
       return { success: true, user };
     } catch (error) {
@@ -113,11 +111,8 @@ const useAuthStore = create((set, get) => ({
         token: accessToken,
         isAuthenticated: true,
       });
-
+      connectBarberSocket(accessToken);
       return { success: true, user };
-      if (user.roles?.includes('BARBER')) {
-        connectBarberSocket(accessToken);
-      }
 
     } catch (error) {
       return {
@@ -147,9 +142,7 @@ const useAuthStore = create((set, get) => ({
         isAuthenticated: true,
       });
 
-      if (user.roles?.includes('BARBER')) {
-        connectBarberSocket(token);
-      }
+      connectBarberSocket(token);
     } catch (error) {
       console.log('Session restoration failed:', error);
 
