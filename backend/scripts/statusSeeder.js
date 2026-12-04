@@ -72,6 +72,46 @@ const statuses = [
     type: "BOOKING",
     description: "Customer did not arrive",
   },
+  
+  // PAYMENT
+  { name: "PENDING", type: "PAYMENT", description: "Payment initiated" },
+  { name: "SUCCESS", type: "PAYMENT", description: "Payment successful" },
+  { name: "FAILED", type: "PAYMENT", description: "Payment failed" },
+
+  // REFUND
+  { name: "PENDING", type: "REFUND", description: "Refund initiated" },
+  { name: "PROCESSED", type: "REFUND", description: "Refund completed" },
+
+  // SCHEDULE_DAY
+  { name: "PENDING", type: "SCHEDULE_DAY", description: "Day change pending" },
+  { name: "APPROVED", type: "SCHEDULE_DAY", description: "Day approved" },
+  { name: "REJECTED", type: "SCHEDULE_DAY", description: "Day rejected" },
+  { name: "APPLIED", type: "SCHEDULE_DAY", description: "Day applied" },
+
+  // SCHEDULE_REQUEST
+  {
+    name: "PENDING_OWNER_APPROVAL",
+    type: "SCHEDULE_REQUEST",
+    description: "Waiting for owner",
+  },
+  {
+    name: "PARTIALLY_APPROVED",
+    type: "SCHEDULE_REQUEST",
+    description: "Some approved",
+  },
+  {
+    name: "FULLY_APPROVED",
+    type: "SCHEDULE_REQUEST",
+    description: "All approved",
+  },
+  { name: "REJECTED", type: "SCHEDULE_REQUEST", description: "All rejected" },
+  { name: "EXPIRED", type: "SCHEDULE_REQUEST", description: "7 days passed" },
+  { name: "APPLIED", type: "SCHEDULE_REQUEST", description: "Applied" },
+
+  // QUEUE
+  { name: "WAITING", type: "QUEUE", description: "In queue" },
+  { name: "PROMOTED", type: "QUEUE", description: "Promoted" },
+  { name: "EXPIRED", type: "QUEUE", description: "Expired" },
 ];
 
 function getDbNameFromUri(uri) {
