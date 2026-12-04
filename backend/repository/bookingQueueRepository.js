@@ -58,7 +58,7 @@ export const findQueueEntriesBySlot = async (
     statusId: waitingStatus._id,
     deletedAt: null,
   })
-    .sort({ requestedAt: 1, createdAt: 1 })
+    .sort({createdAt: 1 })
     .lean();
 };
 

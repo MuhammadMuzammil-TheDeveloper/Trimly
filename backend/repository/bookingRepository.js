@@ -423,6 +423,7 @@ export const findActiveBookingsForDay = async (barberUserId, dateString) => {
         "PENDING_BARBER",
         "PENDING_CUSTOMER",
         "PENDING_BARBER_APPROVAL",
+        "PENDING_CUSTOMER_RESCHEDULE",
       ],
     },
   }).select("_id");
@@ -557,7 +558,6 @@ export const findTodayBookingsByBarber = async (barberUserId, todayDate) => {
     type: "BOOKING",
     name: {
       $in: [
-        "PENDING",
         "PENDING_BARBER",
         "PENDING_CUSTOMER",
         "PENDING_CUSTOMER_RESCHEDULE",

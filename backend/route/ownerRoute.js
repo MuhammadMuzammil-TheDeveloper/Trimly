@@ -9,7 +9,7 @@ import {
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
-import { validateBody, validateParams } from "../middleware/validateBody.js";
+import { validateBody, validateParams, validateQuery } from "../middleware/validateBody.js";
 import { ROLES } from "../config/role.js";
 
 // Validations
