@@ -6,6 +6,7 @@ import * as branchRepository from "../../repository/branchRepository.js";
 import * as userRepository from "../../repository/userRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
+import * as bookingRepository from "../../repository/bookingRepository.js";
 import { ROLES } from "../../config/role.js";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
@@ -286,5 +287,70 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
       reason: h.reason,
     })),
     createdAt: barber.createdAt,
+  };
+};
+
+export const getBarberBookings = async (
+  ownerId,
+  barberProfileId,
+  query = {},
+) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Fetch barber profile with user info
+  const barber =
+    await barberProfileRepository.findBarberDetailById(barberProfileId);
+  if (!barber) throw new Error("BARBER_NOT_FOUND");
+
+  // 3. Verify ownership
+  if (
+    !barber.currentBranchId ||
+    String(barber.currentBranchId._id) !== String(branch._id)
+  ) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  // 4. Fetch paginated bookings
+  const result = await bookingRepository.findBookingsByBarberPaginated(
+    barber.userId._id,
+    {
+      page: query.page,
+      limit: query.limit,
+      statusName: query.status || null,
+    },
+  );
+
+  // 5. Build response
+  return {
+    barberProfileId: barber._id,
+    barberName: barber.userId?.name || "Barber",
+    total: result.total,
+    page: result.page,
+    limit: result.limit,
+    totalPages: result.totalPages,
+    bookings: result.bookings.map((b) => ({
+      _id: b._id,
+      appointmentCode: b.appointmentCode,
+      bookingDate: b.bookingDate,
+      startTime: b.startTime,
+      endTime: b.endTime,
+      status: {
+        name: b.statusId?.name || "UNKNOWN",
+      },
+      customer: {
+        name: b.customerId?.name || "Unknown",
+        phone: b.customerId?.phone || null,
+        profilePhoto: b.customerId?.profilePhoto || null,
+      },
+      services: (b.services || []).map((s) => ({
+        name: s.name,
+        price: s.price,
+        durationMinutes: s.durationMinutes,
+      })),
+      totalAmount: b.totalAmount,
+      depositAmount: b.depositAmount,
+    })),
   };
 };

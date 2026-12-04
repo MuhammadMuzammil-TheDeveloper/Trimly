@@ -241,3 +241,50 @@ export const GetBarberDetail = async (req, res) => {
     });
   }
 };
+
+export const GetBarberBookings = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const { barberProfileId } = req.params;
+    const result = await ownerSalonBarberService.getBarberBookings(
+      ownerId,
+      barberProfileId,
+      req.query,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Barber bookings fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "BRANCH_NOT_FOUND",
+          message: "No salon found for this owner",
+        },
+      });
+    }
+    if (error.message === "BARBER_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: { code: "BARBER_NOT_FOUND", message: "Barber not found" },
+      });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This barber does not belong to your salon",
+        },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};

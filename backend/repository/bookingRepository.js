@@ -617,3 +617,45 @@ export const markBookingAsNoShow = async (bookingId, barberUserId) => {
     { returnDocument: "after" },
   );
 };
+
+export const findBookingsByBarberPaginated = async (
+  barberUserId,
+  options = {},
+) => {
+  const { page = 1, limit = 10, statusName = null } = options;
+  const skip = (page - 1) * limit;
+
+  const filter = {
+    barberId: barberUserId,
+    deletedAt: null,
+  };
+
+  // Status filter (optional)
+  if (statusName) {
+    const status = await Status.findOne({ name: statusName, type: "BOOKING" });
+    if (!status) {
+      return { bookings: [], total: 0, page, limit, totalPages: 0 };
+    }
+    filter.statusId = status._id;
+  }
+
+  const [bookings, total] = await Promise.all([
+    Booking.find(filter)
+      .populate("customerId", "name phone profilePhoto")
+      .populate("statusId", "name type")
+      .populate("branchId", "name")
+      .sort({ bookingDate: -1, startTime: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    Booking.countDocuments(filter),
+  ]);
+
+  return {
+    bookings,
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
+};
