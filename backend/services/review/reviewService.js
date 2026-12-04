@@ -1,27 +1,29 @@
+import mongoose from "mongoose";
+
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as reviewRepository from "../../repository/reviewRepository.js";
+import * as branchRepository from "../../repository/branchRepository.js";
 
 export const submitReview = async (customerId, payload) => {
   const { bookingId, rating, comment } = payload;
 
-  // 1. Check booking is valid, COMPLETED, and belongs to this customer
   const booking = await bookingRepository.findCompletedBookingById(
     bookingId,
     customerId,
   );
+
   if (!booking) {
     throw new Error("INVALID_BOOKING");
   }
 
-  // 2. Check for duplicate review
   const existingReview =
     await reviewRepository.findReviewByBookingId(bookingId);
+
   if (existingReview) {
     throw new Error("ALREADY_REVIEWED");
   }
 
-  // 3. Create the Review
   const newReview = await reviewRepository.createReviewRecord({
     bookingId,
     customerId,
@@ -31,10 +33,10 @@ export const submitReview = async (customerId, payload) => {
     comment,
   });
 
-  // 4. Atomic Update Barber Rating
   const barberProfile = await barberProfileRepository.findProfileByUserId(
     booking.barberId,
   );
+
   if (barberProfile) {
     await barberProfileRepository.atomicUpdateBarberRating(
       barberProfile._id,
@@ -42,9 +44,13 @@ export const submitReview = async (customerId, payload) => {
     );
   }
 
+  // Update salon branch rating
+  await branchRepository.atomicUpdateBranchRating(booking.branchId, rating);
+
   return newReview;
 };
 
+// Existing barber dashboard functionality
 export const getBarberReviewsList = async (barberUserId, query = {}) => {
   const page = Number(query.page ?? 1);
   const limit = Number(query.limit ?? 10);
@@ -54,7 +60,6 @@ export const getBarberReviewsList = async (barberUserId, query = {}) => {
     limit,
   });
 
-  // Header ke liye stats calculate karo (On-the-fly, no cron)
   const stats = await reviewRepository.getBarberRatingStats(barberUserId);
 
   return {
@@ -69,4 +74,22 @@ export const getBarberReviewsList = async (barberUserId, query = {}) => {
       oneStar: 0,
     },
   };
+};
+
+// Customer views reviews of a particular barber
+export const getReviewsForCustomer = async (barberProfileId, query = {}) => {
+  if (!mongoose.Types.ObjectId.isValid(barberProfileId)) {
+    throw new Error("INVALID_BARBER_PROFILE_ID");
+  }
+
+  // Resolve BarberProfile ID to its User ID
+  const barberProfile =
+    await barberProfileRepository.findBarberProfile(barberProfileId);
+
+  if (!barberProfile || !barberProfile.userId) {
+    throw new Error("BARBER_NOT_FOUND");
+  }
+
+  // Reuse existing review listing and rating statistics
+  return await getBarberReviewsList(barberProfile.userId, query);
 };

@@ -140,3 +140,49 @@ export const findNearbyBranches = async ({
 export const findBranchByOwnerId = async (ownerId) => {
   return await Branch.findOne({ ownerId, deletedAt: null });
 };
+
+
+export const atomicUpdateBranchRating = async (branchId, newRating) => {
+  return await Branch.findByIdAndUpdate(
+    branchId,
+    [
+      {
+        $set: {
+          ratingCount: {
+            $add: [{ $ifNull: ["$ratingCount", 0] }, 1],
+          },
+          avgRating: {
+            $round: [
+              {
+                $divide: [
+                  {
+                    $add: [
+                      {
+                        $multiply: [
+                          { $ifNull: ["$avgRating", 0] },
+                          { $ifNull: ["$ratingCount", 0] },
+                        ],
+                      },
+                      newRating,
+                    ],
+                  },
+                  {
+                    $add: [
+                      { $ifNull: ["$ratingCount", 0] },
+                      1,
+                    ],
+                  },
+                ],
+              },
+              1,
+            ],
+          },
+        },
+      },
+    ],
+    {
+      returnDocument: "after",
+      updatePipeline: true,
+    },
+  );
+};

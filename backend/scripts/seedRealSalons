@@ -1,0 +1,336 @@
+
+import mongoose from "mongoose";
+import dotenv from "dotenv";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { setServers } from "node:dns";
+
+import Branch from "../model/branchModel.js";
+
+// --------------------------------------------------
+// ENV CONFIGURATION
+// --------------------------------------------------
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+dotenv.config({
+  path: path.resolve(__dirname, "../../.env"),
+});
+
+if (!process.env.MONGO_URI) {
+  throw new Error("MONGO_URI missing in Trimly/.env");
+}
+
+// --------------------------------------------------
+// DATABASE SAFETY
+// --------------------------------------------------
+
+const REQUIRED_DB_NAME = "trimly_dev";
+
+const OWNER_ID = new mongoose.Types.ObjectId(
+  "6b0fc51969029fb051af463a"
+);
+
+const DRY_RUN = false;
+
+// --------------------------------------------------
+// SALON DATA
+// GeoJSON: [longitude, latitude]
+// --------------------------------------------------
+
+const salons = [
+  // KORANGI NO. 5
+
+  {
+    name: "Lavish Women Salon",
+    address: "House No 8, Sector 35-D, Opposite Rangers Headquarters, Near Edhi Sard Khana, Korangi No 5, Karachi, Pakistan",
+    area: "Korangi No. 5",
+    phone: "03364440108",
+    coordinates: null,
+  },
+  {
+    name: "Lavish Men's Salon",
+    address: "House No 9, Sector 35-D, Opposite Memon Institute, Korangi No 5, Karachi, Pakistan",
+    area: "Korangi No. 5",
+    phone: "03364440120",
+    coordinates: null,
+  },
+
+  // NORTH NAZIMABAD
+
+  {
+    name: "Zakia Rukia Salon & Spa",
+    address: "Bungalow E-59/2, Block F, Near Ziauddin Hospital, North Nazimabad, Karachi, Pakistan",
+    area: "North Nazimabad",
+    phone: "03303450123",
+    coordinates: [67.0418062, 24.9284408],
+  },
+  {
+    name: "Sana Sarah's Salon & Studio",
+    address: "Shop 1, Plot B-75, Block L, Food Street, Opposite Shan Supermarket, North Nazimabad, Karachi, Pakistan",
+    area: "North Nazimabad",
+    phone: "03331702212",
+    coordinates: null,
+  },
+  {
+    name: "Binori Salon & Spa",
+    address: "House B-366, Block N, North Nazimabad, Karachi, Pakistan",
+    area: "North Nazimabad",
+    phone: null,
+    coordinates: null,
+  },
+  {
+    name: "Roses Salon",
+    address: "64, 6th Street South, Block N, North Nazimabad, Karachi, Pakistan",
+    area: "North Nazimabad",
+    phone: "03343062003",
+    coordinates: [67.0565994, 24.9467667],
+  },
+  {
+    name: "Sanam Marvee Salon",
+    address: "Anum Vista Apartments, Block L, North Nazimabad, Karachi, Pakistan",
+    area: "North Nazimabad",
+    phone: "02136641494",
+    coordinates: [67.0488849, 24.9435474],
+  },
+  {
+    name: "Heer Salon",
+    address: "A-57, 5th Street South, Block H, North Nazimabad, Karachi, Pakistan",
+    area: "North Nazimabad",
+    phone: "02136643790",
+    coordinates: [67.0466892, 24.9364149],
+  },
+
+  // GULSHAN-E-IQBAL
+
+  {
+    name: "Trends by Rukhsar Virani",
+    address: "FL-17, KDA Market, Block 3, Gulshan-e-Iqbal, Karachi, Pakistan",
+    area: "Gulshan-e-Iqbal",
+    phone: "03364119987",
+    coordinates: [67.0944067, 24.9204612],
+  },
+  {
+    name: "Atelier by Peng",
+    address: "A-202, KDA Market, Block 3, Gulshan-e-Iqbal, Karachi, Pakistan",
+    area: "Gulshan-e-Iqbal",
+    phone: "03015743996",
+    coordinates: null,
+  },
+  {
+    name: "Ivory Salon by Anum Zubair",
+    address: "C-5, Allama Shabbir Ahmed Usmani Road, Block 13-D, Gulshan-e-Iqbal, Karachi, Pakistan",
+    area: "Gulshan-e-Iqbal",
+    phone: "03452345055",
+    coordinates: [67.0857628, 24.9197005],
+  },
+  {
+    name: "Najlas Beauty Parlor",
+    address: "W3HV+6RH, Block 3, Gulshan-e-Iqbal, Karachi, Pakistan",
+    area: "Gulshan-e-Iqbal",
+    phone: "03362542923",
+    coordinates: null,
+  },
+  {
+    name: "The Canvas Beauty Bar",
+    address: "A-298, Allama Shabbir Ahmed Usmani Road, Block 2, Gulshan-e-Iqbal, Karachi, Pakistan",
+    area: "Gulshan-e-Iqbal",
+    phone: "03002227176",
+    coordinates: [67.0878833, 24.9218663],
+  },
+  {
+    name: "Lavish Women Salon",
+    address: "C-26, Near Eastern Sweets, Block 10-A, Main Rashid Minhas Road, Gulshan-e-Iqbal, Karachi, Pakistan",
+    area: "Gulshan-e-Iqbal",
+    phone: "03322697209",
+    coordinates: null,
+  },
+  {
+    name: "AIMS Beauty Salon",
+    address: "Block 13-D/2, Wasim Bagh, Gulshan-e-Iqbal, Karachi, Pakistan",
+    area: "Gulshan-e-Iqbal",
+    phone: "03339368111",
+    coordinates: [67.0784613, 24.9096419],
+  },
+  {
+    name: "The Sabs Salon",
+    address: "FL-3, Block 4, Gulshan-e-Iqbal, Karachi, Pakistan",
+    area: "Gulshan-e-Iqbal",
+    phone: "02134960510",
+    coordinates: [67.0993602, 24.9307676],
+  },
+];
+
+// --------------------------------------------------
+// DATABASE VALIDATION
+// --------------------------------------------------
+
+function getDbNameFromUri(uri) {
+  const match = uri.match(
+    /^mongodb(?:\+srv)?:\/\/[^/]+\/([^?]*)/
+  );
+
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+function assertSafeDatabase() {
+  const dbName = getDbNameFromUri(process.env.MONGO_URI);
+
+  if (dbName !== REQUIRED_DB_NAME) {
+    throw new Error(
+      `SAFETY STOP: Expected ${REQUIRED_DB_NAME}, got ${dbName || "unknown"}`
+    );
+  }
+}
+
+// --------------------------------------------------
+// COORDINATE VALIDATION
+// --------------------------------------------------
+
+function validateCoordinates(coordinates, salonName) {
+  if (!Array.isArray(coordinates) || coordinates.length !== 2) {
+    throw new Error(`Invalid coordinates for ${salonName}`);
+  }
+
+  const [longitude, latitude] = coordinates;
+
+  const valid =
+    Number.isFinite(longitude) &&
+    Number.isFinite(latitude) &&
+    longitude >= 66.8 &&
+    longitude <= 67.4 &&
+    latitude >= 24.7 &&
+    latitude <= 25.2;
+
+  if (!valid) {
+    throw new Error(
+      `Invalid Karachi coordinates for ${salonName}`
+    );
+  }
+}
+
+// --------------------------------------------------
+// DATABASE CONNECTION
+// --------------------------------------------------
+
+async function connectDatabase() {
+  assertSafeDatabase();
+
+  setServers(["8.8.8.8", "1.1.1.1"]);
+
+  mongoose.set("autoIndex", false);
+
+  await mongoose.connect(process.env.MONGO_URI, {
+    serverSelectionTimeoutMS: 15000,
+  });
+
+  if (mongoose.connection.name !== REQUIRED_DB_NAME) {
+    throw new Error(
+      `Connected to wrong database: ${mongoose.connection.name}`
+    );
+  }
+
+  console.log(`MongoDB Connected: ${mongoose.connection.name}`);
+}
+
+// --------------------------------------------------
+// SEED SALONS
+// --------------------------------------------------
+
+async function seedSalons() {
+  let created = 0;
+  let skippedExisting = 0;
+  let skippedCoordinates = 0;
+  let failed = 0;
+
+  for (const salon of salons) {
+    console.log("\n==================================");
+    console.log(`Processing: ${salon.name}`);
+    console.log(`Area: ${salon.area}`);
+
+    try {
+      const existing = await Branch.findOne({
+        ownerId: OWNER_ID,
+        name: salon.name,
+        area: salon.area,
+        deletedAt: null,
+      }).lean();
+
+      if (existing) {
+        console.log("SKIPPED: Branch already exists.");
+        skippedExisting++;
+        continue;
+      }
+
+      if (!salon.coordinates) {
+        console.log("SKIPPED: Coordinates are missing.");
+        skippedCoordinates++;
+        continue;
+      }
+
+      validateCoordinates(salon.coordinates, salon.name);
+
+      const document = {
+        ownerId: OWNER_ID,
+        name: salon.name,
+        address: salon.address,
+        area: salon.area,
+        city: "Karachi",
+        location: {
+          type: "Point",
+          coordinates: salon.coordinates,
+        },
+        isOpen: true,
+        avgRating: 0,
+        ratingCount: 0,
+        deletedAt: null,
+      };
+
+      if (DRY_RUN) {
+        console.log("DRY RUN: Ready for insertion.");
+        continue;
+      }
+
+      await Branch.create(document);
+
+      console.log("INSERTED SUCCESSFULLY");
+      created++;
+
+    } catch (error) {
+      console.error(`FAILED: ${salon.name}`);
+      console.error(error.message);
+      failed++;
+    }
+  }
+
+  console.log("\n========== SEED SUMMARY ==========");
+  console.log("Total salons:", salons.length);
+  console.log("Created:", created);
+  console.log("Already existing:", skippedExisting);
+  console.log("Missing coordinates:", skippedCoordinates);
+  console.log("Failed:", failed);
+  console.log("DRY RUN:", DRY_RUN);
+  console.log("==================================\n");
+}
+
+// --------------------------------------------------
+// MAIN
+// --------------------------------------------------
+
+async function main() {
+  try {
+    await connectDatabase();
+    await seedSalons();
+  } catch (error) {
+    console.error("\nSEED FAILED:", error.message);
+    process.exitCode = 1;
+  } finally {
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+      console.log("MongoDB disconnected.");
+    }
+  }
+}
+
+main();

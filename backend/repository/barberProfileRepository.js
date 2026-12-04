@@ -89,7 +89,9 @@ export const atomicUpdateBarberRating = async (barberProfileId, newRating) => {
     [
       {
         $set: {
-          ratingCount: { $add: [{ $ifNull: ["$ratingCount", 0] }, 1] },
+          ratingCount: {
+            $add: [{ $ifNull: ["$ratingCount", 0] }, 1],
+          },
           avgRating: {
             $round: [
               {
@@ -102,10 +104,12 @@ export const atomicUpdateBarberRating = async (barberProfileId, newRating) => {
                           { $ifNull: ["$ratingCount", 0] },
                         ],
                       },
-                      newRating,
+                      Number(newRating),
                     ],
                   },
-                  { $add: [{ $ifNull: ["$ratingCount", 0] }, 1] },
+                  {
+                    $add: [{ $ifNull: ["$ratingCount", 0] }, 1],
+                  },
                 ],
               },
               1,
@@ -114,7 +118,10 @@ export const atomicUpdateBarberRating = async (barberProfileId, newRating) => {
         },
       },
     ],
-    { returnDocument: "after" },
+    {
+      updatePipeline: true,
+      returnDocument: "after",
+    },
   );
 };
 
