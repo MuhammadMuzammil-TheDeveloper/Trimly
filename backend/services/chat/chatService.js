@@ -7,7 +7,6 @@ const validateObjectId = (id) => {
     throw new Error("INVALID_ID");
   }
 };
-
 const verifyBookingAccess = async (bookingId, userId) => {
   validateObjectId(bookingId);
 
