@@ -151,3 +151,47 @@ export const findActiveService = async (serviceId) => {
     deletedAt: null,
   }).lean();
 };
+
+export const findServicesByBranchPaginated = async (branchId, options = {}) => {
+  const {
+    page = 1,
+    limit = 10,
+    search = "",
+    categoryId = null,
+    isActive = undefined,
+  } = options;
+
+  const skip = (page - 1) * limit;
+  const filter = {
+    branchId,
+    deletedAt: null,
+  };
+
+  if (search) {
+    filter.name = { $regex: search, $options: "i" };
+  }
+  if (categoryId) {
+    filter.categoryId = categoryId;
+  }
+  if (isActive !== undefined) {
+    filter.isActive = isActive;
+  }
+
+  const [services, total] = await Promise.all([
+    Service.find(filter)
+      .populate("categoryId", "name")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    Service.countDocuments(filter),
+  ]);
+
+  return {
+    services,
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
+};

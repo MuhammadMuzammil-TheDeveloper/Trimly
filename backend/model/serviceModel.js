@@ -27,6 +27,12 @@ const serviceSchema = new mongoose.Schema(
       required: [true, "Price is required"],
       min: [0, "Price cannot be negative"],
     },
+    discountPercentage: {
+      type: Number,
+      default: 0,
+      min: [0, "Discount cannot be negative"],
+      max: [70, "Discount cannot exceed 70%"],
+    },
     durationMinutes: {
       type: Number,
       required: [true, "Duration in minutes is required"],

@@ -7,6 +7,7 @@ import * as userRepository from "../../repository/userRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
+import * as serviceRepository from "../../repository/serviceRepository.js";
 import { ROLES } from "../../config/role.js";
 import ScheduleUpdateRequest from "../../model/scheduleUpdateRequestModel.js";
 import Booking from "../../model/bookingModel.js";
@@ -435,5 +436,48 @@ export const ownerEditBarberSchedule = async (
     effectiveDate: request.effectiveDate,
     totalDays: requestedChanges.length,
     message: `Schedule change saved. It will be applied on ${request.effectiveDate.toISOString().split("T")[0]} (7 days from now).`,
+  };
+};
+
+export const getServicesList = async (ownerId, query = {}) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Fetch services
+  const result = await serviceRepository.findServicesByBranchPaginated(
+    branch._id,
+    {
+      page: query.page,
+      limit: query.limit,
+      search: query.search || "",
+      categoryId: query.categoryId || null,
+      isActive: query.isActive,
+    },
+  );
+
+  // 3. Format response
+  return {
+    total: result.total,
+    page: result.page,
+    limit: result.limit,
+    totalPages: result.totalPages,
+    services: result.services.map((s) => ({
+      _id: s._id,
+      name: s.name,
+      description: s.description || "",
+      price: s.price,
+      durationMinutes: s.durationMinutes,
+      discountPercentage: s.discountPercentage || 0,
+      finalPrice:
+        s.discountPercentage > 0
+          ? Math.round(s.price * (1 - s.discountPercentage / 100))
+          : s.price,
+      category: s.categoryId
+        ? { _id: s.categoryId._id, name: s.categoryId.name }
+        : null,
+      isActive: s.isActive,
+      createdAt: s.createdAt,
+    })),
   };
 };
