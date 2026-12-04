@@ -83,7 +83,23 @@ export const getOrCreateConversation = async (
 // ======================================
 
 export const getMyConversations = async (userId) => {
-  return chatRepository.findUserConversations(userId);
+  const conversations =
+    await chatRepository.findUserConversations(userId);
+
+  return Promise.all(
+    conversations.map(async (conversation) => {
+      const unreadCount =
+        await chatRepository.countUnreadMessages(
+          conversation._id,
+          userId,
+        );
+
+      return {
+        ...conversation.toObject(),
+        unreadCount,
+      };
+    }),
+  );
 };
 
 // ======================================

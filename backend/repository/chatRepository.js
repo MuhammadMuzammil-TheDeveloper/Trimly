@@ -5,8 +5,7 @@ import Message from "../model/messageModel.js";
 export const findBookingById = async (bookingId) => {
   return Booking.findOne({
     _id: bookingId,
-    deletedAt: null,
-    isActive: true,
+    deletedAt: null
   }).populate({
     path: "statusId",
     match: {
@@ -98,6 +97,18 @@ export const markMessagesAsRead = async (
 export const findConversationById = async (conversationId) => {
   return Conversation.findOne({
     _id: conversationId,
+    deletedAt: null,
+  });
+};
+
+export const countUnreadMessages = async (
+  conversationId,
+  userId,
+) => {
+  return Message.countDocuments({
+    conversationId,
+    senderId: { $ne: userId },
+    isRead: false,
     deletedAt: null,
   });
 };
