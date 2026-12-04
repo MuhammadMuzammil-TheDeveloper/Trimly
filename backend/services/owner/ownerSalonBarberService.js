@@ -11,12 +11,9 @@ import { ROLES } from "../../config/role.js";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 
-export const addBarberToSalon = async (ownerId, branchId, phoneNumber) => {
-  // 1. Verify Branch and Ownership
-  const branch = await branchRepository.findBranchById(branchId);
+export const addBarberToSalon = async (ownerId, phoneNumber) => {
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
-  if (String(branch.ownerId) !== String(ownerId))
-    throw new Error("UNAUTHORIZED");
 
   // 2. Find User by Phone
   const user = await userRepository.findByPhone(phoneNumber);

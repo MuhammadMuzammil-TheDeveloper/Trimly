@@ -86,11 +86,11 @@ export const SetBarberSchedule = async (req, res) => {
 export const AddBarber = async (req, res) => {
   try {
     const ownerId = req.user.id;
-    const { branchId, phoneNumber } = req.body;
+    const { phoneNumber } = req.body; 
 
+    // Service call mein branchId pass nahi karna
     const profile = await ownerSalonBarberService.addBarberToSalon(
       ownerId,
-      branchId,
       phoneNumber,
     );
 
@@ -103,26 +103,28 @@ export const AddBarber = async (req, res) => {
     if (error.message === "BRANCH_NOT_FOUND")
       return res
         .status(404)
-        .json({ success: false, message: "Salon not found" });
-    if (error.message === "UNAUTHORIZED")
-      return res
-        .status(403)
-        .json({ success: false, message: "This salon does not belong to you" });
+        .json({ success: false, message: "Salon not found for this owner" });
     if (error.message === "USER_NOT_FOUND")
-      return res.status(404).json({
-        success: false,
-        message: "No user found with this phone number",
-      });
+      return res
+        .status(404)
+        .json({
+          success: false,
+          message: "No user found with this phone number",
+        });
     if (error.message === "USER_NOT_BARBER")
-      return res.status(400).json({
-        success: false,
-        message: "This user is not registered as a Barber",
-      });
+      return res
+        .status(400)
+        .json({
+          success: false,
+          message: "This user is not registered as a Barber",
+        });
     if (error.message === "ALREADY_IN_SALON")
-      return res.status(409).json({
-        success: false,
-        message: "This barber is already working at a salon",
-      });
+      return res
+        .status(409)
+        .json({
+          success: false,
+          message: "This barber is already working at a salon",
+        });
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
