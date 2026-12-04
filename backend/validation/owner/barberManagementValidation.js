@@ -51,3 +51,21 @@ export const barberBookingsQuerySchema = Joi.object({
     .valid("PENDING_BARBER", "PENDING_CUSTOMER", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "REJECTED", "EXPIRED", "NO_SHOW")
     .optional(),
 });
+
+export const ownerEditScheduleSchema = Joi.object({
+  schedule: Joi.array()
+    .items(
+      Joi.object({
+        dayOfWeek: Joi.string()
+          .valid("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY")
+          .required(),
+        startTime: Joi.string().pattern(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).required(),
+        endTime: Joi.string().pattern(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).required(),
+        breakStart: Joi.string().pattern(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).allow(null, ""),
+        breakEnd: Joi.string().pattern(/^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/).allow(null, ""),
+        isWorkingDay: Joi.boolean().required(),
+      })
+    )
+    .min(1)
+    .required(),
+});

@@ -86,7 +86,7 @@ export const SetBarberSchedule = async (req, res) => {
 export const AddBarber = async (req, res) => {
   try {
     const ownerId = req.user.id;
-    const { phoneNumber } = req.body; 
+    const { phoneNumber } = req.body;
 
     // Service call mein branchId pass nahi karna
     const profile = await ownerSalonBarberService.addBarberToSalon(
@@ -105,26 +105,20 @@ export const AddBarber = async (req, res) => {
         .status(404)
         .json({ success: false, message: "Salon not found for this owner" });
     if (error.message === "USER_NOT_FOUND")
-      return res
-        .status(404)
-        .json({
-          success: false,
-          message: "No user found with this phone number",
-        });
+      return res.status(404).json({
+        success: false,
+        message: "No user found with this phone number",
+      });
     if (error.message === "USER_NOT_BARBER")
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "This user is not registered as a Barber",
-        });
+      return res.status(400).json({
+        success: false,
+        message: "This user is not registered as a Barber",
+      });
     if (error.message === "ALREADY_IN_SALON")
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: "This barber is already working at a salon",
-        });
+      return res.status(409).json({
+        success: false,
+        message: "This barber is already working at a salon",
+      });
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
@@ -281,6 +275,77 @@ export const GetBarberBookings = async (req, res) => {
         error: {
           code: "FORBIDDEN",
           message: "This barber does not belong to your salon",
+        },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
+export const OwnerEditBarberSchedule = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const { barberProfileId } = req.params;
+    const { schedule } = req.body;
+
+    const result = await ownerSalonBarberService.ownerEditBarberSchedule(
+      ownerId,
+      barberProfileId,
+      schedule,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "BRANCH_NOT_FOUND",
+          message: "No salon found for this owner",
+        },
+      });
+    }
+    if (error.message === "BARBER_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: { code: "BARBER_NOT_FOUND", message: "Barber not found" },
+      });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This barber does not belong to your salon",
+        },
+      });
+    }
+    if (error.message === "ACTIVE_REQUEST_EXISTS") {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: "ACTIVE_REQUEST_EXISTS",
+          message:
+            "A schedule change is already pending for this barber. Wait for it to apply or expire before creating a new one.",
+        },
+      });
+    }
+    if (
+      error.message === "STATUS_NOT_FOUND_APPROVED_DAY" ||
+      error.message === "STATUS_NOT_FOUND_FULLY_APPROVED"
+    ) {
+      return res.status(500).json({
+        success: false,
+        error: {
+          code: "STATUS_CONFIG_ERROR",
+          message: "Required statuses missing in DB. Run status seeder.",
         },
       });
     }

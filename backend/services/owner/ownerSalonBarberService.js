@@ -8,6 +8,7 @@ import * as barberProfileRepository from "../../repository/barberProfileReposito
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import { ROLES } from "../../config/role.js";
+import ScheduleUpdateRequest from "../../model/scheduleUpdateRequestModel.js";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 
@@ -349,5 +350,90 @@ export const getBarberBookings = async (
       totalAmount: b.totalAmount,
       depositAmount: b.depositAmount,
     })),
+  };
+};
+
+export const ownerEditBarberSchedule = async (
+  ownerId,
+  barberProfileId,
+  scheduleArray,
+) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Verify barber belongs to this branch
+  const barber =
+    await barberProfileRepository.findBarberProfileById(barberProfileId);
+  if (!barber) throw new Error("BARBER_NOT_FOUND");
+  if (
+    !barber.currentBranchId ||
+    String(barber.currentBranchId) !== String(branch._id)
+  ) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  // 3. Check for any active (un-applied) request
+  const activeRequestStatuses = await Status.find({
+    type: "SCHEDULE_REQUEST",
+    name: {
+      $in: ["PENDING_OWNER_APPROVAL", "PARTIALLY_APPROVED", "FULLY_APPROVED"],
+    },
+  }).select("_id");
+
+  const existingRequest = await ScheduleUpdateRequest.findOne({
+    barberProfileId,
+    deletedAt: null,
+    overallStatusId: { $in: activeRequestStatuses.map((s) => s._id) },
+  });
+
+  if (existingRequest) {
+    throw new Error("ACTIVE_REQUEST_EXISTS");
+  }
+
+  // 4. Get required statuses
+  const approvedDayStatus = await Status.findOne({
+    name: "APPROVED",
+    type: "SCHEDULE_DAY",
+  });
+  if (!approvedDayStatus) throw new Error("STATUS_NOT_FOUND_APPROVED_DAY");
+
+  const fullyApprovedStatus = await Status.findOne({
+    name: "FULLY_APPROVED",
+    type: "SCHEDULE_REQUEST",
+  });
+  if (!fullyApprovedStatus) throw new Error("STATUS_NOT_FOUND_FULLY_APPROVED");
+
+  // 5. Build requestedChanges — all days pre-approved (owner is approver)
+  const requestedChanges = scheduleArray.map((day) => ({
+    dayOfWeek: day.dayOfWeek,
+    startTime: day.startTime,
+    endTime: day.endTime,
+    breakStart: day.breakStart || null,
+    breakEnd: day.breakEnd || null,
+    isWorkingDay: day.isWorkingDay,
+    statusId: approvedDayStatus._id,
+  }));
+
+  // 6. Effective date = 7 days from now
+  const effectiveDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+  // 7. Create request (cron will auto-apply after effectiveDate)
+  const request = await ScheduleUpdateRequest.create({
+    barberProfileId,
+    branchId: branch._id,
+    requestedChanges,
+    overallStatusId: fullyApprovedStatus._id,
+    effectiveDate,
+    reviewedBy: ownerId,
+    reviewedAt: new Date(),
+  });
+
+  return {
+    requestId: request._id,
+    barberProfileId,
+    effectiveDate: request.effectiveDate,
+    totalDays: requestedChanges.length,
+    message: `Schedule change saved. It will be applied on ${request.effectiveDate.toISOString().split("T")[0]} (7 days from now).`,
   };
 };
