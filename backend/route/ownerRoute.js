@@ -6,6 +6,7 @@ import {
   AddBarber,
   RemoveBarber,
   GetBarbersList,
+  GetBarberDetail,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -42,5 +43,8 @@ router.post("/barbers/:barberProfileId/schedule", validateParams(barberProfileId
 
 // Barber List With Pagination
 router.get("/barbers", validateQuery(listBarbersQuerySchema), GetBarbersList);
+
+// Get Barber Details
+router.get("/barbers/:barberProfileId", validateParams(barberProfileIdParamSchema), GetBarberDetail);
 
 export default router;

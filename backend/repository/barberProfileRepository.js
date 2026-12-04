@@ -209,3 +209,14 @@ export const findBarbersByBranchIdPaginated = async (
     totalPages: Math.ceil(total / limit),
   };
 };
+
+export const findBarberDetailById = async (barberProfileId) => {
+  return await BarberProfile.findOne({
+    _id: barberProfileId,
+    deletedAt: null,
+  })
+    .populate("userId", "name email phone profilePhoto roles")
+    .populate("currentBranchId", "name address area city")
+    .populate("employmentHistory.branchId", "name address area city")
+    .lean();
+};

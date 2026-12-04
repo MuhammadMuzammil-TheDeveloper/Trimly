@@ -5,6 +5,7 @@ import BarberProfile from "../../model/barberProfileModel.js";
 import * as branchRepository from "../../repository/branchRepository.js";
 import * as userRepository from "../../repository/userRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
+import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import { ROLES } from "../../config/role.js";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
@@ -185,5 +186,105 @@ export const getBarbersList = async (ownerId, query = {}) => {
     limit: result.limit,
     totalPages: result.totalPages,
     barbers,
+  };
+};
+
+export const getBarberDetail = async (ownerId, barberProfileId) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Fetch barber with populated refs
+  const barber =
+    await barberProfileRepository.findBarberDetailById(barberProfileId);
+  if (!barber) throw new Error("BARBER_NOT_FOUND");
+
+  // 3. Verify barber belongs to this owner's branch
+  if (
+    !barber.currentBranchId ||
+    String(barber.currentBranchId._id) !== String(branch._id)
+  ) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  // 4. Fetch schedule (existing repository function)
+  const schedule =
+    await barberScheduleRepository.findScheduleByProfileId(barberProfileId);
+
+  // 5. Aggregate lifetime stats
+  const completedStatus = await Status.findOne({
+    name: "COMPLETED",
+    type: "BOOKING",
+  });
+
+  let stats = { completedBookings: 0, totalRevenue: 0 };
+  if (completedStatus) {
+    const aggResult = await Booking.aggregate([
+      {
+        $match: {
+          barberId: barber.userId._id,
+          statusId: completedStatus._id,
+          deletedAt: null,
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          completedBookings: { $sum: 1 },
+          totalRevenue: { $sum: "$totalAmount" },
+        },
+      },
+    ]);
+    if (aggResult.length > 0) {
+      stats = {
+        completedBookings: aggResult[0].completedBookings,
+        totalRevenue: aggResult[0].totalRevenue,
+      };
+    }
+  }
+
+  // 6. Build response
+  return {
+    _id: barber._id,
+    userId: barber.userId?._id || null,
+    name: barber.userId?.name || "Unknown",
+    email: barber.userId?.email || null,
+    phone: barber.userId?.phone || null,
+    profilePhoto: barber.userId?.profilePhoto || null,
+    bio: barber.bio || "",
+    specialties: barber.specialties || [],
+    isAvailable: barber.isAvailable || false,
+    avgRating: barber.avgRating || 0,
+    ratingCount: barber.ratingCount || 0,
+    branch: barber.currentBranchId
+      ? {
+          _id: barber.currentBranchId._id,
+          name: barber.currentBranchId.name,
+          address: barber.currentBranchId.address,
+          area: barber.currentBranchId.area,
+          city: barber.currentBranchId.city,
+        }
+      : null,
+    schedule: (schedule || []).map((s) => ({
+      dayOfWeek: s.dayOfWeek,
+      startTime: s.startTime,
+      endTime: s.endTime,
+      breakStart: s.breakStart || null,
+      breakEnd: s.breakEnd || null,
+      isWorkingDay: s.isWorkingDay,
+    })),
+    stats,
+    employmentHistory: (barber.employmentHistory || []).map((h) => ({
+      branchId: h.branchId
+        ? {
+            _id: h.branchId._id,
+            name: h.branchId.name,
+          }
+        : null,
+      joinedAt: h.joinedAt,
+      leftAt: h.leftAt,
+      reason: h.reason,
+    })),
+    createdAt: barber.createdAt,
   };
 };
