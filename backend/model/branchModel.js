@@ -28,6 +28,25 @@ const branchSchema = new mongoose.Schema(
       default: "Karachi",
       trim: true,
     },
+    openingHours: [
+      {
+        dayOfWeek: {
+          type: String,
+          enum: [
+            "MONDAY",
+            "TUESDAY",
+            "WEDNESDAY",
+            "THURSDAY",
+            "FRIDAY",
+            "SATURDAY",
+            "SUNDAY",
+          ],
+        },
+        openTime: { type: String }, // "10:00"
+        closeTime: { type: String }, // "20:00"
+        isClosed: { type: Boolean, default: false },
+      },
+    ],
 
     location: {
       type: {

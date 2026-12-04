@@ -5,6 +5,7 @@ import {
   GetBarberSchedule,
   AddBarber,
   RemoveBarber,
+  GetBarbersList,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -15,7 +16,7 @@ import { ROLES } from "../config/role.js";
 import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
-import { addBarberSchema, removeBarberSchema } from "../validation/owner/barberManagementValidation.js";
+import { addBarberSchema, removeBarberSchema, listBarbersQuerySchema } from "../validation/owner/barberManagementValidation.js";
 
 const router = express.Router();
 
@@ -38,5 +39,8 @@ router.patch("/schedule/approve-request/:requestId", validateBody(reviewSchedule
 // ==========================================
 router.get("/barbers/:barberProfileId/schedule", validateParams(barberProfileIdParamSchema), GetBarberSchedule);
 router.post("/barbers/:barberProfileId/schedule", validateParams(barberProfileIdParamSchema), validateBody(ownerSetScheduleSchema), SetBarberSchedule);
+
+// Barber List With Pagination
+router.get("/barbers", validateQuery(listBarbersQuerySchema), GetBarbersList);
 
 export default router;
