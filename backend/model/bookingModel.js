@@ -4,8 +4,9 @@ const bookingSchema = new mongoose.Schema(
   {
     appointmentCode: {
       type: String,
-      required: [true, "Appointment code is required"],
+      default: null,
       unique: true,
+      sparse: true,
       uppercase: true,
       trim: true,
     },
@@ -118,7 +119,16 @@ bookingSchema.index(
     name: "unique_active_booking_slot",
   },
 );
-
+bookingSchema.index(
+  { appointmentCode: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      appointmentCode: { $type: "string" },
+    },
+    name: "unique_appointment_code",
+  },
+);
 const Booking = mongoose.model("Booking", bookingSchema);
 
 export default Booking;

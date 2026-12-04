@@ -1,5 +1,4 @@
 import mongoose from "mongoose";
-import { randomUUID } from "node:crypto";
 import { getBarberAvailability } from "../customer/availabilityService.js";
 import {
   findBookingStatus,
@@ -71,7 +70,7 @@ export const createBooking = async (userId, payload = {}) => {
   throw createError("Service does not belong to barber's branch");
 }
 
-  const status = await findBookingStatus("PENDING", STATUS_TYPES.BOOKING);
+  const status = await findBookingStatus("PENDING_BARBER", STATUS_TYPES.BOOKING);
 
   if (!status) {
     throw createError("PENDING booking status not found in database", 500);
@@ -95,13 +94,10 @@ export const createBooking = async (userId, payload = {}) => {
   const totalAmount = service.price;
   const depositAmount = 0;
 
-  const appointmentCode = `TRM-${randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase()}`;
-
   const booking = await createBookingRecord({
-    appointmentCode,
     customerId: userId,
     barberId: barber.userId,
-   branchId: barber.branchId,// branchId -> currentBranchId
+    branchId: barber.branchId,// branchId -> currentBranchId
     statusId: status._id,
     bookingDate,
     startTime,
@@ -121,7 +117,6 @@ export const createBooking = async (userId, payload = {}) => {
 
   return {
     bookingId: booking._id,
-    appointmentCode: booking.appointmentCode,
     status: status.name,
     barberId,
     serviceId,

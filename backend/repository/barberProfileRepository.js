@@ -51,7 +51,10 @@ export const findBarberProfileForAvailability = async (barberId) => {
 };
 
 export const findProfileByUserId = async (userId) => {
-  return await BarberProfile.findOne({ userId, deletedAt: null });
+  return await BarberProfile.findOne({
+    userId,
+    deletedAt: null,
+  }).populate("currentBranchId", "name address");
 };
 
 export const findBarberProfile = async (barberProfileId) => {
