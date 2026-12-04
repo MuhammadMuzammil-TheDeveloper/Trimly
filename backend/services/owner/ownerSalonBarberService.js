@@ -6,6 +6,8 @@ import * as branchRepository from "../../repository/branchRepository.js";
 import * as userRepository from "../../repository/userRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import { ROLES } from "../../config/role.js";
+import Booking from "../../model/bookingModel.js";
+import Status from "../../model/statusModel.js";
 
 export const addBarberToSalon = async (ownerId, branchId, phoneNumber) => {
   // 1. Verify Branch and Ownership
@@ -67,13 +69,18 @@ export const addBarberToSalon = async (ownerId, branchId, phoneNumber) => {
   return newProfile;
 };
 
-export const removeBarberFromSalon = async (ownerId, barberProfileId, reason) => {
+export const removeBarberFromSalon = async (
+  ownerId,
+  barberProfileId,
+  reason,
+) => {
   // 1. Verify Owner's Branch
   const branch = await branchRepository.findBranchByOwnerId(ownerId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
 
   // 2. Find Barber Profile
-  const barberProfile = await barberProfileRepository.findBarberProfileById(barberProfileId);
+  const barberProfile =
+    await barberProfileRepository.findBarberProfileById(barberProfileId);
   if (!barberProfile) throw new Error("PROFILE_NOT_FOUND");
 
   // 3. Verify barber belongs to this owner's branch
@@ -84,7 +91,7 @@ export const removeBarberFromSalon = async (ownerId, barberProfileId, reason) =>
   // 4. Update Profile: set currentBranchId to null, update history
   // Find the active employment history entry to set its leftAt date
   const historyEntry = barberProfile.employmentHistory.find(
-    (h) => String(h.branchId) === String(branch._id) && h.leftAt === null
+    (h) => String(h.branchId) === String(branch._id) && h.leftAt === null,
   );
 
   if (historyEntry) {
@@ -96,4 +103,87 @@ export const removeBarberFromSalon = async (ownerId, barberProfileId, reason) =>
   await barberProfile.save();
 
   return barberProfile;
+};
+
+export const getBarbersList = async (ownerId, query = {}) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Fetch paginated barbers
+  const result = await barberProfileRepository.findBarbersByBranchIdPaginated(
+    branch._id,
+    query,
+  );
+
+  // 3. Aggregate lifetime stats per barber
+  const barberUserIds = result.barbers
+    .map((b) => b.userId?._id)
+    .filter(Boolean);
+
+  let statsMap = {};
+  if (barberUserIds.length > 0) {
+    const completedStatus = await Status.findOne({
+      name: "COMPLETED",
+      type: "BOOKING",
+    });
+
+    if (completedStatus) {
+      const stats = await Booking.aggregate([
+        {
+          $match: {
+            barberId: { $in: barberUserIds },
+            statusId: completedStatus._id,
+            deletedAt: null,
+          },
+        },
+        {
+          $group: {
+            _id: "$barberId",
+            completedBookings: { $sum: 1 },
+            totalRevenue: { $sum: "$totalAmount" },
+          },
+        },
+      ]);
+
+      stats.forEach((s) => {
+        statsMap[String(s._id)] = {
+          completedBookings: s.completedBookings,
+          totalRevenue: s.totalRevenue,
+        };
+      });
+    }
+  }
+
+  // 4. Merge stats into response
+  const barbers = result.barbers.map((b) => {
+    const userId = b.userId?._id ? String(b.userId._id) : null;
+    const currentJob = b.employmentHistory?.find(
+      (h) => String(h.branchId) === String(branch._id) && h.leftAt === null,
+    );
+
+    return {
+      _id: b._id,
+      userId: userId,
+      name: b.userId?.name || "Unknown",
+      email: b.userId?.email || null,
+      phone: b.userId?.phone || null,
+      profilePhoto: b.userId?.profilePhoto || null,
+      bio: b.bio || "",
+      specialties: b.specialties || [],
+      isAvailable: b.isAvailable || false,
+      avgRating: b.avgRating || 0,
+      ratingCount: b.ratingCount || 0,
+      stats: statsMap[userId] || { completedBookings: 0, totalRevenue: 0 },
+      joinedAt: currentJob?.joinedAt || b.createdAt,
+    };
+  });
+
+  return {
+    total: result.total,
+    page: result.page,
+    limit: result.limit,
+    totalPages: result.totalPages,
+    barbers,
+  };
 };

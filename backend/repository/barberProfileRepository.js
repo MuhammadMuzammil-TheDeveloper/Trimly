@@ -140,3 +140,72 @@ export const updateBarberBranchAndHistory = async (
     { returnDocument: "after" },
   );
 };
+
+export const findBarbersByBranchIdPaginated = async (
+  branchId,
+  options = {},
+) => {
+  const {
+    page = 1,
+    limit = 10,
+    search = "",
+    sortBy = "createdAt",
+    sortOrder = "desc",
+  } = options;
+
+  const skip = (page - 1) * limit;
+
+  const filter = {
+    currentBranchId: branchId,
+    deletedAt: null,
+  };
+
+  // Search filter (name, phone, email via userId populate)
+  // Since name/phone/email are in User, we need to search via aggregation OR pre-fetch user IDs
+  let matchingUserIds = null;
+  if (search) {
+    const User = (await import("../model/userModel.js")).default;
+    const users = await User.find({
+      deletedAt: null,
+      $or: [
+        { name: { $regex: search, $options: "i" } },
+        { phone: { $regex: search, $options: "i" } },
+        { email: { $regex: search, $options: "i" } },
+      ],
+    })
+      .select("_id")
+      .lean();
+    matchingUserIds = users.map((u) => u._id);
+    filter.userId = { $in: matchingUserIds };
+  }
+
+  const sortOptions = {};
+  if (sortBy === "name") {
+    sortOptions["userId.name"] = sortOrder === "asc" ? 1 : -1;
+  } else if (sortBy === "rating") {
+    sortOptions.avgRating = sortOrder === "asc" ? 1 : -1;
+  } else if (sortBy === "joinedAt") {
+    sortOptions["employmentHistory.joinedAt"] = sortOrder === "asc" ? 1 : -1;
+  } else {
+    sortOptions.createdAt = sortOrder === "asc" ? 1 : -1;
+  }
+
+  const [barbers, total] = await Promise.all([
+    BarberProfile.find(filter)
+      .populate("userId", "name email phone profilePhoto")
+      .populate("currentBranchId", "name")
+      .sort(sortOptions)
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    BarberProfile.countDocuments(filter),
+  ]);
+
+  return {
+    barbers,
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+  };
+};

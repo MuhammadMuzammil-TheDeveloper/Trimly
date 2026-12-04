@@ -24,3 +24,30 @@ export const removeBarberSchema = Joi.object({
     "string.min": "Reason must be at least 3 characters long",
   }),
 });
+
+export const listBarbersQuerySchema = Joi.object({
+  page: Joi.number().integer().min(1).default(1),
+  limit: Joi.number().integer().min(1).max(100).default(10),
+  search: Joi.string().trim().allow("").max(100).optional(),
+  sortBy: Joi.string()
+    .valid("name", "rating", "createdAt", "joinedAt")
+    .default("createdAt"),
+  sortOrder: Joi.string().valid("asc", "desc").default("desc"),
+});
+
+export const barberProfileIdParamSchema = Joi.object({
+  barberProfileId: Joi.string()
+    .regex(/^[0-9a-fA-F]{24}$/)
+    .required()
+    .messages({
+      "string.pattern.base": "Invalid Barber Profile ID format",
+    }),
+});
+
+export const barberBookingsQuerySchema = Joi.object({
+  page: Joi.number().integer().min(1).default(1),
+  limit: Joi.number().integer().min(1).max(100).default(10),
+  status: Joi.string()
+    .valid("PENDING_BARBER", "PENDING_CUSTOMER", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CANCELLED", "REJECTED", "EXPIRED", "NO_SHOW")
+    .optional(),
+});
