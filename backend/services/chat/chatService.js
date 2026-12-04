@@ -1,0 +1,190 @@
+import mongoose from "mongoose";
+
+import * as chatRepository from "../../repository/chatRepository.js";
+
+const validateObjectId = (id) => {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new Error("INVALID_ID");
+  }
+};
+
+const verifyBookingAccess = async (bookingId, userId) => {
+  validateObjectId(bookingId);
+
+  const booking = await chatRepository.findBookingById(
+    bookingId,
+  );
+
+  if (!booking || !booking.statusId) {
+    throw new Error("CHAT_NOT_AVAILABLE");
+  }
+
+  const customerId = booking.customerId.toString();
+  const barberId = booking.barberId.toString();
+
+  if (
+    customerId !== userId.toString() &&
+    barberId !== userId.toString()
+  ) {
+    throw new Error("CHAT_ACCESS_DENIED");
+  }
+
+  return booking;
+};
+
+// ======================================
+// GET OR CREATE CONVERSATION
+// ======================================
+
+export const getOrCreateConversation = async (
+  bookingId,
+  userId,
+) => {
+  const booking = await verifyBookingAccess(
+    bookingId,
+    userId,
+  );
+
+  let conversation =
+    await chatRepository.findConversationByBooking(
+      bookingId,
+    );
+
+  if (!conversation) {
+    try {
+      conversation = await chatRepository.createConversation({
+        bookingId: booking._id,
+        participants: [
+          booking.customerId,
+          booking.barberId,
+        ],
+        branchId: booking.branchId,
+      });
+    } catch (error) {
+      if (error.code === 11000) {
+        conversation =
+          await chatRepository.findConversationByBooking(
+            bookingId,
+          );
+      } else {
+        throw error;
+      }
+    }
+  }
+
+  if (!conversation) {
+    throw new Error("CONVERSATION_CREATION_FAILED");
+  }
+
+  return conversation;
+};
+
+// ======================================
+// GET MY CONVERSATIONS
+// ======================================
+
+export const getMyConversations = async (userId) => {
+  return chatRepository.findUserConversations(userId);
+};
+
+// ======================================
+// GET CHAT HISTORY
+// ======================================
+
+export const getChatHistory = async (
+  bookingId,
+  userId,
+  page = 1,
+  limit = 30,
+) => {
+  const conversation = await getOrCreateConversation(
+    bookingId,
+    userId,
+  );
+
+  const messages = await chatRepository.findMessages(
+    conversation._id,
+    page,
+    limit,
+  );
+
+  const totalMessages =
+    await chatRepository.countMessages(conversation._id);
+
+  return {
+    conversation,
+    messages: messages.reverse(),
+    pagination: {
+      page,
+      limit,
+      totalMessages,
+      totalPages: Math.ceil(totalMessages / limit),
+    },
+  };
+};
+
+// ======================================
+// SEND MESSAGE
+// ======================================
+
+export const sendMessage = async (
+  bookingId,
+  userId,
+  text,
+) => {
+  const cleanText = text?.trim();
+
+  if (!cleanText) {
+    throw new Error("MESSAGE_REQUIRED");
+  }
+
+  if (cleanText.length > 2000) {
+    throw new Error("MESSAGE_TOO_LONG");
+  }
+
+  const conversation = await getOrCreateConversation(
+    bookingId,
+    userId,
+  );
+
+  const message = await chatRepository.createMessage({
+    conversationId: conversation._id,
+    senderId: userId,
+    text: cleanText,
+    messageType: "TEXT",
+  });
+
+  await chatRepository.updateLastMessage(
+    conversation._id,
+    cleanText,
+  );
+
+  return {
+    conversation,
+    message,
+  };
+};
+
+// ======================================
+// MARK MESSAGES AS READ
+// ======================================
+
+export const markAsRead = async (
+  bookingId,
+  userId,
+) => {
+  const conversation = await getOrCreateConversation(
+    bookingId,
+    userId,
+  );
+
+  const result = await chatRepository.markMessagesAsRead(
+    conversation._id,
+    userId,
+  );
+
+  return {
+    conversationId: conversation._id,
+    modifiedCount: result.modifiedCount,
+  };
+};
