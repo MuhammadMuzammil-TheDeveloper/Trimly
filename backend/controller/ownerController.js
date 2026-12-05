@@ -516,3 +516,26 @@ export const UpdateService = async (req, res) => {
       });
   }
 };
+
+export const DeleteService = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const { serviceId } = req.params;
+
+    const result = await ownerSalonBarberService.deleteService(ownerId, serviceId);
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: { serviceId: result.serviceId },
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({ success: false, error: { code: "BRANCH_NOT_FOUND", message: "No salon found" } });
+    }
+    if (error.message === "SERVICE_NOT_FOUND") {
+      return res.status(404).json({ success: false, error: { code: "SERVICE_NOT_FOUND", message: "Service not found or already deleted" } });
+    }
+    return res.status(500).json({ success: false, error: { code: "SERVER_ERROR", message: "Internal server error" } });
+  }
+};

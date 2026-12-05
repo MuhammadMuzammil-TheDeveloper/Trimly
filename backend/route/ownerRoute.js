@@ -13,6 +13,7 @@ import {
   GetCategories,
   CreateService,
   UpdateService,
+  DeleteService,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -69,5 +70,9 @@ router.post("/services", validateBody(createServiceSchema), CreateService);
 
 // Update Service
 router.put("/services/:serviceId", validateParams(serviceIdParamSchema), validateBody(updateServiceSchema), UpdateService);
+
+// Delete Service
+router.delete("/services/:serviceId", validateParams(serviceIdParamSchema), DeleteService);
+
 
 export default router;

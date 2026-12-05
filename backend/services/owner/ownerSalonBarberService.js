@@ -582,3 +582,21 @@ export const updateService = async (ownerId, serviceId, payload) => {
       : "Service updated successfully.",
   };
 };
+
+export const deleteService = async (ownerId, serviceId) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Find existing service (using the updated findServiceById)
+  const existingService = await serviceRepository.findServiceById(branch._id, serviceId);
+  if (!existingService) throw new Error("SERVICE_NOT_FOUND");
+
+  // 3. Soft delete the service
+  await serviceRepository.softDeleteService(serviceId);
+
+  return {
+    serviceId,
+    message: "Service deleted successfully.",
+  };
+};

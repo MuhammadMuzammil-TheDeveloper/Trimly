@@ -205,3 +205,16 @@ export const updateServiceRecord = async (serviceId, updateData) => {
     { new: true, runValidators: true },
   );
 };
+
+export const softDeleteService = async (serviceId) => {
+  return await Service.findByIdAndUpdate(
+    serviceId,
+    {
+      $set: {
+        deletedAt: new Date(),
+        isActive: false,
+      },
+    },
+    { new: true },
+  );
+};
