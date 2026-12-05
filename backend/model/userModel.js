@@ -72,6 +72,23 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    pushTokens: [
+      {
+        token: {
+          type: String,
+          required: true,
+        },
+        platform: {
+          type: String,
+          enum: ["android", "ios"],
+          required: true,
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
     favorites: {
       branches: [
         {
@@ -95,6 +112,7 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+
   },
   {
     timestamps: true,

@@ -4,6 +4,7 @@ import Notification from "../../model/notificationModel.js";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 import { getIO } from "../../config/socket.js";
+import { sendExpoPushNotification } from "./expoPushService.js";
 
 const REMINDER_TYPE = "APPOINTMENT_REMINDER_1H";
 
@@ -54,6 +55,7 @@ export const notifyBookingConfirmed = async (booking) => {
 
       if (result) {
         emitNotification(result);
+        await sendExpoPushNotification(result);
       }
     }
 
@@ -264,15 +266,7 @@ export const processDueNotifications = async () => {
 
       const io = getIO();
 
-      io.to(`user:${claimed.userId}`).emit(
-        "new_notification",
-        {
-          success: true,
-          data: claimed.toObject(),
-        }
-      );
-
-      await Notification.updateOne(
+      const sentNotification = await Notification.findOneAndUpdate(
         {
           _id: claimed._id,
           status: "PROCESSING",
@@ -282,8 +276,19 @@ export const processDueNotifications = async () => {
             status: "SENT",
             sentAt: new Date(),
           },
+        },
+        {
+          new: true,
         }
       );
+
+      if (sentNotification) {
+        emitNotification(sentNotification.toObject());
+
+        await sendExpoPushNotification(
+          sentNotification.toObject()
+        );
+      }
 
     } catch (error) {
       console.error(

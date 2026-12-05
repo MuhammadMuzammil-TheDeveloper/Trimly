@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
 import * as notificationRepository from "../repository/notificationRepository.js";
+import { Expo } from "expo-server-sdk";
+import * as pushTokenRepository from "../repository/pushTokenRepository.js";
 
 const getUserId = (req) =>
   req.user?.id ?? req.user?._id ?? req.userId;
@@ -143,6 +145,77 @@ export const markAllNotificationsAsRead = async (req, res) => {
     });
   } catch (error) {
     console.error("Mark all read error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+
+export const registerMyPushToken = async (req, res) => {
+  try {
+    const userId = getUserId(req);
+    const { token, platform } = req.body;
+
+    if (!token || !Expo.isExpoPushToken(token)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid Expo Push Token",
+      });
+    }
+
+    if (!["android", "ios"].includes(platform)) {
+      return res.status(400).json({
+        success: false,
+        message: "Platform must be android or ios",
+      });
+    }
+
+    await pushTokenRepository.registerPushToken(
+      userId,
+      token,
+      platform
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Push token registered successfully",
+    });
+  } catch (error) {
+    console.error("Register push token error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+export const removeMyPushToken = async (req, res) => {
+  try {
+    const userId = getUserId(req);
+    const { token } = req.body;
+
+    if (!token) {
+      return res.status(400).json({
+        success: false,
+        message: "Push token is required",
+      });
+    }
+
+    await pushTokenRepository.removePushToken(
+      userId,
+      token
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Push token removed successfully",
+    });
+  } catch (error) {
+    console.error("Remove push token error:", error);
 
     return res.status(500).json({
       success: false,
