@@ -1,7 +1,5 @@
 
-import React from 'react';
-
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useEffect } from 'react';
 
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -16,10 +14,13 @@ import BookingRequestDetailsScreen from '../screens/Barber/BookingRequestDetails
 import BarberScheduleScreen from '../screens/Barber/BarberScheduleScreen';
 import UpdatePasswordScreen from '../screens/Auth/UpdatePasswordScreen';
 import BarberReviewsScreen from '../screens/Barber/BarberReviewsScreen';
+import NotificationsScreen from '../screens/shared/notifications/NotificationsScreen';
 
 import Colors from '../constants/Colors';
 import LeaveModal from '../components/Barber/LeaveModal';
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
+
+import useNotificationStore from '../store/useNotificationStore';
 
 const Tab = createBottomTabNavigator();
 const ProfileStack = createNativeStackNavigator();
@@ -67,6 +68,18 @@ const BarberAppointmentsStackNavigator = () => {
 
 // Bottom Tab Navigator
 const BarberTabNavigator = () => {
+  const unreadCount = useNotificationStore(
+    (state) => state.unreadCount
+  );
+
+  const fetchUnreadCount = useNotificationStore(
+    (state) => state.fetchUnreadCount
+  );
+
+  useEffect(() => {
+    fetchUnreadCount();
+  }, [fetchUnreadCount]);
+
   return (
     <Tab.Navigator
       initialRouteName="Dashboard"
@@ -87,6 +100,20 @@ const BarberTabNavigator = () => {
         tabBarLabelStyle: {
           fontSize: 11,
           fontWeight: '600',
+        },
+
+        tabBarBadge:
+          route.name === 'Notifications' && unreadCount > 0
+            ? unreadCount > 99
+              ? '99+'
+              : unreadCount
+            : undefined,
+
+        tabBarBadgeStyle: {
+          backgroundColor: Colors.accent,
+          color: Colors.primary,
+          fontSize: 10,
+          fontWeight: '700',
         },
 
         tabBarIcon: ({ color, size }) => {
@@ -111,6 +138,10 @@ const BarberTabNavigator = () => {
 
             case 'Inbox':
               iconName = 'chatbubble-outline';
+              break;
+
+            case 'Notifications':
+              iconName = 'notifications-outline';
               break;
 
             default:
@@ -150,6 +181,11 @@ const BarberTabNavigator = () => {
       <Tab.Screen
         name="Inbox"
         component={ChatStackNavigator}
+      />
+
+      <Tab.Screen
+        name="Notifications"
+        component={NotificationsScreen}
       />
     </Tab.Navigator>
   );

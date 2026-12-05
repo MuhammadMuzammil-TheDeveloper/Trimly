@@ -9,13 +9,16 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
+  Modal,
+  TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
-
+import useReviewStore from '../../../store/useReviewStore';
 import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
 import bookingService from '../../../services/bookingService';
+
 
 const BookingsScreen = () => {
   const token = useAuthStore((state) => state.token);
@@ -27,6 +30,21 @@ const BookingsScreen = () => {
   const [refreshingBookingId, setRefreshingBookingId] = useState(null);
   const [error, setError] = useState('');
 
+  const submitReview = useReviewStore(
+    (state) => state.submitReview
+  );
+
+  const submittingReview = useReviewStore(
+    (state) => state.submitting
+  );
+
+  const [reviewModalVisible, setReviewModalVisible] = useState(false);
+  const [selectedBooking, setSelectedBooking] = useState(null);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewedBookingIds, setReviewedBookingIds] = useState([]);
+
+  // FETCH BOOKINGS
   const fetchBookings = useCallback(async (isRefresh = false) => {
     if (!token) {
       setBookings([]);
@@ -61,7 +79,7 @@ const BookingsScreen = () => {
     } catch (err) {
       setError(
         err.response?.data?.message ||
-          'Unable to load your bookings. Please try again.'
+        'Unable to load your bookings. Please try again.'
       );
     } finally {
       setLoading(false);
@@ -75,6 +93,7 @@ const BookingsScreen = () => {
     }, [fetchBookings])
   );
 
+  // REFRESH BOOKING STATUS
   const refreshBookingStatus = async (booking) => {
     const bookingId = booking._id || booking.bookingId;
 
@@ -112,9 +131,9 @@ const BookingsScreen = () => {
             status: statusData.status,
             statusId: item.statusId
               ? {
-                  ...item.statusId,
-                  name: statusData.status,
-                }
+                ...item.statusId,
+                name: statusData.status,
+              }
               : item.statusId,
             holdExpiresAt: statusData.holdExpiresAt,
           };
@@ -124,14 +143,15 @@ const BookingsScreen = () => {
       Alert.alert(
         'Unable to refresh status',
         err.response?.data?.message ||
-          err.message ||
-          'Please try again.'
+        err.message ||
+        'Please try again.'
       );
     } finally {
       setRefreshingBookingId(null);
     }
   };
 
+  // FORMAT DATE
   const formatDate = (date) => {
     if (!date) return 'Date unavailable';
 
@@ -150,6 +170,7 @@ const BookingsScreen = () => {
     }).format(parsedDate);
   };
 
+  // FORMAT TIME
   const formatTime = (time) => {
     if (!time) return '';
 
@@ -172,6 +193,7 @@ const BookingsScreen = () => {
     return `${formattedHour}:${String(minute).padStart(2, '0')} ${period}`;
   };
 
+  // STATUS STYLE
   const getStatusStyle = (status) => {
     const normalized = String(status || '').toUpperCase();
 
@@ -212,6 +234,63 @@ const BookingsScreen = () => {
     };
   };
 
+  // OPEN REVIEW MODAL
+  const handleWriteReview = (booking) => {
+    setSelectedBooking(booking);
+    setReviewRating(5);
+    setReviewComment('');
+    setReviewModalVisible(true);
+  };
+
+  // SUBMIT REVIEW
+  const handleSubmitReview = async () => {
+    const bookingId =
+      selectedBooking?._id || selectedBooking?.bookingId;
+
+    if (!bookingId || !token) {
+      Alert.alert('Error', 'Unable to identify this booking.');
+      return;
+    }
+
+    try {
+      await submitReview(
+        {
+          bookingId,
+          rating: reviewRating,
+          comment: reviewComment.trim(),
+        },
+        token
+      );
+
+      setReviewedBookingIds((current) =>
+        current.includes(bookingId)
+          ? current
+          : [...current, bookingId]
+      );
+
+      setReviewModalVisible(false);
+      setSelectedBooking(null);
+
+      Alert.alert('Success', 'Your review has been submitted.');
+    } catch (err) {
+      const message =
+        err.response?.data?.message ||
+        err.message ||
+        'Unable to submit your review. Please try again.';
+
+      if (err.response?.status === 409) {
+        setReviewedBookingIds((current) =>
+          current.includes(bookingId)
+            ? current
+            : [...current, bookingId]
+        );
+      }
+
+      Alert.alert('Review', message);
+    }
+  };
+
+  // RENDER INDIVIDUAL BOOKING CARD
   const renderBookingCard = (booking) => {
     const salon =
       booking.branchId && typeof booking.branchId === 'object'
@@ -239,6 +318,11 @@ const BookingsScreen = () => {
     const bookingDate = booking.date || booking.bookingDate;
     const bookingId = booking._id || booking.bookingId;
 
+    const canWriteReview =
+      activeTab === 'past' &&
+      status === 'COMPLETED' &&
+      !reviewedBookingIds.includes(bookingId);
+
     const barberName =
       barber.name ||
       barber.fullName ||
@@ -261,6 +345,7 @@ const BookingsScreen = () => {
           isExpired && styles.expiredBookingCard,
         ]}
       >
+        {/* CARD TOP */}
         <View style={styles.cardTop}>
           <View style={styles.salonInfo}>
             <View
@@ -270,9 +355,9 @@ const BookingsScreen = () => {
               ]}
             >
               <Ionicons
-                name="cut-outline"
+                name="storefront-outline"
                 size={21}
-                color={isExpired ? '#77746E' : Colors.secondary}
+                color={Colors.secondary}
               />
             </View>
 
@@ -284,11 +369,11 @@ const BookingsScreen = () => {
                 ]}
                 numberOfLines={1}
               >
-                {salon.name || 'Salon'}
+                {salon.name || booking.salonName || 'Salon'}
               </Text>
 
               <Text style={styles.salonAddress} numberOfLines={1}>
-                {salon.address || 'Salon appointment'}
+                {salon.address || salon.location || booking.salonAddress || ''}
               </Text>
             </View>
           </View>
@@ -305,19 +390,17 @@ const BookingsScreen = () => {
                 { color: statusStyle.color },
               ]}
             >
-              {status
-                .replace(/_/g, ' ')
-                .toLowerCase()
-                .replace(/\b\w/g, (char) => char.toUpperCase())}
+              {status.replace(/_/g, ' ')}
             </Text>
           </View>
         </View>
 
+        {/* REFRESH STATUS */}
         {canRefreshStatus && (
           <TouchableOpacity
             style={styles.statusRefreshButton}
             onPress={() => refreshBookingStatus(booking)}
-            disabled={!!refreshingBookingId}
+            disabled={isRefreshingThisBooking}
           >
             {isRefreshingThisBooking ? (
               <ActivityIndicator
@@ -327,35 +410,33 @@ const BookingsScreen = () => {
             ) : (
               <Ionicons
                 name="refresh-outline"
-                size={15}
+                size={14}
                 color={Colors.secondary}
               />
             )}
 
             <Text style={styles.statusRefreshText}>
-              {isRefreshingThisBooking
-                ? 'Checking status...'
-                : 'Refresh booking status'}
+              Refresh booking status
             </Text>
           </TouchableOpacity>
         )}
 
+        {/* EXPIRED NOTICE */}
         {isExpired && (
           <View style={styles.expiredNotice}>
             <Ionicons
-              name="information-circle-outline"
-              size={17}
+              name="alert-circle-outline"
+              size={18}
               color="#77746E"
             />
 
             <View style={styles.expiredNoticeContent}>
               <Text style={styles.expiredNoticeTitle}>
-                Request expired
+                Booking expired
               </Text>
 
               <Text style={styles.expiredNoticeText}>
-                This booking request is no longer active. You can
-                make another appointment whenever you're ready.
+                This appointment is no longer active.
               </Text>
             </View>
           </View>
@@ -363,11 +444,12 @@ const BookingsScreen = () => {
 
         <View style={styles.cardDivider} />
 
+        {/* DATE */}
         <View style={styles.detailRow}>
           <Ionicons
             name="calendar-outline"
             size={17}
-            color={isExpired ? '#99968F' : Colors.secondary}
+            color={Colors.secondary}
           />
           <Text
             style={[
@@ -379,11 +461,12 @@ const BookingsScreen = () => {
           </Text>
         </View>
 
+        {/* TIME */}
         <View style={styles.detailRow}>
           <Ionicons
             name="time-outline"
             size={17}
-            color={isExpired ? '#99968F' : Colors.secondary}
+            color={Colors.secondary}
           />
           <Text
             style={[
@@ -392,17 +475,16 @@ const BookingsScreen = () => {
             ]}
           >
             {formatTime(booking.startTime)}
-            {booking.endTime
-              ? ` – ${formatTime(booking.endTime)}`
-              : ''}
+            {booking.endTime ? ` - ${formatTime(booking.endTime)}` : ''}
           </Text>
         </View>
 
+        {/* BARBER */}
         <View style={styles.detailRow}>
           <Ionicons
             name="person-outline"
             size={17}
-            color={isExpired ? '#99968F' : Colors.secondary}
+            color={Colors.secondary}
           />
           <Text
             style={[
@@ -414,79 +496,109 @@ const BookingsScreen = () => {
           </Text>
         </View>
 
+        {/* SERVICES */}
         <View
           style={[
             styles.servicesSection,
             isExpired && styles.expiredServicesSection,
           ]}
         >
-          <Text style={styles.sectionLabel}>SERVICES</Text>
+          <Text style={styles.sectionLabel}>BOOKED SERVICES</Text>
 
-          {services.length > 0 ? (
-            services.map((service, index) => (
-              <View
-                key={
-                  service.serviceId?._id ||
-                  service.serviceId ||
-                  index
-                }
-                style={styles.serviceRow}
+          {services.map((service, index) => (
+            <View
+              key={service._id || service.serviceId || index}
+              style={styles.serviceRow}
+            >
+              <Text
+                style={[
+                  styles.serviceName,
+                  isExpired && styles.expiredDetailText,
+                ]}
               >
-                <Text
-                  style={[
-                    styles.serviceName,
-                    isExpired && styles.expiredDetailText,
-                  ]}
-                >
-                  {service.name ||
-                    service.serviceId?.name ||
-                    'Service'}
-                </Text>
+                {service.name || service.serviceName || 'Service'}
+              </Text>
 
-                <Text
-                  style={[
-                    styles.servicePrice,
-                    isExpired && styles.expiredDetailText,
-                  ]}
-                >
-                  Rs.{' '}
-                  {Number(service.price || 0).toLocaleString('en-PK')}
-                </Text>
-              </View>
-            ))
-          ) : (
-            <Text style={styles.serviceName}>
-              Service details unavailable
-            </Text>
-          )}
+              <Text
+                style={[
+                  styles.servicePrice,
+                  isExpired && styles.expiredDetailText,
+                ]}
+              >
+                Rs. {service.price ?? 0}
+              </Text>
+            </View>
+          ))}
         </View>
 
         <View style={styles.cardDivider} />
 
+        {/* CARD FOOTER */}
         <View style={styles.cardFooter}>
           <View>
             <Text style={styles.totalLabel}>TOTAL AMOUNT</Text>
+
             <Text
               style={[
                 styles.totalAmount,
                 isExpired && styles.expiredText,
               ]}
             >
-              Rs.{' '}
-              {Number(booking.totalAmount || 0).toLocaleString('en-PK')}
+              Rs. {booking.totalAmount ?? 0}
             </Text>
           </View>
 
-          <Text style={styles.appointmentCode}>
-            {booking.appointmentCode || ''}
-          </Text>
+          {booking.appointmentCode ? (
+            <View>
+              <Text style={styles.totalLabel}>APPOINTMENT CODE</Text>
+              <Text style={styles.appointmentCode}>
+                {booking.appointmentCode}
+              </Text>
+            </View>
+          ) : null}
         </View>
+
+        {/* REVIEW BUTTON */}
+        {activeTab === 'past' && status === 'COMPLETED' && (
+          <View style={styles.reviewSection}>
+            {canWriteReview ? (
+              <TouchableOpacity
+                style={styles.reviewButton}
+                onPress={() => handleWriteReview(booking)}
+              >
+                <Ionicons
+                  name="star-outline"
+                  size={17}
+                  color={Colors.background}
+                />
+
+                <Text style={styles.reviewButtonText}>
+                  Write Review
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={styles.reviewedContainer}>
+                <Ionicons
+                  name="checkmark-circle"
+                  size={17}
+                  color="#34734A"
+                />
+
+                <Text style={styles.reviewedText}>
+                  Reviewed
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
       </View>
     );
   };
 
+  // MAIN SCREEN
   return (
     <View style={styles.container}>
+      {/* HEADER */}
       <View style={styles.header}>
         <View>
           <Text style={styles.eyebrow}>YOUR APPOINTMENTS</Text>
@@ -509,6 +621,7 @@ const BookingsScreen = () => {
         </TouchableOpacity>
       </View>
 
+      {/* TABS */}
       <View style={styles.tabs}>
         <TouchableOpacity
           style={[
@@ -545,12 +658,14 @@ const BookingsScreen = () => {
         </TouchableOpacity>
       </View>
 
+      {/* BOOKINGS LIST */}
       {loading ? (
         <View style={styles.centerState}>
           <ActivityIndicator
             size="large"
             color={Colors.secondary}
           />
+
           <Text style={styles.stateText}>
             Loading your bookings...
           </Text>
@@ -617,9 +732,112 @@ const BookingsScreen = () => {
           )}
         </ScrollView>
       )}
+
+      {/* REVIEW MODAL - ONLY HERE */}
+      <Modal
+        visible={reviewModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (!submittingReview) {
+            setReviewModalVisible(false);
+          }
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.reviewModal}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                Rate Your Experience
+              </Text>
+
+              <TouchableOpacity
+                onPress={() => setReviewModalVisible(false)}
+                disabled={submittingReview}
+              >
+                <Ionicons
+                  name="close"
+                  size={24}
+                  color={Colors.primary}
+                />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalSubtitle}>
+              How was your experience with the barber?
+            </Text>
+
+            {/* STAR RATING */}
+            <View style={styles.ratingContainer}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <TouchableOpacity
+                  key={star}
+                  onPress={() => setReviewRating(star)}
+                  disabled={submittingReview}
+                >
+                  <Ionicons
+                    name={
+                      star <= reviewRating
+                        ? 'star'
+                        : 'star-outline'
+                    }
+                    size={34}
+                    color="#C18D4E"
+                  />
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.ratingLabel}>
+              {reviewRating} out of 5
+            </Text>
+
+            {/* OPTIONAL COMMENT */}
+            <Text style={styles.commentLabel}>
+              Your Comment (Optional)
+            </Text>
+
+            <TextInput
+              style={styles.reviewInput}
+              placeholder="Share your experience..."
+              placeholderTextColor={Colors.textMuted}
+              multiline
+              numberOfLines={4}
+              maxLength={500}
+              value={reviewComment}
+              onChangeText={setReviewComment}
+              textAlignVertical="top"
+              editable={!submittingReview}
+            />
+
+            <Text style={styles.characterCount}>
+              {reviewComment.length}/500
+            </Text>
+
+            {/* SUBMIT */}
+            <TouchableOpacity
+              style={[
+                styles.submitReviewButton,
+                submittingReview && styles.disabledReviewButton,
+              ]}
+              onPress={handleSubmitReview}
+              disabled={submittingReview}
+            >
+              {submittingReview ? (
+                <ActivityIndicator color={Colors.background} />
+              ) : (
+                <Text style={styles.submitReviewText}>
+                  Submit Review
+                </Text>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
+
 
 const styles = StyleSheet.create({
   container: {
@@ -915,6 +1133,131 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
     marginTop: 8,
+  },
+  reviewSection: {
+    marginTop: 15,
+    paddingTop: 13,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+  },
+
+  reviewButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+    paddingVertical: 12,
+    borderRadius: 9,
+  },
+
+  reviewButtonText: {
+    color: Colors.background,
+    fontSize: 13,
+    fontWeight: '700',
+    marginLeft: 8,
+  },
+
+  reviewedContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+  },
+
+  reviewedText: {
+    color: '#34734A',
+    fontSize: 13,
+    fontWeight: '600',
+    marginLeft: 7,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+  },
+
+  reviewModal: {
+    backgroundColor: Colors.surface,
+    borderRadius: 18,
+    padding: 20,
+  },
+
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  modalTitle: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: Colors.primary,
+  },
+
+  modalSubtitle: {
+    fontSize: 13,
+    color: Colors.textSecondary,
+    marginTop: 12,
+  },
+
+  ratingContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 13,
+    marginTop: 22,
+  },
+
+  ratingLabel: {
+    textAlign: 'center',
+    color: Colors.secondary,
+    fontWeight: '600',
+    marginTop: 10,
+  },
+
+  commentLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Colors.primary,
+    marginTop: 23,
+    marginBottom: 9,
+  },
+
+  reviewInput: {
+    minHeight: 110,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: 10,
+    padding: 12,
+    color: Colors.primary,
+    fontSize: 13,
+  },
+
+  characterCount: {
+    textAlign: 'right',
+    fontSize: 10,
+    color: Colors.textMuted,
+    marginTop: 5,
+  },
+
+  submitReviewButton: {
+    backgroundColor: Colors.primary,
+    borderRadius: 10,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 20,
+  },
+
+  disabledReviewButton: {
+    opacity: 0.6,
+  },
+
+  submitReviewText: {
+    color: Colors.background,
+    fontWeight: '700',
+    fontSize: 14,
   },
 });
 

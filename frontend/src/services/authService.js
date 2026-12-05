@@ -1,4 +1,3 @@
-
 import api from './api';
 
 const authService = {
@@ -49,7 +48,6 @@ const authService = {
     const response = await api.get(
       `/auth/verify-reset-token/${encodeURIComponent(token)}`
     );
-
     return response.data;
   },
 
@@ -64,6 +62,29 @@ const authService = {
     const response = await api.patch(
       '/auth/update-password',
       passwordData,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+    return response.data;
+  },
+
+  // REFRESH TOKEN
+  refreshToken: async (refreshToken) => {
+    const response = await api.post('/auth/refresh-token', {
+      refreshToken,
+    });
+
+    return response.data;
+  },
+
+  // LOGOUT
+  logout: async (token) => {
+    const response = await api.post(
+      '/auth/logout',
+      {},
       {
         headers: {
           Authorization: `Bearer ${token}`,
