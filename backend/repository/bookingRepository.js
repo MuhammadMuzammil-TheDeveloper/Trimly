@@ -659,3 +659,28 @@ export const findBookingsByBarberPaginated = async (
     totalPages: Math.ceil(total / limit),
   };
 };
+
+export const getBarberLifetimeStats = async (
+  barberUserIds,
+  completedStatusId,
+) => {
+  if (!barberUserIds || barberUserIds.length === 0) return [];
+  if (!completedStatusId) return [];
+
+  return await Booking.aggregate([
+    {
+      $match: {
+        barberId: { $in: barberUserIds },
+        statusId: completedStatusId,
+        deletedAt: null,
+      },
+    },
+    {
+      $group: {
+        _id: "$barberId",
+        completedBookings: { $sum: 1 },
+        totalRevenue: { $sum: "$totalAmount" },
+      },
+    },
+  ]);
+};

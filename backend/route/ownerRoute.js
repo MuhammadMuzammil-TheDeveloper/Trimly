@@ -12,6 +12,9 @@ import {
   GetServicesList,
   GetCategories,
   CreateService,
+  UpdateService,
+  DeleteService,
+  GetServicePriceHistory,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -22,8 +25,9 @@ import { ROLES } from "../config/role.js";
 import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
+import { paginationQuerySchema } from "../validation/barber/queryValidation.js"; 
 import { addBarberSchema, removeBarberSchema, listBarbersQuerySchema, barberBookingsQuerySchema, ownerEditScheduleSchema} from "../validation/owner/barberManagementValidation.js";
-import { listServicesQuerySchema, createServiceSchema } from "../validation/owner/ownerServiceValidation.js";
+import { listServicesQuerySchema, createServiceSchema, updateServiceSchema, serviceIdParamSchema} from "../validation/owner/ownerServiceValidation.js";
 
 const router = express.Router();
 
@@ -65,5 +69,15 @@ router.get("/categories", GetCategories);
 
 // Create service
 router.post("/services", validateBody(createServiceSchema), CreateService);
+
+// Update Service
+router.put("/services/:serviceId", validateParams(serviceIdParamSchema), validateBody(updateServiceSchema), UpdateService);
+
+// Delete Service
+router.delete("/services/:serviceId", validateParams(serviceIdParamSchema), DeleteService);
+
+// Audit log for price history
+router.get("/services/:serviceId/history", validateParams(serviceIdParamSchema), validateQuery(paginationQuerySchema), GetServicePriceHistory);
+
 
 export default router;
