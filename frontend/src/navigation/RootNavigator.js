@@ -7,13 +7,13 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import LoginScreen from '../screens/Auth/LoginScreen';
 import SplashScreen from '../screens/Auth/SplashScreen';
 import RegistrationScreen from '../screens/Auth/RegistrationScreen';
-
-import CustomerTabNavigator from './CustomerTabNavigator';
-import OwnerProfileScreen from '../screens/Owner/OwnerProfileScreen';
 import VerificationScreen from '../screens/Auth/VerificationScreen';
 
-import useAuthStore from '../store/useAuthStore';
+import CustomerTabNavigator from './CustomerTabNavigator';
 import BarberTabNavigator from './BarberTabNavigator';
+import OwnerTabNavigator from './OwnerTabNavigator';
+
+import useAuthStore from '../store/useAuthStore';
 
 const Stack = createNativeStackNavigator();
 
@@ -60,8 +60,6 @@ const RootNavigator = () => {
             <Stack.Screen name="Registration" component={RegistrationScreen} />
             <Stack.Screen name="Verification" component={VerificationScreen} />
             <Stack.Screen name="Login" component={LoginScreen} />
-
-            {/* Password recovery screens will be added next */}
           </>
         ) : (
           <>
@@ -69,15 +67,13 @@ const RootNavigator = () => {
               name="Customer"
               component={CustomerTabNavigator}
             />
-
             <Stack.Screen
               name="Barber"
               component={BarberTabNavigator}
             />
-
             <Stack.Screen
               name="Owner"
-              component={OwnerProfileScreen}
+              component={OwnerTabNavigator}
             />
           </>
         )}
