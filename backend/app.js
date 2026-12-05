@@ -13,6 +13,9 @@ import bookingRoute from "./route/bookingRoute.js";
 import barberRoute from "./route/barberRoute.js";
 import reviewRoutes from "./route/reviewRoute.js";
 import ownerRoute from "./route/ownerRoute.js";
+import whatsappTestRoute from "./route/whatsappTestRoute.js";
+import { startWhatsAppReminderJob } from "./jobs/whatsappReminderJob.js";
+import whatsappWebhookRoute from "./route/whatsappWebhookRoute.js";
 
 // NEW IMPORT
 import chatRoute from "./route/chatRoute.js";
@@ -22,8 +25,11 @@ const httpServer = http.createServer(app);
 
 app.use(helmet());
 app.use(cors());
+app.use("/api/webhooks/whatsapp", whatsappWebhookRoute);
+
 app.use(express.json());
 
+app.use("/api/whatsapp", whatsappTestRoute);
 app.use("/api/customer", customerRoute);
 app.use("/api/bookings", bookingRoute);
 app.use("/api/barber", barberRoute);
