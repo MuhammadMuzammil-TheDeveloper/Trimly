@@ -489,12 +489,11 @@ export const createService = async (ownerId, payload) => {
   const branch = await branchRepository.findBranchByOwnerId(ownerId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
 
-  // 2. Verify category exists and belongs to this branch
-  const category = await Category.findOne({
-    _id: payload.categoryId,
-    branchId: branch._id,
-    deletedAt: null,
-  });
+  // 2. Verify category exists and belongs to this branch (Using Repository)
+  const category = await categoryRepository.findCategoryByIdAndBranch(
+    payload.categoryId,
+    branch._id,
+  );
   if (!category) throw new Error("INVALID_CATEGORY");
 
   // 3. Check for duplicate service name in this branch

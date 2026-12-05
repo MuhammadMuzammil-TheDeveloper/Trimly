@@ -1,6 +1,7 @@
 import * as scheduleRequestService from "../services/barber/barberScheduleRequestService.js";
 import * as ownerSetScheduleService from "../services/owner/ownerSetScheduleService.js";
 import * as ownerSalonBarberService from "../services/owner/ownerSalonBarberService.js";
+import * as categoryRepository from "../repository/categoryRepository.js";
 
 export const ReviewScheduleRequest = async (req, res) => {
   try {
@@ -431,5 +432,29 @@ export const CreateService = async (req, res) => {
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },
     });
+  }
+};
+
+export const GetCategories = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    
+    // Branch check
+    const branch = await branchRepository.findBranchByOwnerId(ownerId);
+    if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+    // Fetch categories
+    const categories = await categoryRepository.findCategoriesByBranchId(branch._id);
+
+    return res.status(200).json({
+      success: true,
+      message: "Categories fetched successfully",
+      data: categories.map(c => ({ _id: c._id, name: c.name })),
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({ success: false, error: { code: "BRANCH_NOT_FOUND", message: "No salon found" } });
+    }
+    return res.status(500).json({ success: false, error: { code: "SERVER_ERROR", message: "Internal server error" } });
   }
 };

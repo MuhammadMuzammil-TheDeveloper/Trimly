@@ -10,6 +10,7 @@ import {
   GetBarberBookings,
   OwnerEditBarberSchedule,
   GetServicesList,
+  GetCategories,
   CreateService,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
@@ -58,6 +59,9 @@ router.get("/barbers/:barberProfileId/bookings", validateParams(barberProfileIdP
 
 // List all services with their history
 router.get("/services", validateQuery(listServicesQuerySchema), GetServicesList);
+
+// All Categories
+router.get("/categories", GetCategories);
 
 // Create service
 router.post("/services", validateBody(createServiceSchema), CreateService);
