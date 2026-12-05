@@ -8,11 +8,12 @@ export const findBarbersByBranchId = async (branchId) => {
     deletedAt: null,
   })
     .select(
-      "userId currentBranchId bio specialties isAvailable avgRating ratingCount",
+      "userId currentBranchId bio specialties isAvailable unavailableFrom unavailableTo unavailabilityReason avgRating ratingCount",
     )
     .populate("userId", "name email phone profilePhoto")
     .sort({ avgRating: -1, createdAt: -1 });
 };
+
 export const acquireBookingWriteLock = async (barberProfileId, session) => {
   return BarberProfile.findOneAndUpdate(
     {
@@ -28,13 +29,14 @@ export const acquireBookingWriteLock = async (barberProfileId, session) => {
     },
   ).select("_id");
 };
+
 export const findBarberById = async (barberId) => {
   return await BarberProfile.findOne({
     _id: barberId,
     deletedAt: null,
   })
     .select(
-      "userId currentBranchId bio specialties isAvailable avgRating ratingCount",
+      "userId currentBranchId bio specialties isAvailable unavailableFrom unavailableTo unavailabilityReason avgRating ratingCount",
     )
     .populate("userId", "name email phone profilePhoto")
     .populate("currentBranchId", "name address area city isOpen avgRating");
@@ -64,15 +66,23 @@ export const findBarberProfile = async (barberProfileId) => {
   }).lean();
 };
 
-export const updateAvailabilityStatus = async (
+export const updateBarberUnavailability = async (
   barberProfileId,
-  isAvailable,
+  { unavailableFrom, unavailableTo, unavailabilityReason },
 ) => {
   return await BarberProfile.findByIdAndUpdate(
     barberProfileId,
-    { $set: { isAvailable } },
-    { new: true },
-  ).select("_id isAvailable");
+    {
+      $set: {
+        unavailableFrom,
+        unavailableTo,
+        unavailabilityReason,
+      },
+    },
+    { returnDocument: "after" },
+  ).select(
+    "_id userId currentBranchId isAvailable unavailableFrom unavailableTo unavailabilityReason",
+  );
 };
 
 export const updateBarberProfile = async (barberProfileId, updateData) => {
@@ -141,7 +151,13 @@ export const updateBarberBranchAndHistory = async (
   return await BarberProfile.findByIdAndUpdate(
     profileId,
     {
-      $set: { currentBranchId: newBranchId },
+      $set: {
+        currentBranchId: newBranchId,
+        isAvailable: true,
+        unavailableFrom: null,
+        unavailableTo: null,
+        unavailabilityReason: null,
+      },
       $push: { employmentHistory: historyEntry },
     },
     { returnDocument: "after" },

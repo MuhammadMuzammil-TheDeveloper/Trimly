@@ -7,6 +7,7 @@ import * as requestRepo from "../repository/scheduleUpdateRequestRepository.js";
 import * as queueRepository from "../repository/bookingQueueRepository.js";
 import * as serviceRepository from "../repository/serviceRepository.js";
 import * as bookingRepository from "../repository/bookingRepository.js";
+import * as barberProfileRepository from "../repository/barberProfileRepository.js";
 
 export const startCronJobs = () => {
   cron.schedule("* * * * *", async () => {
@@ -176,10 +177,30 @@ export const startCronJobs = () => {
       for (const slot of waitingSlots) {
         if (slot.entries.length === 0) continue;
 
-        // Check if slot is still free
-        const dateStart = new Date(
-          `${slot.bookingDate.toISOString().split("T")[0]}T00:00:00.000Z`,
+        const slotDateStr = slot.bookingDate.toISOString().split("T")[0];
+
+        // Check if owner marked barber unavailable on this date
+        const barberProfile = await barberProfileRepository.findProfileByUserId(
+          slot.barberId,
         );
+        if (barberProfile?.unavailableFrom && barberProfile?.unavailableTo) {
+          const fromStr = new Date(barberProfile.unavailableFrom)
+            .toISOString()
+            .slice(0, 10);
+          const toStr = new Date(barberProfile.unavailableTo)
+            .toISOString()
+            .slice(0, 10);
+
+          if (slotDateStr >= fromStr && slotDateStr <= toStr) {
+            for (const entry of slot.entries) {
+              await queueRepository.expireQueueEntry(entry._id);
+            }
+            continue;
+          }
+        }
+
+        // Check if slot is still free
+        const dateStart = new Date(`${slotDateStr}T00:00:00.000Z`);
         const dateEnd = new Date(dateStart.getTime() + 24 * 60 * 60 * 1000);
 
         const conflicts = await bookingRepository.findOverlappingBookings({
@@ -216,7 +237,7 @@ export const startCronJobs = () => {
 
         // Check if slot's booking time has already passed
         const bookingDateTime = new Date(
-          `${slot.bookingDate.toISOString().split("T")[0]}T${slot.startTime}:00.000+05:00`,
+          `${slotDateStr}T${slot.startTime}:00.000+05:00`,
         );
         if (bookingDateTime < now) {
           await queueRepository.expireQueueEntry(nextInLine._id);
@@ -265,6 +286,7 @@ export const startCronJobs = () => {
             services: servicesSnapshot,
             totalAmount,
             depositAmount: totalAmount * 0.3,
+            bufferMinutes: 15,
             isOffPeakBooking: false,
             holdExpiresAt,
             isActive: true,
@@ -294,7 +316,6 @@ export const startCronJobs = () => {
           }
         } catch (err) {
           if (err.code === 11000) {
-            // Another process beat us — try again next cycle
             console.log("Queue promotion race lost, retrying next cycle");
           } else {
             console.error("Queue promotion error:", err.message);

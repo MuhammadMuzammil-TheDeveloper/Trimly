@@ -2,20 +2,6 @@
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberLeaveRepository from "../../repository/barberLeaveRepository.js";
 
-export const toggleAvailability = async (userId, isAvailable) => {
-  const profile = await barberProfileRepository.findProfileByUserId(userId);
-  if (!profile) throw new Error("PROFILE_NOT_FOUND");
-
-  if (typeof isAvailable !== "boolean") {
-    throw new Error("INVALID_INPUT");
-  }
-
-  return await barberProfileRepository.updateAvailabilityStatus(
-    profile._id,
-    isAvailable,
-  );
-};
-
 export const addTemporaryLeave = async (userId, leaveData) => {
   const profile = await barberProfileRepository.findProfileByUserId(userId);
   if (!profile) throw new Error("PROFILE_NOT_FOUND");

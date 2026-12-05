@@ -1,7 +1,6 @@
 import express from "express";
 import {
   GetSchedule,
-  ToggleAvailability,
   AddLeave,
   GetLeaves,
   DeleteLeave,
@@ -22,7 +21,6 @@ import { ROLES } from "../config/role.js";
 import { requireSalonAssociation } from "../middleware/requireSalon.js";
 
 // Validations
-import { toggleAvailabilitySchema } from "../validation/barber/availabilityValidation.js";
 import { addLeaveSchema } from "../validation/barber/leaveValidation.js";
 import { timelineQuerySchema, paginationQuerySchema } from "../validation/barber/queryValidation.js";
 import { leaveIdParamSchema } from "../validation/barber/paramsValidation.js";
@@ -53,7 +51,6 @@ router.post("/schedule/send-request", validateBody(createScheduleRequestSchema),
 router.get("/schedule/my-requests", GetScheduleRequests);
 
 // Availability
-router.patch("/availability", validateBody(toggleAvailabilitySchema), ToggleAvailability);
 router.get(
   "/booking-requests/:bookingId",
   getBarberBookingRequestDetails

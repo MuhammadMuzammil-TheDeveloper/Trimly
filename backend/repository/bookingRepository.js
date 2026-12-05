@@ -684,3 +684,58 @@ export const getBarberLifetimeStats = async (
     },
   ]);
 };
+
+// Find active bookings of a barber within a date range (for owner leave toggle)
+export const findActiveBookingsInDateRange = async (
+  barberUserId,
+  fromDate,
+  toDate,
+) => {
+  const activeStatuses = await Status.find({
+    type: "BOOKING",
+    name: {
+      $in: [
+        "CONFIRMED",
+        "IN_PROGRESS",
+        "PENDING_BARBER",
+        "PENDING_CUSTOMER",
+        "PENDING_BARBER_APPROVAL",
+        "PENDING_CUSTOMER_RESCHEDULE",
+      ],
+    },
+  }).select("_id");
+
+  return Booking.find({
+    barberId: barberUserId,
+    bookingDate: { $gte: fromDate, $lte: toDate },
+    statusId: { $in: activeStatuses.map((s) => s._id) },
+    deletedAt: null,
+  })
+    .populate("customerId", "name phone email")
+    .populate("statusId", "name")
+    .sort({ bookingDate: 1, startTime: 1 })
+    .lean();
+};
+
+// Reassign booking to substitute barber
+export const reassignBookingBarber = async (
+  bookingId,
+  branchId,
+  newBarberUserId,
+) => {
+  return Booking.findOneAndUpdate(
+    {
+      _id: bookingId,
+      branchId,
+      deletedAt: null,
+    },
+    {
+      $set: { barberId: newBarberUserId },
+    },
+    { returnDocument: "after" },
+  )
+    .populate("customerId", "name phone")
+    .populate("barberId", "name phone")
+    .populate("statusId", "name")
+    .lean();
+};

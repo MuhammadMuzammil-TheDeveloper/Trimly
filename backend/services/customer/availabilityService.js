@@ -160,6 +160,28 @@ export const getBarberAvailability = async (barberId, query = {}) => {
     };
   }
 
+  if (barber.unavailableFrom && barber.unavailableTo) {
+    const fromStr = new Date(barber.unavailableFrom).toISOString().slice(0, 10);
+    const toStr = new Date(barber.unavailableTo).toISOString().slice(0, 10);
+
+    if (date >= fromStr && date <= toStr) {
+      return {
+        barberId,
+        branchId,
+        date,
+        isAvailable: false,
+        unavailabilityReason:
+          barber.unavailabilityReason || "Barber is unavailable on this date",
+        unavailableFrom: fromStr,
+        unavailableTo: toStr,
+        totalAvailableSlots: 0,
+        availableSlots: [],
+        message:
+          barber.unavailabilityReason || "Barber is unavailable on this date",
+      };
+    }
+  }
+
   const services = await serviceRepository.findServicesByIds(
     serviceIds,
     branchId,

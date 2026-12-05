@@ -32,6 +32,9 @@ const barberProfileSchema = new mongoose.Schema(
     specialties: [{ type: String, trim: true }],
 
     isAvailable: { type: Boolean, default: false },
+    unavailableFrom: { type: Date, default: null },
+    unavailableTo: { type: Date, default: null },
+    unavailabilityReason: { type: String, default: null, trim: true },
 
     avgRating: { type: Number, default: 0.0 },
     ratingCount: { type: Number, default: 0 },

@@ -69,3 +69,65 @@ export const ownerEditScheduleSchema = Joi.object({
     .min(1)
     .required(),
 });
+
+export const setBarberUnavailabilitySchema = Joi.object({
+  isUnavailable: Joi.boolean().required().messages({
+    "any.required": "isUnavailable is required",
+    "boolean.base": "isUnavailable must be a boolean",
+  }),
+  unavailableFrom: Joi.string()
+    .pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .when("isUnavailable", {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(null, ""),
+    })
+    .messages({
+      "string.pattern.base": "unavailableFrom must be in YYYY-MM-DD format",
+      "any.required":
+        "unavailableFrom is required when marking barber unavailable",
+    }),
+  unavailableTo: Joi.string()
+    .pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .when("isUnavailable", {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(null, ""),
+    })
+    .messages({
+      "string.pattern.base": "unavailableTo must be in YYYY-MM-DD format",
+      "any.required":
+        "unavailableTo is required when marking barber unavailable",
+    }),
+  reason: Joi.string()
+    .trim()
+    .min(3)
+    .max(300)
+    .when("isUnavailable", {
+      is: true,
+      then: Joi.required(),
+      otherwise: Joi.optional().allow(null, ""),
+    })
+    .messages({
+      "string.min": "Reason must be at least 3 characters long",
+      "string.max": "Reason cannot exceed 300 characters",
+      "any.required": "Reason is required when marking barber unavailable",
+    }),
+});
+
+export const substituteBookingSchema = Joi.object({
+  bookingId: Joi.string()
+    .regex(/^[0-9a-fA-F]{24}$/)
+    .required()
+    .messages({
+      "string.pattern.base": "Invalid Booking ID format",
+      "any.required": "Booking ID is required",
+    }),
+  substituteBarberProfileId: Joi.string()
+    .regex(/^[0-9a-fA-F]{24}$/)
+    .required()
+    .messages({
+      "string.pattern.base": "Invalid Substitute Barber Profile ID format",
+      "any.required": "Substitute Barber Profile ID is required",
+    }),
+});

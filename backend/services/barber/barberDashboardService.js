@@ -11,6 +11,24 @@ export const getBarberDailyTimeline = async (barberUserId, dateString) => {
     await barberProfileRepository.findProfileByUserId(barberUserId);
   if (!profile) throw new Error("PROFILE_NOT_FOUND");
 
+  if (profile.unavailableFrom && profile.unavailableTo) {
+    const fromStr = new Date(profile.unavailableFrom).toISOString().slice(0, 10);
+    const toStr = new Date(profile.unavailableTo).toISOString().slice(0, 10);
+
+    if (dateString >= fromStr && dateString <= toStr) {
+      return {
+        date: dateString,
+        isWorkingDay: false,
+        isUnavailable: true,
+        unavailableFrom: fromStr,
+        unavailableTo: toStr,
+        unavailabilityReason:
+          profile.unavailabilityReason || "Marked unavailable by salon owner",
+        timeline: [],
+      };
+    }
+  }
+
   const [year, month, day] = dateString.split("-").map(Number);
   const dateObj = new Date(Date.UTC(year, month - 1, day));
 

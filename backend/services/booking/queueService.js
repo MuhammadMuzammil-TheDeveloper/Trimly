@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import BookingQueue from "../../model/bookingQueueModel.js";
 import Status from "../../model/statusModel.js";
 import * as queueRepository from "../../repository/bookingQueueRepository.js";
+import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 
 const MAX_QUEUE_SIZE = 10;
 
@@ -14,6 +15,23 @@ export const addToQueue = async ({
   endTime,
   serviceIds,
 }) => {
+  // 0. Guard: Block queue entry if barber is marked unavailable by owner on this date
+  const barberProfile =
+    await barberProfileRepository.findProfileByUserId(barberId);
+  if (barberProfile?.unavailableFrom && barberProfile?.unavailableTo) {
+    const dateStr = new Date(bookingDate).toISOString().slice(0, 10);
+    const fromStr = new Date(barberProfile.unavailableFrom)
+      .toISOString()
+      .slice(0, 10);
+    const toStr = new Date(barberProfile.unavailableTo)
+      .toISOString()
+      .slice(0, 10);
+
+    if (dateStr >= fromStr && dateStr <= toStr) {
+      throw new Error("BARBER_UNAVAILABLE_ON_DATE");
+    }
+  }
+
   // 1. Check duplicate
   const existing = await queueRepository.findExistingQueueEntry(
     customerId,

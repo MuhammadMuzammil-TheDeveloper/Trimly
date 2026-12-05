@@ -26,41 +26,6 @@ export const GetSchedule = async (req, res) => {
   }
 };
 
-export const ToggleAvailability = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { isAvailable } = req.body;
-
-    const updatedProfile = await barberAvailabilityService.toggleAvailability(
-      userId,
-      isAvailable,
-    );
-    return res.status(200).json({
-      success: true,
-      message: "Availability updated",
-      data: updatedProfile,
-    });
-  } catch (error) {
-    if (error.message === "PROFILE_NOT_FOUND")
-      return res.status(404).json({
-        success: false,
-        error: { code: error.message, message: "Profile not found" },
-      });
-    if (error.message === "INVALID_INPUT")
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: error.message,
-          message: "isAvailable must be a boolean",
-        },
-      });
-    return res.status(500).json({
-      success: false,
-      error: { code: "SERVER_ERROR", message: "Internal server error" },
-    });
-  }
-};
-
 export const AddLeave = async (req, res) => {
   try {
     const userId = req.user.id;

@@ -20,6 +20,15 @@ export const createOffPeakBooking = async (customerId, payload) => {
     await barberProfileRepository.findBarberProfile(barberProfileId);
   if (!barber) throw new Error("BARBER_NOT_FOUND");
 
+  if (barber.unavailableFrom && barber.unavailableTo) {
+    const fromStr = new Date(barber.unavailableFrom).toISOString().slice(0, 10);
+    const toStr = new Date(barber.unavailableTo).toISOString().slice(0, 10);
+
+    if (date >= fromStr && date <= toStr) {
+      throw new Error("BARBER_UNAVAILABLE_ON_DATE");
+    }
+  }
+
   // FIX: branchId pass karo
   const services = await serviceRepository.findServicesByIds(
     serviceIds,

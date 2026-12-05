@@ -455,19 +455,15 @@ export const GetCategories = async (req, res) => {
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND") {
-      return res
-        .status(404)
-        .json({
-          success: false,
-          error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
-        });
-    }
-    return res
-      .status(500)
-      .json({
+      return res.status(404).json({
         success: false,
-        error: { code: "SERVER_ERROR", message: "Internal server error" },
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
       });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 
@@ -488,26 +484,62 @@ export const UpdateService = async (req, res) => {
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    if (error.message === "SERVICE_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: { code: "SERVICE_NOT_FOUND", message: "Service not found" },
+      });
+    if (error.message === "INVALID_CATEGORY")
+      return res.status(400).json({
+        success: false,
+        error: { code: "INVALID_CATEGORY", message: "Invalid category" },
+      });
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
+export const DeleteService = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const { serviceId } = req.params;
+
+    const result = await ownerSalonBarberService.deleteService(
+      ownerId,
+      serviceId,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: { serviceId: result.serviceId },
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
       return res
         .status(404)
         .json({
           success: false,
           error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
         });
-    if (error.message === "SERVICE_NOT_FOUND")
+    }
+    if (error.message === "SERVICE_NOT_FOUND") {
       return res
         .status(404)
         .json({
           success: false,
-          error: { code: "SERVICE_NOT_FOUND", message: "Service not found" },
+          error: {
+            code: "SERVICE_NOT_FOUND",
+            message: "Service not found or already deleted",
+          },
         });
-    if (error.message === "INVALID_CATEGORY")
-      return res
-        .status(400)
-        .json({
-          success: false,
-          error: { code: "INVALID_CATEGORY", message: "Invalid category" },
-        });
+    }
     return res
       .status(500)
       .json({
@@ -517,38 +549,15 @@ export const UpdateService = async (req, res) => {
   }
 };
 
-export const DeleteService = async (req, res) => {
-  try {
-    const ownerId = req.user.id;
-    const { serviceId } = req.params;
-
-    const result = await ownerSalonBarberService.deleteService(ownerId, serviceId);
-
-    return res.status(200).json({
-      success: true,
-      message: result.message,
-      data: { serviceId: result.serviceId },
-    });
-  } catch (error) {
-    if (error.message === "BRANCH_NOT_FOUND") {
-      return res.status(404).json({ success: false, error: { code: "BRANCH_NOT_FOUND", message: "No salon found" } });
-    }
-    if (error.message === "SERVICE_NOT_FOUND") {
-      return res.status(404).json({ success: false, error: { code: "SERVICE_NOT_FOUND", message: "Service not found or already deleted" } });
-    }
-    return res.status(500).json({ success: false, error: { code: "SERVER_ERROR", message: "Internal server error" } });
-  }
-};
-
 export const GetServicePriceHistory = async (req, res) => {
   try {
     const ownerId = req.user.id;
     const { serviceId } = req.params;
-    
+
     const result = await ownerSalonBarberService.getServicePriceHistory(
-      ownerId, 
-      serviceId, 
-      req.query
+      ownerId,
+      serviceId,
+      req.query,
     );
 
     return res.status(200).json({
@@ -558,11 +567,154 @@ export const GetServicePriceHistory = async (req, res) => {
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND") {
-      return res.status(404).json({ success: false, error: { code: "BRANCH_NOT_FOUND", message: "No salon found" } });
+      return res
+        .status(404)
+        .json({
+          success: false,
+          error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+        });
     }
     if (error.message === "SERVICE_NOT_FOUND") {
-      return res.status(404).json({ success: false, error: { code: "SERVICE_NOT_FOUND", message: "Service not found or deleted" } });
+      return res
+        .status(404)
+        .json({
+          success: false,
+          error: {
+            code: "SERVICE_NOT_FOUND",
+            message: "Service not found or deleted",
+          },
+        });
     }
-    return res.status(500).json({ success: false, error: { code: "SERVER_ERROR", message: "Internal server error" } });
+    return res
+      .status(500)
+      .json({
+        success: false,
+        error: { code: "SERVER_ERROR", message: "Internal server error" },
+      });
+  }
+};
+
+export const SetBarberUnavailability = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const { barberProfileId } = req.params;
+
+    const result = await ownerSalonBarberService.setBarberUnavailability(
+      ownerId,
+      barberProfileId,
+      req.body,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "BRANCH_NOT_FOUND",
+          message: "No salon found for this owner",
+        },
+      });
+    }
+    if (error.message === "BARBER_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: { code: "BARBER_NOT_FOUND", message: "Barber not found" },
+      });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This barber does not belong to your salon",
+        },
+      });
+    }
+    if (
+      error.message === "INVALID_DATE" ||
+      error.message === "INVALID_DATE_RANGE"
+    ) {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: error.message,
+          message: "Invalid unavailability date range",
+        },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
+export const SubstituteBarberBooking = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+
+    const result = await ownerSalonBarberService.substituteBarberBooking(
+      ownerId,
+      req.body,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "BRANCH_NOT_FOUND",
+          message: "No salon found for this owner",
+        },
+      });
+    }
+    if (
+      error.message === "BOOKING_NOT_FOUND" ||
+      error.message === "SUBSTITUTE_BARBER_NOT_FOUND"
+    ) {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: error.message,
+          message: "Booking or substitute barber not found",
+        },
+      });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "Substitute barber does not belong to your salon",
+        },
+      });
+    }
+    if (
+      error.message === "SAME_BARBER" ||
+      error.message === "SUBSTITUTE_BARBER_UNAVAILABLE" ||
+      error.message === "SUBSTITUTE_SLOT_CONFLICT"
+    ) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: error.message,
+          message: "Cannot assign booking to this barber",
+        },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };

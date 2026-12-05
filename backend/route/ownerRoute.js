@@ -15,6 +15,8 @@ import {
   UpdateService,
   DeleteService,
   GetServicePriceHistory,
+  SetBarberUnavailability,
+  SubstituteBarberBooking,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -26,7 +28,15 @@ import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestVali
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
 import { paginationQuerySchema } from "../validation/barber/queryValidation.js"; 
-import { addBarberSchema, removeBarberSchema, listBarbersQuerySchema, barberBookingsQuerySchema, ownerEditScheduleSchema} from "../validation/owner/barberManagementValidation.js";
+import {
+  addBarberSchema,
+  removeBarberSchema,
+  listBarbersQuerySchema,
+  barberBookingsQuerySchema,
+  ownerEditScheduleSchema,
+  setBarberUnavailabilitySchema,
+  substituteBookingSchema,
+} from "../validation/owner/barberManagementValidation.js";
 import { listServicesQuerySchema, createServiceSchema, updateServiceSchema, serviceIdParamSchema} from "../validation/owner/ownerServiceValidation.js";
 
 const router = express.Router();
@@ -79,5 +89,19 @@ router.delete("/services/:serviceId", validateParams(serviceIdParamSchema), Dele
 // Audit log for price history
 router.get("/services/:serviceId/history", validateParams(serviceIdParamSchema), validateQuery(paginationQuerySchema), GetServicePriceHistory);
 
+// Toggle for barber
+router.patch(
+  "/barbers/:barberProfileId/unavailability",
+  validateParams(barberProfileIdParamSchema),
+  validateBody(setBarberUnavailabilitySchema),
+  SetBarberUnavailability,
+);
+
+// Substitute barber in case of toggle
+router.patch(
+  "/bookings/substitute",
+  validateBody(substituteBookingSchema),
+  SubstituteBarberBooking,
+);
 
 export default router;

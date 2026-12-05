@@ -53,7 +53,7 @@ export const addBarberToSalon = async (ownerId, phoneNumber) => {
     currentBranchId: branch._id,
     bio: "Professional barber",
     specialties: [],
-    isAvailable: false,
+    isAvailable: true,
     employmentHistory: [
       {
         branchId: branch._id,
@@ -104,31 +104,26 @@ export const removeBarberFromSalon = async (
 };
 
 export const getBarbersList = async (ownerId, query = {}) => {
-  // 1. Verify owner's branch
   const branch = await branchRepository.findBranchByOwnerId(ownerId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
 
-  // 2. Fetch paginated barbers
   const result = await barberProfileRepository.findBarbersByBranchIdPaginated(
     branch._id,
     query,
   );
 
-  // 3. Aggregate lifetime stats per barber
   const barberUserIds = result.barbers
     .map((b) => b.userId?._id)
     .filter(Boolean);
 
   let statsMap = {};
   if (barberUserIds.length > 0) {
-    // FIX: Use statusRepository
     const completedStatus = await statusRepository.findStatusByName(
       "COMPLETED",
       "BOOKING",
     );
 
     if (completedStatus) {
-      // FIX: Use bookingRepository function
       const stats = await bookingRepository.getBarberLifetimeStats(
         barberUserIds,
         completedStatus._id,
@@ -143,7 +138,6 @@ export const getBarbersList = async (ownerId, query = {}) => {
     }
   }
 
-  // 4. Merge stats into response
   const barbers = result.barbers.map((b) => {
     const userId = b.userId?._id ? String(b.userId._id) : null;
     const currentJob = b.employmentHistory?.find(
@@ -160,6 +154,9 @@ export const getBarbersList = async (ownerId, query = {}) => {
       bio: b.bio || "",
       specialties: b.specialties || [],
       isAvailable: b.isAvailable || false,
+      unavailableFrom: b.unavailableFrom || null,
+      unavailableTo: b.unavailableTo || null,
+      unavailabilityReason: b.unavailabilityReason || null,
       avgRating: b.avgRating || 0,
       ratingCount: b.ratingCount || 0,
       stats: statsMap[userId] || { completedBookings: 0, totalRevenue: 0 },
@@ -177,16 +174,13 @@ export const getBarbersList = async (ownerId, query = {}) => {
 };
 
 export const getBarberDetail = async (ownerId, barberProfileId) => {
-  // 1. Verify owner's branch
   const branch = await branchRepository.findBranchByOwnerId(ownerId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
 
-  // 2. Fetch barber with populated refs
   const barber =
     await barberProfileRepository.findBarberDetailById(barberProfileId);
   if (!barber) throw new Error("BARBER_NOT_FOUND");
 
-  // 3. Verify barber belongs to this owner's branch
   if (
     !barber.currentBranchId ||
     String(barber.currentBranchId._id) !== String(branch._id)
@@ -194,11 +188,9 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
     throw new Error("UNAUTHORIZED");
   }
 
-  // 4. Fetch schedule (existing repository function)
   const schedule =
     await barberScheduleRepository.findScheduleByProfileId(barberProfileId);
 
-  // 5. Aggregate lifetime stats
   const completedStatus = await statusRepository.findStatusByName(
     "COMPLETED",
     "BOOKING",
@@ -206,7 +198,6 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
 
   let stats = { completedBookings: 0, totalRevenue: 0 };
   if (completedStatus) {
-    // FIX: Use bookingRepository function
     const aggResult = await bookingRepository.getBarberLifetimeStats(
       [barber.userId._id],
       completedStatus._id,
@@ -220,7 +211,6 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
     }
   }
 
-  // 6. Build response
   return {
     _id: barber._id,
     userId: barber.userId?._id || null,
@@ -231,6 +221,9 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
     bio: barber.bio || "",
     specialties: barber.specialties || [],
     isAvailable: barber.isAvailable || false,
+    unavailableFrom: barber.unavailableFrom || null,
+    unavailableTo: barber.unavailableTo || null,
+    unavailabilityReason: barber.unavailabilityReason || null,
     avgRating: barber.avgRating || 0,
     ratingCount: barber.ratingCount || 0,
     branch: barber.currentBranchId
@@ -525,7 +518,10 @@ export const updateService = async (ownerId, serviceId, payload) => {
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
 
   // 2. Find existing service
-  const existingService = await serviceRepository.findServiceById(branch._id, serviceId);
+  const existingService = await serviceRepository.findServiceById(
+    branch._id,
+    serviceId,
+  );
   if (!existingService) throw new Error("SERVICE_NOT_FOUND");
 
   // 3. Check for category change
@@ -589,7 +585,10 @@ export const deleteService = async (ownerId, serviceId) => {
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
 
   // 2. Find existing service (using the updated findServiceById)
-  const existingService = await serviceRepository.findServiceById(branch._id, serviceId);
+  const existingService = await serviceRepository.findServiceById(
+    branch._id,
+    serviceId,
+  );
   if (!existingService) throw new Error("SERVICE_NOT_FOUND");
 
   // 3. Soft delete the service
@@ -601,20 +600,28 @@ export const deleteService = async (ownerId, serviceId) => {
   };
 };
 
-export const getServicePriceHistory = async (ownerId, serviceId, query = {}) => {
+export const getServicePriceHistory = async (
+  ownerId,
+  serviceId,
+  query = {},
+) => {
   // 1. Verify owner's branch
   const branch = await branchRepository.findBranchByOwnerId(ownerId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
 
   // 2. Verify service belongs to this owner's branch
-  const existingService = await serviceRepository.findServiceById(branch._id, serviceId);
+  const existingService = await serviceRepository.findServiceById(
+    branch._id,
+    serviceId,
+  );
   if (!existingService) throw new Error("SERVICE_NOT_FOUND");
 
   // 3. Fetch history
-  const result = await servicePriceHistoryRepository.findPriceHistoryByServiceId(
-    serviceId,
-    { page: query.page, limit: query.limit }
-  );
+  const result =
+    await servicePriceHistoryRepository.findPriceHistoryByServiceId(serviceId, {
+      page: query.page,
+      limit: query.limit,
+    });
 
   // 4. Format response
   return {
@@ -634,5 +641,174 @@ export const getServicePriceHistory = async (ownerId, serviceId, query = {}) => 
         : { name: "System/Deleted User", email: null },
       changedAt: h.createdAt,
     })),
+  };
+};
+
+export const setBarberUnavailability = async (
+  ownerId,
+  barberProfileId,
+  payload,
+) => {
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  const barber =
+    await barberProfileRepository.findBarberProfileById(barberProfileId);
+  if (!barber) throw new Error("BARBER_NOT_FOUND");
+
+  if (
+    !barber.currentBranchId ||
+    String(barber.currentBranchId) !== String(branch._id)
+  ) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  // Turn OFF unavailability (Barber is back)
+  if (!payload.isUnavailable) {
+    const updated = await barberProfileRepository.updateBarberUnavailability(
+      barberProfileId,
+      {
+        unavailableFrom: null,
+        unavailableTo: null,
+        unavailabilityReason: null,
+      },
+    );
+
+    return {
+      barberProfile: updated,
+      affectedBookings: [],
+      message: "Barber marked as available again.",
+    };
+  }
+
+  const fromDate = new Date(`${payload.unavailableFrom}T00:00:00.000Z`);
+  const toDate = new Date(`${payload.unavailableTo}T00:00:00.000Z`);
+
+  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+    throw new Error("INVALID_DATE");
+  }
+  if (toDate < fromDate) {
+    throw new Error("INVALID_DATE_RANGE");
+  }
+
+  const updated = await barberProfileRepository.updateBarberUnavailability(
+    barberProfileId,
+    {
+      unavailableFrom: fromDate,
+      unavailableTo: toDate,
+      unavailabilityReason: payload.reason,
+    },
+  );
+
+  // Check existing bookings in that date range so owner can substitute them
+  const affectedBookings =
+    await bookingRepository.findActiveBookingsInDateRange(
+      barber.userId,
+      fromDate,
+      toDate,
+    );
+
+  return {
+    barberProfile: updated,
+    affectedBookingsCount: affectedBookings.length,
+    affectedBookings: affectedBookings.map((b) => ({
+      _id: b._id,
+      appointmentCode: b.appointmentCode,
+      bookingDate: b.bookingDate,
+      startTime: b.startTime,
+      endTime: b.endTime,
+      status: b.statusId?.name || "UNKNOWN",
+      customer: b.customerId,
+      services: b.services,
+    })),
+    message:
+      affectedBookings.length > 0
+        ? `Barber marked unavailable. ${affectedBookings.length} existing booking(s) need substitution.`
+        : "Barber marked unavailable with no conflicting bookings.",
+  };
+};
+
+export const substituteBarberBooking = async (
+  ownerId,
+  { bookingId, substituteBarberProfileId },
+) => {
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  const subBarber = await barberProfileRepository.findBarberProfileById(
+    substituteBarberProfileId,
+  );
+  if (!subBarber) throw new Error("SUBSTITUTE_BARBER_NOT_FOUND");
+
+  if (
+    !subBarber.currentBranchId ||
+    String(subBarber.currentBranchId) !== String(branch._id)
+  ) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  const booking = await bookingRepository.findBookingByIdAndBarber(
+    bookingId,
+    undefined,
+  );
+  // Fetch booking directly by ID & branch
+  const Booking = (await import("../../model/bookingModel.js")).default;
+  const targetBooking = await Booking.findOne({
+    _id: bookingId,
+    branchId: branch._id,
+    deletedAt: null,
+  }).lean();
+
+  if (!targetBooking) throw new Error("BOOKING_NOT_FOUND");
+
+  if (String(targetBooking.barberId) === String(subBarber.userId)) {
+    throw new Error("SAME_BARBER");
+  }
+
+  // Check if substitute barber is unavailable on that booking date
+  const bDate = new Date(targetBooking.bookingDate);
+  if (
+    subBarber.unavailableFrom &&
+    subBarber.unavailableTo &&
+    bDate >= new Date(subBarber.unavailableFrom) &&
+    bDate <= new Date(subBarber.unavailableTo)
+  ) {
+    throw new Error("SUBSTITUTE_BARBER_UNAVAILABLE");
+  }
+
+  // Check time slot conflict on substitute barber
+  const dateEnd = new Date(bDate.getTime() + 24 * 60 * 60 * 1000);
+  const conflicts = await bookingRepository.findOverlappingBookings({
+    barberUserId: subBarber.userId,
+    dateStart: bDate,
+    dateEnd,
+    startTime: targetBooking.startTime,
+    endTime: targetBooking.endTime,
+  });
+
+  const hasConflict = conflicts.some((c) =>
+    [
+      "CONFIRMED",
+      "IN_PROGRESS",
+      "PENDING_BARBER",
+      "PENDING_CUSTOMER",
+      "PENDING_BARBER_APPROVAL",
+      "PENDING_CUSTOMER_RESCHEDULE",
+    ].includes(c.statusId?.name),
+  );
+
+  if (hasConflict) {
+    throw new Error("SUBSTITUTE_SLOT_CONFLICT");
+  }
+
+  const updatedBooking = await bookingRepository.reassignBookingBarber(
+    bookingId,
+    branch._id,
+    subBarber.userId,
+  );
+
+  return {
+    booking: updatedBooking,
+    message: "Booking successfully reassigned to substitute barber.",
   };
 };
