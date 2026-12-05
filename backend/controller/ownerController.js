@@ -36,7 +36,7 @@ export const GetBarberSchedule = async (req, res) => {
   try {
     const ownerId = req.user.id;
     const { barberProfileId } = req.params;
-    const schedule = await ownerService.getScheduleByOwner(
+    const schedule = await ownerSetScheduleService.getScheduleByOwner(
       ownerId,
       barberProfileId,
     );
@@ -132,7 +132,7 @@ export const RemoveBarber = async (req, res) => {
     const { barberProfileId } = req.params;
     const { reason } = req.body;
 
-    const profile = await ownerService.removeBarberFromSalon(
+    const profile = await ownerSalonBarberService.removeBarberFromSalon(
       ownerId,
       barberProfileId,
       reason,
