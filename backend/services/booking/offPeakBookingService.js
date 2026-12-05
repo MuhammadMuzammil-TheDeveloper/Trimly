@@ -41,8 +41,12 @@ export const createOffPeakBooking = async (customerId, payload) => {
     };
   });
 
+  // Sir's 15-min buffer (cleanup/next-customer prep time)
+  const BUFFER_MINUTES = 15;
+  const totalBlockedDuration = totalDuration + BUFFER_MINUTES;
+
   const [startHour, startMin] = startTime.split(":").map(Number);
-  const endTotalMin = startHour * 60 + startMin + totalDuration;
+  const endTotalMin = startHour * 60 + startMin + totalBlockedDuration;
   const endTime = `${String(Math.floor(endTotalMin / 60)).padStart(2, "0")}:${String(endTotalMin % 60).padStart(2, "0")}`;
 
   const bookingDate = new Date(`${date}T00:00:00.000Z`);
@@ -98,6 +102,7 @@ export const createOffPeakBooking = async (customerId, payload) => {
     services: servicesSnapshot,
     totalAmount,
     depositAmount,
+    bufferMinutes: BUFFER_MINUTES,
     isOffPeakBooking: true,
     holdExpiresAt: null, // No timer here
   });
@@ -115,6 +120,11 @@ export const createOffPeakBooking = async (customerId, payload) => {
   return {
     bookingId: booking._id,
     appointmentCode: booking.appointmentCode,
+    startTime,
+    endTime,
+    totalDuration,
+    blockedDuration: totalBlockedDuration,
+    bufferMinutes: BUFFER_MINUTES,
     message: "Off-peak booking paid and pending barber approval.",
   };
 };

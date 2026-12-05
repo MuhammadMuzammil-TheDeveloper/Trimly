@@ -75,6 +75,10 @@ const bookingSchema = new mongoose.Schema(
       required: [true, "Deposit amount is required"],
       min: [0, "Deposit amount cannot be negative"],
     },
+    bufferMinutes: {
+      type: Number,
+      default: 15,
+    },
     isOffPeakBooking: {
       type: Boolean,
       default: false,

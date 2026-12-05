@@ -61,8 +61,12 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     };
   });
 
+  // Sir's 15-min buffer (cleanup/next-customer prep time)
+  const BUFFER_MINUTES = 15;
+  const totalBlockedDuration = totalDuration + BUFFER_MINUTES;
+
   const [startHour, startMin] = startTime.split(":").map(Number);
-  const endTotalMin = startHour * 60 + startMin + totalDuration;
+  const endTotalMin = startHour * 60 + startMin + totalBlockedDuration;
   if (endTotalMin > 24 * 60) {
     throw new Error("INVALID_BOOKING_DURATION");
   }
@@ -71,7 +75,6 @@ export const requestBookingWithTimer = async (customerId, payload) => {
   const bookingDate = new Date(`${date}T00:00:00.000Z`);
   const bookingDateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
 
-  // FIX 1: findOverlappingBookings (correct function + object args)
   const conflicts = await bookingRepository.findOverlappingBookings({
     barberUserId: barber.userId,
     dateStart: bookingDate,
@@ -80,7 +83,6 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     endTime,
   });
 
-  // FIX 3: Complete status check with all active states
   const activeConflict = conflicts.some((c) => {
     const statusName = c.statusId?.name;
     if (
@@ -104,7 +106,6 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     return false;
   });
 
-  // FIX 4: Queue instead of SLOT_NOT_AVAILABLE error
   if (activeConflict) {
     const queueService = await import("./queueService.js");
     const queueResult = await queueService.addToQueue({
@@ -119,7 +120,6 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     return queueResult;
   }
 
-  // FIX 2: PENDING_BARBER (not PENDING)
   const pendingStatus = await Status.findOne({
     name: "PENDING_BARBER",
     type: "BOOKING",
@@ -145,12 +145,12 @@ export const requestBookingWithTimer = async (customerId, payload) => {
       services: servicesSnapshot,
       totalAmount,
       depositAmount,
+      bufferMinutes: BUFFER_MINUTES,
       isOffPeakBooking: false,
       holdExpiresAt,
       isActive: true,
     });
   } catch (err) {
-    // FIX 4b: Race condition → queue instead of crash
     if (err.code === 11000) {
       const queueService = await import("./queueService.js");
       return await queueService.addToQueue({
@@ -166,7 +166,6 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     throw err;
   }
 
-  // RESTORED: Socket notification (P4-26 "Live update on new booking")
   try {
     const notificationBooking =
       await bookingRepository.findBookingNotificationById(booking._id);
@@ -188,6 +187,8 @@ export const requestBookingWithTimer = async (customerId, payload) => {
         startTime,
         endTime,
         totalDuration,
+        blockedDuration: totalBlockedDuration,
+        bufferMinutes: BUFFER_MINUTES,
         totalAmount,
         depositAmount,
         holdExpiresAt: booking.holdExpiresAt,
@@ -208,6 +209,8 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     startTime,
     endTime,
     totalDuration,
+    blockedDuration: totalBlockedDuration,
+    bufferMinutes: BUFFER_MINUTES,
     totalAmount,
     depositAmount,
     holdExpiresAt,
