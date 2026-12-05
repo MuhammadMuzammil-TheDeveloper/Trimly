@@ -438,23 +438,81 @@ export const CreateService = async (req, res) => {
 export const GetCategories = async (req, res) => {
   try {
     const ownerId = req.user.id;
-    
+
     // Branch check
     const branch = await branchRepository.findBranchByOwnerId(ownerId);
     if (!branch) throw new Error("BRANCH_NOT_FOUND");
 
     // Fetch categories
-    const categories = await categoryRepository.findCategoriesByBranchId(branch._id);
+    const categories = await categoryRepository.findCategoriesByBranchId(
+      branch._id,
+    );
 
     return res.status(200).json({
       success: true,
       message: "Categories fetched successfully",
-      data: categories.map(c => ({ _id: c._id, name: c.name })),
+      data: categories.map((c) => ({ _id: c._id, name: c.name })),
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND") {
-      return res.status(404).json({ success: false, error: { code: "BRANCH_NOT_FOUND", message: "No salon found" } });
+      return res
+        .status(404)
+        .json({
+          success: false,
+          error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+        });
     }
-    return res.status(500).json({ success: false, error: { code: "SERVER_ERROR", message: "Internal server error" } });
+    return res
+      .status(500)
+      .json({
+        success: false,
+        error: { code: "SERVER_ERROR", message: "Internal server error" },
+      });
+  }
+};
+
+export const UpdateService = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const { serviceId } = req.params;
+    const result = await ownerSalonBarberService.updateService(
+      ownerId,
+      serviceId,
+      req.body,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND")
+      return res
+        .status(404)
+        .json({
+          success: false,
+          error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+        });
+    if (error.message === "SERVICE_NOT_FOUND")
+      return res
+        .status(404)
+        .json({
+          success: false,
+          error: { code: "SERVICE_NOT_FOUND", message: "Service not found" },
+        });
+    if (error.message === "INVALID_CATEGORY")
+      return res
+        .status(400)
+        .json({
+          success: false,
+          error: { code: "INVALID_CATEGORY", message: "Invalid category" },
+        });
+    return res
+      .status(500)
+      .json({
+        success: false,
+        error: { code: "SERVER_ERROR", message: "Internal server error" },
+      });
   }
 };

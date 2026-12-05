@@ -20,7 +20,6 @@ export const findServiceById = async (branchId, serviceId) => {
   return await Service.findOne({
     _id: serviceId,
     branchId,
-    isActive: true,
     deletedAt: null,
   })
     .select(
@@ -197,4 +196,12 @@ export const findServiceByName = async (branchId, name) => {
     name: { $regex: `^${name}$`, $options: "i" }, // case-insensitive exact match
     deletedAt: null,
   });
+};
+
+export const updateServiceRecord = async (serviceId, updateData) => {
+  return await Service.findByIdAndUpdate(
+    serviceId,
+    { $set: updateData },
+    { new: true, runValidators: true },
+  );
 };

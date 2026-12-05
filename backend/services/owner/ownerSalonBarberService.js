@@ -174,7 +174,7 @@ export const getBarbersList = async (ownerId, query = {}) => {
     totalPages: result.totalPages,
     barbers,
   };
-};;
+};
 
 export const getBarberDetail = async (ownerId, barberProfileId) => {
   // 1. Verify owner's branch
@@ -264,7 +264,7 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
     })),
     createdAt: barber.createdAt,
   };
-};;
+};
 
 export const getBarberBookings = async (
   ownerId,
@@ -516,5 +516,69 @@ export const createService = async (ownerId, payload) => {
     },
     isActive: newService.isActive,
     createdAt: newService.createdAt,
+  };
+};
+
+export const updateService = async (ownerId, serviceId, payload) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Find existing service
+  const existingService = await serviceRepository.findServiceById(branch._id, serviceId);
+  if (!existingService) throw new Error("SERVICE_NOT_FOUND");
+
+  // 3. Check for category change
+  let category = null;
+  if (
+    payload.categoryId &&
+    payload.categoryId !== String(existingService.categoryId)
+  ) {
+    category = await categoryRepository.findCategoryByIdAndBranch(
+      payload.categoryId,
+      branch._id,
+    );
+    if (!category) throw new Error("INVALID_CATEGORY");
+  }
+
+  // 4. Handle Price Change & History
+  const priceChanged =
+    payload.price !== undefined && payload.price !== existingService.price;
+
+  if (priceChanged) {
+    await servicePriceHistoryRepository.createPriceHistoryRecord({
+      serviceId: existingService._id,
+      oldPrice: existingService.price,
+      newPrice: payload.price,
+      changedBy: ownerId,
+    });
+  }
+
+  // 5. Update the service
+  const updatedService = await serviceRepository.updateServiceRecord(
+    serviceId,
+    payload,
+  );
+
+  // 6. Format response
+  return {
+    _id: updatedService._id,
+    name: updatedService.name,
+    description: updatedService.description,
+    price: updatedService.price,
+    durationMinutes: updatedService.durationMinutes,
+    discountPercentage: updatedService.discountPercentage,
+    finalPrice:
+      updatedService.discountPercentage > 0
+        ? Math.round(
+            updatedService.price *
+              (1 - updatedService.discountPercentage / 100),
+          )
+        : updatedService.price,
+    isActive: updatedService.isActive,
+    priceChanged: priceChanged,
+    message: priceChanged
+      ? "Service updated successfully. Price change recorded in history."
+      : "Service updated successfully.",
   };
 };
