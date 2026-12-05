@@ -1,7 +1,9 @@
 // services/booking/bookingActionService.js
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
-
+import {
+  notifyBookingConfirmed,
+} from "../notification/notificationService.js";
 const getStatus = async (name, type = "BOOKING") => {
   const status = await Status.findOne({ name, type, deletedAt: null });
   if (!status) throw new Error(`STATUS_NOT_FOUND_${name}`);
@@ -112,9 +114,11 @@ export const payDeposit = async (customerId, bookingId) => {
     customerId,
     deletedAt: null,
   });
+
   if (!booking) throw new Error("BOOKING_NOT_FOUND");
 
   const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
+
   if (String(booking.statusId) !== String(pendingCustomerStatus._id)) {
     throw new Error("INVALID_STATE");
   }
@@ -129,9 +133,7 @@ export const payDeposit = async (customerId, bookingId) => {
         isActive: false,
         holdExpiresAt: null,
       },
-      {
-        returnDocument: "after",
-      },
+      { returnDocument: "after" }
     );
 
     throw new Error("TIMER_EXPIRED");
@@ -139,8 +141,6 @@ export const payDeposit = async (customerId, bookingId) => {
 
   const confirmedStatus = await getStatus("CONFIRMED");
 
-  // IMPORTANT:
-  // Call this function only after payment provider verification.
   const updatedBooking = await Booking.findByIdAndUpdate(
     bookingId,
     {
@@ -149,8 +149,12 @@ export const payDeposit = async (customerId, bookingId) => {
     },
     {
       returnDocument: "after",
-    },
+    }
   );
+
+  // Notify customer and barber.
+  // Notification errors must not undo successful confirmation.
+  await notifyBookingConfirmed(updatedBooking);
 
   return {
     bookingId: updatedBooking._id,

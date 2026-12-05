@@ -4,6 +4,9 @@ import Status from "../../model/statusModel.js";
 import Refund from "../../model/refundModel.js";
 import Payment from "../../model/paymentModel.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
+import {
+  scheduleAppointmentReminder,
+} from "../notification/notificationService.js";
 
 const getStatus = async (name) => {
   const status = await Status.findOne({ name, type: "BOOKING" });
@@ -116,36 +119,50 @@ export const customerRespondToReschedule = async (
   }
 
   if (action === "ACCEPT") {
-    if (booking.isOffPeakBooking) {
-      // Off-peak: Already paid, so just confirm with new time
-      const confirmedStatus = await getStatus("CONFIRMED");
-      await Booking.findByIdAndUpdate(bookingId, {
+  if (booking.isOffPeakBooking) {
+    const confirmedStatus = await getStatus("CONFIRMED");
+
+    const updatedBooking = await Booking.findByIdAndUpdate(
+      bookingId,
+      {
         statusId: confirmedStatus._id,
         startTime: booking.rescheduleProposedStartTime,
         endTime: booking.rescheduleProposedEndTime,
         holdExpiresAt: null,
         rescheduleProposedStartTime: null,
         rescheduleProposedEndTime: null,
-      });
-      return { message: "Reschedule accepted. Booking confirmed." };
-    } else {
-      // Working hours: Not paid yet, so go to PENDING_CUSTOMER (waiting for payment)
-      const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
-      const newHoldExpiresAt = new Date(Date.now() + 3 * 60 * 1000); // 3 mins to pay
-      await Booking.findByIdAndUpdate(bookingId, {
-        statusId: pendingCustomerStatus._id,
-        startTime: booking.rescheduleProposedStartTime,
-        endTime: booking.rescheduleProposedEndTime,
-        holdExpiresAt: newHoldExpiresAt,
-        rescheduleProposedStartTime: null,
-        rescheduleProposedEndTime: null,
-      });
-      return {
-        message:
-          "Reschedule accepted. Please pay the 30% deposit within 3 minutes.",
-      };
-    }
+      },
+      { new: true }
+    );
+
+    // Update existing scheduled 1-hour reminder.
+    await scheduleAppointmentReminder(updatedBooking);
+
+    return {
+      message: "Reschedule accepted. Booking confirmed.",
+    };
+  } else {
+    const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
+
+    const newHoldExpiresAt = new Date(
+      Date.now() + 3 * 60 * 1000
+    );
+
+    await Booking.findByIdAndUpdate(bookingId, {
+      statusId: pendingCustomerStatus._id,
+      startTime: booking.rescheduleProposedStartTime,
+      endTime: booking.rescheduleProposedEndTime,
+      holdExpiresAt: newHoldExpiresAt,
+      rescheduleProposedStartTime: null,
+      rescheduleProposedEndTime: null,
+    });
+
+    return {
+      message:
+        "Reschedule accepted. Please pay the 30% deposit within 3 minutes.",
+    };
   }
+}
 
   if (action === "REJECT") {
     const cancelledStatus = await getStatus("CANCELLED");

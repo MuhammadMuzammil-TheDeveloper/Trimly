@@ -1,0 +1,117 @@
+
+import Notification from "../model/notificationModel.js";
+
+export const createNotification = async (data) => {
+  try {
+    const result = await Notification.create(data);
+
+    return {
+      notification: result,
+      created: true,
+    };
+  } catch (error) {
+    if (error.code === 11000) {
+      return {
+        notification: null,
+        created: false,
+      };
+    }
+
+    throw error;
+  }
+};
+
+// ==========================================
+// GET USER NOTIFICATIONS
+// Only SENT notifications
+// ==========================================
+
+export const getUserNotifications = async (
+  userId,
+  page = 1,
+  limit = 20
+) => {
+  const skip = (page - 1) * limit;
+
+  const filter = {
+    userId,
+    status: "SENT",
+  };
+
+  const [notifications, total] = await Promise.all([
+    Notification.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+
+    Notification.countDocuments(filter),
+  ]);
+
+  return {
+    notifications,
+    pagination: {
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    },
+  };
+};
+
+// ==========================================
+// GET UNREAD NOTIFICATION COUNT
+// ==========================================
+
+export const getUnreadCount = async (userId) => {
+  return Notification.countDocuments({
+    userId,
+    isRead: false,
+    status: "SENT",
+  });
+};
+
+// ==========================================
+// MARK SINGLE NOTIFICATION AS READ
+// ==========================================
+
+export const markNotificationRead = async (
+  userId,
+  notificationId
+) => {
+  return Notification.findOneAndUpdate(
+    {
+      _id: notificationId,
+      userId,
+      isRead: false,
+      status: "SENT",
+    },
+    {
+      $set: {
+        isRead: true,
+        readAt: new Date(),
+      },
+    },
+    { new: true }
+  );
+};
+
+// ==========================================
+// MARK ALL NOTIFICATIONS AS READ
+// ==========================================
+
+export const markAllNotificationsRead = async (userId) => {
+  return Notification.updateMany(
+    {
+      userId,
+      isRead: false,
+      status: "SENT",
+    },
+    {
+      $set: {
+        isRead: true,
+        readAt: new Date(),
+      },
+    }
+  );
+};
