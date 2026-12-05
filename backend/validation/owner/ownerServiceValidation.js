@@ -39,3 +39,13 @@ export const createServiceSchema = Joi.object({
   }),
   isActive: Joi.boolean().default(true),
 });
+
+export const updateServiceSchema = Joi.object({
+  name: Joi.string().trim().min(3).max(100).optional(),
+  description: Joi.string().trim().allow("").max(500).optional(),
+  price: Joi.number().min(50).max(50000).optional(),
+  durationMinutes: Joi.number().integer().min(5).max(240).optional(),
+  discountPercentage: Joi.number().min(0).max(70).optional(),
+  categoryId: Joi.string().regex(/^[0-9a-fA-F]{24}$/).optional(),
+  isActive: Joi.boolean().optional(),
+});

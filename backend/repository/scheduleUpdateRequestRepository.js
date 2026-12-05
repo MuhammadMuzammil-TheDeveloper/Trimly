@@ -86,3 +86,11 @@ export const upsertBarberSchedule = async (barberProfileId, dayData) => {
     { upsert: true, returnDocument: "after" },
   );
 };
+
+export const findActiveRequestByBarber = async (barberProfileId, activeStatusIds) => {
+  return await ScheduleUpdateRequest.findOne({
+    barberProfileId,
+    deletedAt: null,
+    overallStatusId: { $in: activeStatusIds },
+  });
+};

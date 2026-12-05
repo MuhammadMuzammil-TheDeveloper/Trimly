@@ -1,7 +1,3 @@
-import mongoose from "mongoose";
-import User from "../../model/userModel.js";
-import Branch from "../../model/branchModel.js";
-import BarberProfile from "../../model/barberProfileModel.js";
 import * as branchRepository from "../../repository/branchRepository.js";
 import * as userRepository from "../../repository/userRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
@@ -10,10 +6,9 @@ import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as serviceRepository from "../../repository/serviceRepository.js";
 import * as servicePriceHistoryRepository from "../../repository/servicePriceHistoryRepository.js";
 import * as categoryRepository from "../../repository/categoryRepository.js";
+import * as statusRepository from "../../repository/statusRepository.js";
+import * as scheduleUpdateRequestRepository from "../../repository/scheduleUpdateRequestRepository.js";
 import { ROLES } from "../../config/role.js";
-import ScheduleUpdateRequest from "../../model/scheduleUpdateRequestModel.js";
-import Booking from "../../model/bookingModel.js";
-import Status from "../../model/statusModel.js";
 
 export const addBarberToSalon = async (ownerId, phoneNumber) => {
   const branch = await branchRepository.findBranchByOwnerId(ownerId);
@@ -126,28 +121,18 @@ export const getBarbersList = async (ownerId, query = {}) => {
 
   let statsMap = {};
   if (barberUserIds.length > 0) {
-    const completedStatus = await Status.findOne({
-      name: "COMPLETED",
-      type: "BOOKING",
-    });
+    // FIX: Use statusRepository
+    const completedStatus = await statusRepository.findStatusByName(
+      "COMPLETED",
+      "BOOKING",
+    );
 
     if (completedStatus) {
-      const stats = await Booking.aggregate([
-        {
-          $match: {
-            barberId: { $in: barberUserIds },
-            statusId: completedStatus._id,
-            deletedAt: null,
-          },
-        },
-        {
-          $group: {
-            _id: "$barberId",
-            completedBookings: { $sum: 1 },
-            totalRevenue: { $sum: "$totalAmount" },
-          },
-        },
-      ]);
+      // FIX: Use bookingRepository function
+      const stats = await bookingRepository.getBarberLifetimeStats(
+        barberUserIds,
+        completedStatus._id,
+      );
 
       stats.forEach((s) => {
         statsMap[String(s._id)] = {
@@ -189,7 +174,7 @@ export const getBarbersList = async (ownerId, query = {}) => {
     totalPages: result.totalPages,
     barbers,
   };
-};
+};;
 
 export const getBarberDetail = async (ownerId, barberProfileId) => {
   // 1. Verify owner's branch
@@ -214,29 +199,19 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
     await barberScheduleRepository.findScheduleByProfileId(barberProfileId);
 
   // 5. Aggregate lifetime stats
-  const completedStatus = await Status.findOne({
-    name: "COMPLETED",
-    type: "BOOKING",
-  });
+  const completedStatus = await statusRepository.findStatusByName(
+    "COMPLETED",
+    "BOOKING",
+  );
 
   let stats = { completedBookings: 0, totalRevenue: 0 };
   if (completedStatus) {
-    const aggResult = await Booking.aggregate([
-      {
-        $match: {
-          barberId: barber.userId._id,
-          statusId: completedStatus._id,
-          deletedAt: null,
-        },
-      },
-      {
-        $group: {
-          _id: null,
-          completedBookings: { $sum: 1 },
-          totalRevenue: { $sum: "$totalAmount" },
-        },
-      },
-    ]);
+    // FIX: Use bookingRepository function
+    const aggResult = await bookingRepository.getBarberLifetimeStats(
+      [barber.userId._id],
+      completedStatus._id,
+    );
+
     if (aggResult.length > 0) {
       stats = {
         completedBookings: aggResult[0].completedBookings,
@@ -289,7 +264,7 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
     })),
     createdAt: barber.createdAt,
   };
-};
+};;
 
 export const getBarberBookings = async (
   ownerId,
@@ -376,38 +351,36 @@ export const ownerEditBarberSchedule = async (
     throw new Error("UNAUTHORIZED");
   }
 
-  // 3. Check for any active (un-applied) request
-  const activeRequestStatuses = await Status.find({
-    type: "SCHEDULE_REQUEST",
-    name: {
-      $in: ["PENDING_OWNER_APPROVAL", "PARTIALLY_APPROVED", "FULLY_APPROVED"],
-    },
-  }).select("_id");
+  // 3. Check for any active (un-applied) request (Using Repos)
+  const activeRequestStatuses = await statusRepository.findStatusesByNameArray(
+    ["PENDING_OWNER_APPROVAL", "PARTIALLY_APPROVED", "FULLY_APPROVED"],
+    "SCHEDULE_REQUEST",
+  );
 
-  const existingRequest = await ScheduleUpdateRequest.findOne({
-    barberProfileId,
-    deletedAt: null,
-    overallStatusId: { $in: activeRequestStatuses.map((s) => s._id) },
-  });
+  const existingRequest =
+    await scheduleUpdateRequestRepository.findActiveRequestByBarber(
+      barberProfileId,
+      activeRequestStatuses.map((s) => s._id),
+    );
 
   if (existingRequest) {
     throw new Error("ACTIVE_REQUEST_EXISTS");
   }
 
-  // 4. Get required statuses
-  const approvedDayStatus = await Status.findOne({
-    name: "APPROVED",
-    type: "SCHEDULE_DAY",
-  });
+  // 4. Get required statuses (Using Repo)
+  const approvedDayStatus = await statusRepository.findStatusByName(
+    "APPROVED",
+    "SCHEDULE_DAY",
+  );
   if (!approvedDayStatus) throw new Error("STATUS_NOT_FOUND_APPROVED_DAY");
 
-  const fullyApprovedStatus = await Status.findOne({
-    name: "FULLY_APPROVED",
-    type: "SCHEDULE_REQUEST",
-  });
+  const fullyApprovedStatus = await statusRepository.findStatusByName(
+    "FULLY_APPROVED",
+    "SCHEDULE_REQUEST",
+  );
   if (!fullyApprovedStatus) throw new Error("STATUS_NOT_FOUND_FULLY_APPROVED");
 
-  // 5. Build requestedChanges — all days pre-approved (owner is approver)
+  // 5. Build requestedChanges
   const requestedChanges = scheduleArray.map((day) => ({
     dayOfWeek: day.dayOfWeek,
     startTime: day.startTime,
@@ -421,8 +394,8 @@ export const ownerEditBarberSchedule = async (
   // 6. Effective date = 7 days from now
   const effectiveDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-  // 7. Create request (cron will auto-apply after effectiveDate)
-  const request = await ScheduleUpdateRequest.create({
+  // 7. Create request
+  const request = await scheduleUpdateRequestRepository.createRequest({
     barberProfileId,
     branchId: branch._id,
     requestedChanges,
