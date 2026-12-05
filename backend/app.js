@@ -1,3 +1,4 @@
+
 import "./config/env.js";
 import express from "express";
 import cors from "cors";
@@ -14,17 +15,21 @@ import barberRoute from "./route/barberRoute.js";
 import reviewRoutes from "./route/reviewRoute.js";
 import ownerRoute from "./route/ownerRoute.js";
 import whatsappTestRoute from "./route/whatsappTestRoute.js";
-import { startWhatsAppReminderJob } from "./jobs/whatsappReminderJob.js";
 import whatsappWebhookRoute from "./route/whatsappWebhookRoute.js";
-
-// NEW IMPORT
 import chatRoute from "./route/chatRoute.js";
+import notificationRoute from "./route/notificationRoute.js";
+
+import {
+  startInAppNotificationJob,
+} from "./jobs/inAppNotificationJob.js";
 
 const app = express();
 const httpServer = http.createServer(app);
 
 app.use(helmet());
 app.use(cors());
+
+// WhatsApp webhook before JSON middleware.
 app.use("/api/webhooks/whatsapp", whatsappWebhookRoute);
 
 app.use(express.json());
@@ -35,9 +40,8 @@ app.use("/api/bookings", bookingRoute);
 app.use("/api/barber", barberRoute);
 app.use("/api/owner", ownerRoute);
 app.use("/api/reviews", reviewRoutes);
-
-// NEW ROUTE
 app.use("/api/chat", chatRoute);
+app.use("/api/notifications", notificationRoute);
 
 app.use("/auth", authRoutes);
 
@@ -50,10 +54,17 @@ app.get("/api/v1/health", (req, res) => {
 
 const PORT = process.env.PORT || 5000;
 
-connectDB().then(() => {
-  initializeSocket(httpServer);
+connectDB()
+  .then(() => {
+    initializeSocket(httpServer);
 
-  httpServer.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+    startInAppNotificationJob();
+
+    httpServer.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Server startup failed:", error);
+    process.exit(1);
   });
-});

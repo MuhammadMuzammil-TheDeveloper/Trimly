@@ -1,0 +1,105 @@
+
+import mongoose from "mongoose";
+
+const notificationSchema = new mongoose.Schema(
+  {
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true,
+    },
+
+    bookingId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Booking",
+      required: true,
+    },
+
+    type: {
+      type: String,
+      enum: [
+        "BOOKING_CONFIRMED",
+        "APPOINTMENT_REMINDER_1H",
+      ],
+      required: true,
+    },
+
+    title: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+
+    message: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+
+    data: {
+      type: mongoose.Schema.Types.Mixed,
+      default: {},
+    },
+
+    scheduledAt: {
+      type: Date,
+      default: null,
+    },
+
+    status: {
+      type: String,
+      enum: ["SCHEDULED", "PROCESSING", "SENT", "CANCELLED"],
+      default: "SENT",
+    },
+
+    isRead: {
+      type: Boolean,
+      default: false,
+    },
+
+    readAt: {
+      type: Date,
+      default: null,
+    },
+
+    sentAt: {
+      type: Date,
+      default: null,
+    },
+  },
+  {
+    timestamps: true,
+  }
+);
+
+// One notification of each type per user per booking.
+notificationSchema.index(
+  { userId: 1, bookingId: 1, type: 1 },
+  { unique: true }
+);
+
+// Efficient notification history.
+notificationSchema.index({
+  userId: 1,
+  createdAt: -1,
+});
+
+// Efficient unread count.
+notificationSchema.index({
+  userId: 1,
+  isRead: 1,
+});
+
+// Cron only queries due notifications.
+notificationSchema.index({
+  status: 1,
+  scheduledAt: 1,
+});
+
+const Notification = mongoose.model(
+  "Notification",
+  notificationSchema
+);
+
+export default Notification;
