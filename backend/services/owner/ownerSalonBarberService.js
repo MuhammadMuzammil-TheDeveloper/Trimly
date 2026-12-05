@@ -8,6 +8,8 @@ import * as barberProfileRepository from "../../repository/barberProfileReposito
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as serviceRepository from "../../repository/serviceRepository.js";
+import * as servicePriceHistoryRepository from "../../repository/servicePriceHistoryRepository.js";
+import * as categoryRepository from "../../repository/categoryRepository.js";
 import { ROLES } from "../../config/role.js";
 import ScheduleUpdateRequest from "../../model/scheduleUpdateRequestModel.js";
 import Booking from "../../model/bookingModel.js";
@@ -479,5 +481,68 @@ export const getServicesList = async (ownerId, query = {}) => {
       isActive: s.isActive,
       createdAt: s.createdAt,
     })),
+  };
+};
+
+export const createService = async (ownerId, payload) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Verify category exists and belongs to this branch
+  const category = await Category.findOne({
+    _id: payload.categoryId,
+    branchId: branch._id,
+    deletedAt: null,
+  });
+  if (!category) throw new Error("INVALID_CATEGORY");
+
+  // 3. Check for duplicate service name in this branch
+  const existingService = await serviceRepository.findServiceByName(
+    branch._id,
+    payload.name,
+  );
+  if (existingService) throw new Error("SERVICE_EXISTS");
+
+  // 4. Create the service
+  const newService = await serviceRepository.createServiceRecord({
+    branchId: branch._id,
+    categoryId: payload.categoryId,
+    name: payload.name,
+    description: payload.description || "",
+    price: payload.price,
+    durationMinutes: payload.durationMinutes,
+    discountPercentage: payload.discountPercentage || 0,
+    isActive: payload.isActive !== undefined ? payload.isActive : true,
+  });
+
+  // 5. Create initial price history entry
+  await servicePriceHistoryRepository.createPriceHistoryRecord({
+    serviceId: newService._id,
+    oldPrice: 0, // New service
+    newPrice: newService.price,
+    changedBy: ownerId,
+  });
+
+  // 6. Return formatted response
+  return {
+    _id: newService._id,
+    name: newService.name,
+    description: newService.description,
+    price: newService.price,
+    durationMinutes: newService.durationMinutes,
+    discountPercentage: newService.discountPercentage,
+    finalPrice:
+      newService.discountPercentage > 0
+        ? Math.round(
+            newService.price * (1 - newService.discountPercentage / 100),
+          )
+        : newService.price,
+    category: {
+      _id: category._id,
+      name: category.name,
+    },
+    isActive: newService.isActive,
+    createdAt: newService.createdAt,
   };
 };

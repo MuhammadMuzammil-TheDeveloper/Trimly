@@ -10,6 +10,7 @@ import {
   GetBarberBookings,
   OwnerEditBarberSchedule,
   GetServicesList,
+  CreateService,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -20,7 +21,8 @@ import { ROLES } from "../config/role.js";
 import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
-import { addBarberSchema, removeBarberSchema, listBarbersQuerySchema, barberBookingsQuerySchema, ownerEditScheduleSchema, listServicesQuerySchema} from "../validation/owner/barberManagementValidation.js";
+import { addBarberSchema, removeBarberSchema, listBarbersQuerySchema, barberBookingsQuerySchema, ownerEditScheduleSchema} from "../validation/owner/barberManagementValidation.js";
+import { listServicesQuerySchema, createServiceSchema } from "../validation/owner/ownerServiceValidation.js";
 
 const router = express.Router();
 
@@ -56,5 +58,8 @@ router.get("/barbers/:barberProfileId/bookings", validateParams(barberProfileIdP
 
 // List all services with their history
 router.get("/services", validateQuery(listServicesQuerySchema), GetServicesList);
+
+// Create service
+router.post("/services", validateBody(createServiceSchema), CreateService);
 
 export default router;

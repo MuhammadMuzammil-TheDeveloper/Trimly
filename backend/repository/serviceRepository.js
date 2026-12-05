@@ -2,7 +2,6 @@ import Service from "../model/serviceModel.js";
 import Category from "../model/categoryModel.js";
 import mongoose from "mongoose";
 
-
 export const findServicesByBranchId = async (branchId) => {
   return await Service.find({
     branchId,
@@ -78,8 +77,6 @@ export const searchActiveServices = async ({
     .lean();
 };
 
-
-
 // ==========================================
 // Get Services By Category
 // ==========================================
@@ -107,10 +104,6 @@ export const countServicesByCategory = async (categoryId) => {
   });
 };
 
-
-
-
-
 // ==========================================
 // API - Get Service Price
 // ==========================================
@@ -120,9 +113,7 @@ export const findServicePriceById = async (serviceId) => {
     _id: serviceId,
     deletedAt: null,
   })
-    .select(
-      "name price duration durationMinutes branchId categoryId"
-    )
+    .select("name price duration durationMinutes branchId categoryId")
     .lean();
 };
 
@@ -194,4 +185,16 @@ export const findServicesByBranchPaginated = async (branchId, options = {}) => {
     limit,
     totalPages: Math.ceil(total / limit),
   };
+};
+
+export const createServiceRecord = async (data) => {
+  return await Service.create(data);
+};
+
+export const findServiceByName = async (branchId, name) => {
+  return await Service.findOne({
+    branchId,
+    name: { $regex: `^${name}$`, $options: "i" }, // case-insensitive exact match
+    deletedAt: null,
+  });
 };

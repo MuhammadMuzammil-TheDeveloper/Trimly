@@ -355,3 +355,81 @@ export const OwnerEditBarberSchedule = async (req, res) => {
     });
   }
 };
+
+export const GetServicesList = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const result = await ownerSalonBarberService.getServicesList(
+      ownerId,
+      req.query,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Services fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "BRANCH_NOT_FOUND",
+          message: "No salon found for this owner",
+        },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
+export const CreateService = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const result = await ownerSalonBarberService.createService(
+      ownerId,
+      req.body,
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: "Service created successfully",
+      data: result,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "BRANCH_NOT_FOUND",
+          message: "No salon found for this owner",
+        },
+      });
+    }
+    if (error.message === "INVALID_CATEGORY") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "INVALID_CATEGORY",
+          message: "Category does not belong to your salon",
+        },
+      });
+    }
+    if (error.message === "SERVICE_EXISTS") {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: "SERVICE_EXISTS",
+          message: "A service with this name already exists in your salon",
+        },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
