@@ -85,8 +85,16 @@ export const SetBarberSchedule = async (req, res) => {
 };
 
 export const AddBarber = async (req, res) => {
+  console.log('========== ADD BARBER API HIT ==========');
+  console.log('Authenticated user:', req.user);
+  console.log('Request body:', req.body);
+
   try {
     const ownerId = req.user.id;
+    console.log('[AddBarber] Authenticated user:', {
+  id: req.user.id,
+  email: req.user.email,
+});
     const { phoneNumber } = req.body;
 
     // Service call mein branchId pass nahi karna

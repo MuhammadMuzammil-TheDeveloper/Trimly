@@ -9,9 +9,11 @@ import {
   StyleSheet,
   StatusBar,
   Switch,
+  Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
 import {
   Ionicons,
   MaterialCommunityIcons,
@@ -22,6 +24,7 @@ import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 
 const OwnerProfileScreen = () => {
+  const navigation = useNavigation();
   const { user, logout } = useAuthStore();
 
   // Salon information from the authenticated user
@@ -31,9 +34,11 @@ const OwnerProfileScreen = () => {
   const salonAddress = salon.address || 'Add your salon address';
   const salonPhone = salon.phone || user?.phone || 'Add contact number';
   const salonCategory = salon.category || 'Add salon category';
-  const salonDescription = salon.description || 'Add a description of your salon.';
+  const salonDescription =
+    salon.description || 'Add a description of your salon.';
 
-  // Display placeholders until operating hours are available from the backend
+  // Display available operating hours.
+  // These switches remain disabled until an update API is available.
   const operatingHours = salon.operatingHours || [
     { day: 'Monday', time: 'Set hours', isOpen: false },
     { day: 'Tuesday', time: 'Set hours', isOpen: false },
@@ -43,6 +48,25 @@ const OwnerProfileScreen = () => {
     { day: 'Saturday', time: 'Set hours', isOpen: false },
     { day: 'Sunday', time: 'Set hours', isOpen: false },
   ];
+
+  const showProfileEditPending = () => {
+    Alert.alert(
+      'Not available yet',
+      'Salon profile editing will be enabled once the owner profile update API is available.'
+    );
+  };
+
+  const openServices = () => {
+    navigation.navigate('OwnerServices');
+  };
+
+  const openTeam = () => {
+    navigation.navigate('Staff');
+  };
+
+  const openStoreHours = () => {
+    navigation.navigate('OwnerStoreHours');
+  };
 
   const InfoRow = ({ label, value, editable = true }) => (
     <View style={styles.infoFieldRow}>
@@ -54,7 +78,10 @@ const OwnerProfileScreen = () => {
         </Text>
 
         {editable && (
-          <TouchableOpacity style={styles.fieldEditBtn}>
+          <TouchableOpacity
+            style={styles.fieldEditBtn}
+            onPress={showProfileEditPending}
+          >
             <Ionicons
               name="pencil"
               size={13}
@@ -115,7 +142,10 @@ const OwnerProfileScreen = () => {
 
           <View style={styles.coverOverlay} />
 
-          <TouchableOpacity style={styles.coverEditButton}>
+          <TouchableOpacity
+            style={styles.coverEditButton}
+            onPress={showProfileEditPending}
+          >
             <Ionicons
               name="camera"
               size={13}
@@ -144,7 +174,10 @@ const OwnerProfileScreen = () => {
               </View>
             )}
 
-            <TouchableOpacity style={styles.logoEditBadge}>
+            <TouchableOpacity
+              style={styles.logoEditBadge}
+              onPress={showProfileEditPending}
+            >
               <Ionicons
                 name="pencil"
                 size={11}
@@ -199,7 +232,7 @@ const OwnerProfileScreen = () => {
             <View style={styles.amenitiesHeader}>
               <Text style={styles.fieldLabel}>Amenities</Text>
 
-              <TouchableOpacity>
+              <TouchableOpacity onPress={showProfileEditPending}>
                 <Ionicons
                   name="pencil"
                   size={13}
@@ -211,7 +244,10 @@ const OwnerProfileScreen = () => {
             {salon.amenities?.length > 0 ? (
               <View style={styles.amenityChipsRow}>
                 {salon.amenities.map((amenity, index) => (
-                  <View key={`${amenity}-${index}`} style={styles.amenityChip}>
+                  <View
+                    key={`${amenity}-${index}`}
+                    style={styles.amenityChip}
+                  >
                     <Text style={styles.amenityText}>{amenity}</Text>
                   </View>
                 ))}
@@ -246,7 +282,10 @@ const OwnerProfileScreen = () => {
               </Text>
             </View>
 
-            <TouchableOpacity style={styles.editHoursButton}>
+            <TouchableOpacity
+              style={styles.editHoursButton}
+              onPress={openStoreHours}
+            >
               <Text style={styles.editHoursText}>Edit hours</Text>
             </TouchableOpacity>
           </View>
@@ -284,6 +323,7 @@ const OwnerProfileScreen = () => {
         <TouchableOpacity
           style={styles.servicesCard}
           activeOpacity={0.85}
+          onPress={openServices}
         >
           <View style={styles.servicesTopRow}>
             <View style={styles.servicesIconBox}>
@@ -373,7 +413,10 @@ const OwnerProfileScreen = () => {
               </View>
             </View>
 
-            <TouchableOpacity style={styles.manageTeamBtn}>
+            <TouchableOpacity
+              style={styles.manageTeamBtn}
+              onPress={openTeam}
+            >
               <Text style={styles.manageTeamText}>Manage team</Text>
 
               <Ionicons
@@ -431,7 +474,10 @@ const OwnerProfileScreen = () => {
               </View>
             )}
 
-            <TouchableOpacity style={styles.addPhotoCard}>
+            <TouchableOpacity
+              style={styles.addPhotoCard}
+              onPress={showProfileEditPending}
+            >
               <Ionicons
                 name="add"
                 size={22}
