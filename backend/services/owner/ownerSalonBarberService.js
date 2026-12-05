@@ -600,3 +600,39 @@ export const deleteService = async (ownerId, serviceId) => {
     message: "Service deleted successfully.",
   };
 };
+
+export const getServicePriceHistory = async (ownerId, serviceId, query = {}) => {
+  // 1. Verify owner's branch
+  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+
+  // 2. Verify service belongs to this owner's branch
+  const existingService = await serviceRepository.findServiceById(branch._id, serviceId);
+  if (!existingService) throw new Error("SERVICE_NOT_FOUND");
+
+  // 3. Fetch history
+  const result = await servicePriceHistoryRepository.findPriceHistoryByServiceId(
+    serviceId,
+    { page: query.page, limit: query.limit }
+  );
+
+  // 4. Format response
+  return {
+    serviceId: existingService._id,
+    serviceName: existingService.name,
+    currentPrice: existingService.price,
+    total: result.total,
+    page: result.page,
+    limit: result.limit,
+    totalPages: result.totalPages,
+    history: result.history.map((h) => ({
+      _id: h._id,
+      oldPrice: h.oldPrice,
+      newPrice: h.newPrice,
+      changedBy: h.changedBy
+        ? { name: h.changedBy.name, email: h.changedBy.email }
+        : { name: "System/Deleted User", email: null },
+      changedAt: h.createdAt,
+    })),
+  };
+};
