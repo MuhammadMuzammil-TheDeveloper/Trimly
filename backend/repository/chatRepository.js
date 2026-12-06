@@ -93,7 +93,6 @@ export const markMessagesAsRead = async (
     },
   );
 };
-
 export const findConversationById = async (conversationId) => {
   return Conversation.findOne({
     _id: conversationId,
