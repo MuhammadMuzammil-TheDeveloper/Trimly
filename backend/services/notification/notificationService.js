@@ -29,7 +29,6 @@ const getRecipients = (booking) => [
 
 const emitNotification = (notification) => {
   const io = getIO();
-
   io.to(`user:${notification.userId}`).emit(
     "new_notification",
     {
@@ -124,7 +123,7 @@ export const scheduleAppointmentReminder = async (booking) => {
     const scheduledAt =
       reminderAt <= new Date() ? new Date() : reminderAt;
 
-    const recipients = getRecipients(booking);
+    const recipients = [booking.customerId].filter(Boolean);
 
     for (const userId of recipients) {
       const existing = await Notification.findOne({
