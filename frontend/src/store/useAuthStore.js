@@ -11,38 +11,38 @@ import { setAuthRefreshHandlers } from '../services/api';
 const getResponseData = (response) => {
   return response?.data?.data ?? response?.data ?? response;
 };
-// import { Platform } from 'react-native';
-// import notificationService from '../services/notificationService';
-// import pushNotificationService from '../services/pushNotificationService';
+import { Platform } from 'react-native';
+import notificationService from '../services/notificationService';
+import pushNotificationService from '../services/pushNotificationService';
 
-// Register device for push notifications
-// const registerDevicePushToken = async (authToken) => {
-//   try {
-//     const result =
-//       await pushNotificationService.registerForPushNotifications();
+//Register device for push notifications
+const registerDevicePushToken = async (authToken) => {
+  try {
+    const result =
+      await pushNotificationService.registerForPushNotifications();
 
-//     if (!result.success) {
-//       console.log('Push registration skipped:', result.error);
-//       return;
-//     }
+    if (!result.success) {
+      console.log('Push registration skipped:', result.error);
+      return;
+    }
 
-//     if (!['android', 'ios'].includes(Platform.OS)) {
-//       return;
-//     }
+    if (!['android', 'ios'].includes(Platform.OS)) {
+      return;
+    }
 
-//     await notificationService.registerPushToken(
-//       result.token,
-//       Platform.OS,
-//       authToken
-//     );
+    await notificationService.registerPushToken(
+      result.token,
+      Platform.OS,
+      authToken
+    );
 
-//     await SecureStore.setItemAsync('expoPushToken', result.token);
+    await SecureStore.setItemAsync('expoPushToken', result.token);
 
-//     console.log('Push token registered successfully.');
-//   } catch (error) {
-//     console.log('Unable to register push token:', error.message);
-//   }
-// };
+    console.log('Push token registered successfully.');
+  } catch (error) {
+    console.log('Unable to register push token:', error.message);
+  }
+};
 
 
 const useAuthStore = create((set, get) => ({
@@ -83,7 +83,7 @@ const useAuthStore = create((set, get) => ({
       });
 
       connectBarberSocket(accessToken);
-      // registerDevicePushToken(accessToken);
+      registerDevicePushToken(accessToken);
       return { success: true, user };
     } catch (error) {
       return {
@@ -169,7 +169,7 @@ const useAuthStore = create((set, get) => ({
         isAuthenticated: true,
       });
       connectBarberSocket(accessToken);
-      // registerDevicePushToken(accessToken);
+      registerDevicePushToken(accessToken);
       return { success: true, user };
 
     } catch (error) {
@@ -221,6 +221,7 @@ const useAuthStore = create((set, get) => ({
       });
 
       connectBarberSocket(token);
+      registerDevicePushToken(token);
 
     } catch (error) {
       console.log('Session restoration failed:', error);
@@ -297,23 +298,23 @@ const useAuthStore = create((set, get) => ({
       // Remove device push token from backend
       const pushToken = await SecureStore.getItemAsync('expoPushToken');
 
-      // if (token && pushToken) {
-      //   try {
-      //     await notificationService.removePushToken(
-      //       pushToken,
-      //       token
-      //     );
+      if (token && pushToken) {
+        try {
+          await notificationService.removePushToken(
+            pushToken,
+            token
+          );
 
-      //     await SecureStore.deleteItemAsync('expoPushToken');
+          await SecureStore.deleteItemAsync('expoPushToken');
 
-      //     console.log('Push token removed successfully.');
-      //   } catch (error) {
-      //     console.log(
-      //       'Push token removal failed:',
-      //       error.message
-      //     );
-      //   }
-      // }
+          console.log('Push token removed successfully.');
+        } catch (error) {
+          console.log(
+            'Push token removal failed:',
+            error.message
+          );
+        }
+      }
 
       if (token) {
         await authService.logout(token);
