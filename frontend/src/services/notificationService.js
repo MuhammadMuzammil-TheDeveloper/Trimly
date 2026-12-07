@@ -11,7 +11,7 @@ const notificationService = {
   // GET NOTIFICATIONS
   getNotifications: async (token, page = 1, limit = 20) => {
     const response = await api.get(
-      `/notifications?page=${page}&limit=${limit}`,
+      `/api/notifications?page=${page}&limit=${limit}`,
       authHeader(token)
     );
 
@@ -21,7 +21,7 @@ const notificationService = {
   // GET UNREAD COUNT
   getUnreadCount: async (token) => {
     const response = await api.get(
-      "/notifications/unread-count",
+      "/api/notifications/unread-count",
       authHeader(token)
     );
 
@@ -31,7 +31,7 @@ const notificationService = {
   // MARK ONE AS READ
   markAsRead: async (notificationId, token) => {
     const response = await api.patch(
-      `/notifications/${notificationId}/read`,
+      `/api/notifications/${notificationId}/read`,
       {},
       authHeader(token)
     );
@@ -42,7 +42,7 @@ const notificationService = {
   // MARK ALL AS READ
   markAllAsRead: async (token) => {
     const response = await api.patch(
-      "/notifications/read-all",
+      "/api/notifications/read-all",
       {},
       authHeader(token)
     );
@@ -53,7 +53,7 @@ const notificationService = {
   // REGISTER EXPO PUSH TOKEN
   registerPushToken: async (token, platform, authToken) => {
     const response = await api.post(
-      "/notifications/push-token",
+      "/api/notifications/push-token",
       {
         token,
         platform,
@@ -67,7 +67,7 @@ const notificationService = {
   // REMOVE EXPO PUSH TOKEN
   removePushToken: async (token, authToken) => {
     const response = await api.delete(
-      "/notifications/push-token",
+      "/api/notifications/push-token",
       {
         ...authHeader(authToken),
         data: { token },

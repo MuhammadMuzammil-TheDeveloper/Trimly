@@ -240,7 +240,32 @@ const useNotificationStore = create((set, get) => ({
       };
     }
   },
+  // ADD REAL-TIME NOTIFICATION
+  // ADD REAL-TIME NOTIFICATION
+  addNotification: (notification) => {
+    if (!notification?._id) return;
 
+    set((state) => {
+      const alreadyExists = state.notifications.some(
+        (item) => String(item._id) === String(notification._id)
+      );
+
+      if (alreadyExists) return state;
+
+      return {
+        notifications: [
+          notification,
+          ...state.notifications,
+        ],
+
+        unreadCount: notification.isRead
+          ? state.unreadCount
+          : state.unreadCount + 1,
+
+        totalNotifications: state.totalNotifications + 1,
+      };
+    });
+  },
   // Reset notification state
   reset: () =>
     set({

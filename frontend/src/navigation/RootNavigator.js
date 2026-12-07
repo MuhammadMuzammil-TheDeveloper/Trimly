@@ -3,6 +3,8 @@ import React, { useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { getBarberSocket } from '../services/barberSocket';
+import useNotificationStore from '../store/useNotificationStore';
 
 import LoginScreen from '../screens/Auth/LoginScreen';
 import SplashScreen from '../screens/Auth/SplashScreen';
@@ -17,6 +19,7 @@ import useAuthStore from '../store/useAuthStore';
 
 const Stack = createNativeStackNavigator();
 
+
 const RootNavigator = () => {
   const {
     isAuthenticated,
@@ -29,6 +32,35 @@ const RootNavigator = () => {
     restoreSession();
   }, [restoreSession]);
 
+  // Listen for real-time notifications
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const socket = getBarberSocket();
+
+    if (!socket) {
+      console.log('Notification socket not available.');
+      return;
+    }
+
+    const handleNewNotification = (response) => {
+      if (!response?.success || !response?.data) return;
+
+      useNotificationStore
+        .getState()
+        .addNotification(response.data);
+
+      console.log('New notification received:', response.data);
+    };
+
+    socket.on('new_notification', handleNewNotification);
+
+    return () => {
+      socket.off('new_notification', handleNewNotification);
+    };
+  }, [isAuthenticated]);
+
+  // Conditional rendering comes AFTER all hooks
   if (isInitializing) {
     return (
       <View style={styles.loadingContainer}>
@@ -63,24 +95,16 @@ const RootNavigator = () => {
           </>
         ) : (
           <>
-            <Stack.Screen
-              name="Customer"
-              component={CustomerTabNavigator}
-            />
-            <Stack.Screen
-              name="Barber"
-              component={BarberTabNavigator}
-            />
-            <Stack.Screen
-              name="Owner"
-              component={OwnerTabNavigator}
-            />
+            <Stack.Screen name="Customer" component={CustomerTabNavigator} />
+            <Stack.Screen name="Barber" component={BarberTabNavigator} />
+            <Stack.Screen name="Owner" component={OwnerTabNavigator} />
           </>
         )}
       </Stack.Navigator>
     </NavigationContainer>
   );
 };
+
 
 const styles = StyleSheet.create({
   loadingContainer: {
