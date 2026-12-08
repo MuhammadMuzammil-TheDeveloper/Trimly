@@ -13,12 +13,11 @@ import {
   TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
 import useReviewStore from '../../../store/useReviewStore';
 import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
 import bookingService from '../../../services/bookingService';
-
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
 const BookingsScreen = () => {
   const token = useAuthStore((state) => state.token);
@@ -29,7 +28,7 @@ const BookingsScreen = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshingBookingId, setRefreshingBookingId] = useState(null);
   const [error, setError] = useState('');
-
+  const navigation = useNavigation();
   const submitReview = useReviewStore(
     (state) => state.submitReview
   );
@@ -332,7 +331,7 @@ const BookingsScreen = () => {
 
     const canRefreshStatus =
       activeTab === 'upcoming' &&
-      ['PENDING', 'ACCEPTED'].includes(status);
+      ['PENDING', 'PENDING_BARBER', 'PENDING_CUSTOMER', 'ACCEPTED'].includes(status);
 
     const isRefreshingThisBooking =
       refreshingBookingId === bookingId;
@@ -420,7 +419,11 @@ const BookingsScreen = () => {
             </Text>
           </TouchableOpacity>
         )}
-
+        {activeTab === 'upcoming' && status === 'PENDING_BARBER' && (
+          <Text style={styles.statusRefreshText}>
+            Waiting for barber to accept your booking.
+          </Text>
+        )}
         {/* EXPIRED NOTICE */}
         {isExpired && (
           <View style={styles.expiredNotice}>
@@ -557,7 +560,27 @@ const BookingsScreen = () => {
             </View>
           ) : null}
         </View>
+        {/* PAYMENT BUTTON */}
+        {activeTab === 'upcoming' && status === 'PENDING_CUSTOMER' && (
+          <TouchableOpacity
+            style={styles.paymentButton}
+            onPress={() =>
+              navigation.navigate('Payment', {
+                booking,
+              })
+            }
+          >
+            <Ionicons
+              name="card-outline"
+              size={17}
+              color={Colors.background}
+            />
 
+            <Text style={styles.paymentButtonText}>
+              Pay Deposit - Rs. {booking.depositAmount ?? 0}
+            </Text>
+          </TouchableOpacity>
+        )}
         {/* REVIEW BUTTON */}
         {activeTab === 'past' && status === 'COMPLETED' && (
           <View style={styles.reviewSection}>
@@ -706,6 +729,7 @@ const BookingsScreen = () => {
           }
         >
           {bookings.length > 0 ? (
+
             bookings.map(renderBookingCard)
           ) : (
             <View style={styles.emptyState}>
@@ -1258,6 +1282,22 @@ const styles = StyleSheet.create({
     color: Colors.background,
     fontWeight: '700',
     fontSize: 14,
+  },
+  paymentButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+    paddingVertical: 13,
+    borderRadius: 10,
+    marginTop: 15,
+  },
+
+  paymentButtonText: {
+    color: Colors.background,
+    fontSize: 13,
+    fontWeight: '700',
+    marginLeft: 8,
   },
 });
 

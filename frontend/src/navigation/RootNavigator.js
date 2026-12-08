@@ -16,6 +16,8 @@ import BarberTabNavigator from './BarberTabNavigator';
 import OwnerTabNavigator from './OwnerTabNavigator';
 
 import useAuthStore from '../store/useAuthStore';
+import PaymentScreen from '../screens/Customer/Bookings/PaymentScreen';
+import BookingConfirmationScreen from '../screens/Customer/Bookings/BookingConfirmationScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -96,6 +98,11 @@ const RootNavigator = () => {
         ) : (
           <>
             <Stack.Screen name="Customer" component={CustomerTabNavigator} />
+            <Stack.Screen name="Payment" component={PaymentScreen} />
+            <Stack.Screen
+              name="BookingConfirmation"
+              component={BookingConfirmationScreen}
+            />
             <Stack.Screen name="Barber" component={BarberTabNavigator} />
             <Stack.Screen name="Owner" component={OwnerTabNavigator} />
           </>
