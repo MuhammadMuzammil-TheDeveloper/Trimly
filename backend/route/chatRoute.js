@@ -1,5 +1,4 @@
 import express from "express";
-
 import authenticate from "../middleware/Auth.js";
 
 import {
@@ -8,6 +7,8 @@ import {
   getChatHistory,
   sendMessage,
   markAsRead,
+  getChatAccess,
+  getBookingDetails,
 } from "../controller/chatController.js";
 
 const router = express.Router();
@@ -15,6 +16,10 @@ const router = express.Router();
 router.use(authenticate);
 
 router.get("/my-conversations", getMyConversations);
+
+router.get("/:bookingId/access", getChatAccess);
+
+router.get("/:bookingId/booking-details", getBookingDetails);
 
 router.post("/:bookingId", createConversation);
 

@@ -203,3 +203,68 @@ export const markAsRead = async (
     modifiedCount: result.modifiedCount,
   };
 };
+
+// ======================================
+// CHECK CHAT ACCESS
+// ======================================
+
+export const getChatAccess = async (bookingId, userId) => {
+  const booking = await verifyBookingAccess(
+    bookingId,
+    userId,
+  );
+
+  const conversation =
+    await chatRepository.findConversationByBooking(
+      bookingId,
+    );
+
+  return {
+    canChat: true,
+    bookingId: booking._id,
+    conversationId: conversation?._id || null,
+  };
+};
+
+// ======================================
+// GET BOOKING DETAILS
+// ======================================
+
+export const getBookingDetails = async (
+  bookingId,
+  userId,
+) => {
+  await verifyBookingAccess(bookingId, userId);
+
+  const booking =
+    await chatRepository.findBookingDetailsById(
+      bookingId,
+    );
+
+  if (!booking) {
+    throw new Error("CHAT_NOT_AVAILABLE");
+  }
+
+  return {
+    bookingId: booking._id,
+    appointmentCode: booking.appointmentCode,
+
+    status: booking.statusId?.name || null,
+
+    customer: booking.customerId,
+    barber: booking.barberId,
+
+    branch: booking.branchId,
+
+    services: booking.services,
+
+    bookingDate: booking.bookingDate,
+    startTime: booking.startTime,
+    endTime: booking.endTime,
+
+    totalAmount: booking.totalAmount,
+    depositAmount: booking.depositAmount,
+
+    isOffPeakBooking: booking.isOffPeakBooking,
+  };
+};

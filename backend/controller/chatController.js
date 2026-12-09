@@ -6,6 +6,7 @@ const handleError = (res, error) => {
     INVALID_ID: [400, "Invalid ID"],
     CHAT_NOT_AVAILABLE: [403, "Chat is only available for confirmed bookings"],
     CHAT_ACCESS_DENIED: [403, "You are not a participant of this booking"],
+    BOOKING_NOT_FOUND: [404, "Booking not found"],
     CONVERSATION_CREATION_FAILED: [500, "Unable to create conversation"],
     MESSAGE_REQUIRED: [400, "Message is required"],
     MESSAGE_TOO_LONG: [400, "Message cannot exceed 2000 characters"],
@@ -32,11 +33,10 @@ const handleError = (res, error) => {
 
 export const createConversation = async (req, res) => {
   try {
-    const conversation =
-      await chatService.getOrCreateConversation(
-        req.params.bookingId,
-        req.user.id,
-      );
+    const conversation = await chatService.getOrCreateConversation(
+      req.params.bookingId,
+      req.user.id,
+    );
 
     return res.status(200).json({
       success: true,
@@ -54,8 +54,7 @@ export const createConversation = async (req, res) => {
 
 export const getMyConversations = async (req, res) => {
   try {
-    const conversations =
-      await chatService.getMyConversations(req.user.id);
+    const conversations = await chatService.getMyConversations(req.user.id);
 
     return res.status(200).json({
       success: true,
@@ -73,17 +72,11 @@ export const getMyConversations = async (req, res) => {
 
 export const getChatHistory = async (req, res) => {
   try {
-    const page = Math.max(
-      1,
-      Number.parseInt(req.query.page, 10) || 1,
-    );
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
 
     const limit = Math.min(
       100,
-      Math.max(
-        1,
-        Number.parseInt(req.query.limit, 10) || 30,
-      ),
+      Math.max(1, Number.parseInt(req.query.limit, 10) || 30),
     );
 
     const data = await chatService.getChatHistory(
@@ -117,11 +110,9 @@ export const sendMessage = async (req, res) => {
       text,
     );
 
-    const recipientId =
-      data.conversation.participants.find(
-        (participant) =>
-          participant.toString() !== req.user.id,
-      );
+    const recipientId = data.conversation.participants.find(
+      (participant) => participant.toString() !== req.user.id,
+    );
 
     const io = getIO();
 
@@ -131,20 +122,14 @@ export const sendMessage = async (req, res) => {
       message: data.message,
     };
 
-    io.to(`booking:${req.params.bookingId}`).emit(
-      "receive_message",
-      payload,
-    );
+    io.to(`booking:${req.params.bookingId}`).emit("receive_message", payload);
 
-    io.to(`user:${recipientId}`).emit(
-      "new_message_notification",
-      {
-        bookingId: req.params.bookingId,
-        conversationId: data.conversation._id,
-        senderId: req.user.id,
-        message: data.message,
-      },
-    );
+    io.to(`user:${recipientId}`).emit("new_message_notification", {
+      bookingId: req.params.bookingId,
+      conversationId: data.conversation._id,
+      senderId: req.user.id,
+      message: data.message,
+    });
 
     return res.status(201).json({
       success: true,
@@ -169,18 +154,57 @@ export const markAsRead = async (req, res) => {
 
     const io = getIO();
 
-    io.to(`booking:${req.params.bookingId}`).emit(
-      "messages_read",
-      {
-        bookingId: req.params.bookingId,
-        conversationId: data.conversationId,
-        readerId: req.user.id,
-      },
-    );
+    io.to(`booking:${req.params.bookingId}`).emit("messages_read", {
+      bookingId: req.params.bookingId,
+      conversationId: data.conversationId,
+      readerId: req.user.id,
+    });
 
     return res.status(200).json({
       success: true,
       message: "Messages marked as read",
+      data,
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// ======================================
+// CHECK CHAT ACCESS
+// ======================================
+
+export const getChatAccess = async (req, res) => {
+  try {
+    const data = await chatService.getChatAccess(
+      req.params.bookingId,
+      req.user.id,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Chat access checked successfully",
+      data,
+    });
+  } catch (error) {
+    return handleError(res, error);
+  }
+};
+
+// ======================================
+// GET BOOKING DETAILS
+// ======================================
+
+export const getBookingDetails = async (req, res) => {
+  try {
+    const data = await chatService.getBookingDetails(
+      req.params.bookingId,
+      req.user.id,
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Booking details retrieved successfully",
       data,
     });
   } catch (error) {

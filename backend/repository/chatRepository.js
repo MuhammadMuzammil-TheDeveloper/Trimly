@@ -111,3 +111,39 @@ export const countUnreadMessages = async (
     deletedAt: null,
   });
 };
+
+
+
+// ======================================
+// GET COMPLETE BOOKING DETAILS
+// ======================================
+
+export const findBookingDetailsById = async (
+  bookingId,
+) => {
+  return Booking.findOne({
+    _id: bookingId,
+    deletedAt: null,
+  })
+    .populate({
+      path: "statusId",
+      match: {
+        name: "CONFIRMED",
+        type: "BOOKING",
+        deletedAt: null,
+      },
+      select: "name type",
+    })
+    .populate({
+      path: "customerId",
+      select: "name email profilePhoto roles",
+    })
+    .populate({
+      path: "barberId",
+      select: "name email profilePhoto roles",
+    })
+    .populate({
+      path: "branchId",
+      select: "name address area city",
+    });
+};
