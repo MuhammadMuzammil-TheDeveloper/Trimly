@@ -812,3 +812,58 @@ export const substituteBarberBooking = async (
     message: "Booking successfully reassigned to substitute barber.",
   };
 };
+
+export const registerSalon = async (ownerId, payload) => {
+  const branchData = {
+    ...payload,
+    ownerId,
+    approvalStatus: "PENDING",
+    policy: payload.policy || {
+      allowBarberToggle: false,
+      maxBreakMinutesPerDay: 60,
+      minBreakDuration: 15,
+    },
+  };
+
+  // Create the branch
+  const newBranch = await branchRepository.createBranch(branchData);
+
+  return {
+    _id: newBranch._id,
+    name: newBranch.name,
+    address: newBranch.address,
+    area: newBranch.area,
+    city: newBranch.city,
+    approvalStatus: newBranch.approvalStatus,
+    policy: newBranch.policy,
+    message: "Salon registered successfully. Pending Admin approval.",
+  };
+};
+
+export const updateSalonPolicy = async (ownerId, branchId, policyPayload) => {
+  // 1. Verify ownership
+  const branch = await branchRepository.findBranchById(branchId);
+  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  if (String(branch.ownerId) !== String(ownerId)) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  // 2. Merge existing policy with new payload
+  const currentPolicy = branch.policy || {};
+  const updatedPolicy = {
+    ...(currentPolicy.toObject?.() || currentPolicy),
+    ...policyPayload,
+  };
+
+  // 3. Update
+  const updatedBranch = await branchRepository.updateBranchPolicy(
+    branchId,
+    updatedPolicy,
+  );
+
+  return {
+    branchId: updatedBranch._id,
+    policy: updatedBranch.policy,
+    message: "Salon policy updated successfully.",
+  };
+};

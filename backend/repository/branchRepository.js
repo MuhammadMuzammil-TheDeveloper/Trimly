@@ -141,7 +141,6 @@ export const findBranchByOwnerId = async (ownerId) => {
   return await Branch.findOne({ ownerId, deletedAt: null });
 };
 
-
 export const atomicUpdateBranchRating = async (branchId, newRating) => {
   return await Branch.findByIdAndUpdate(
     branchId,
@@ -167,10 +166,7 @@ export const atomicUpdateBranchRating = async (branchId, newRating) => {
                     ],
                   },
                   {
-                    $add: [
-                      { $ifNull: ["$ratingCount", 0] },
-                      1,
-                    ],
+                    $add: [{ $ifNull: ["$ratingCount", 0] }, 1],
                   },
                 ],
               },
@@ -184,5 +180,18 @@ export const atomicUpdateBranchRating = async (branchId, newRating) => {
       returnDocument: "after",
       updatePipeline: true,
     },
+  );
+};
+
+export const createBranch = async (branchData) => {
+  const branch = new Branch(branchData);
+  return await branch.save();
+};
+
+export const updateBranchPolicy = async (branchId, policyData) => {
+  return await Branch.findByIdAndUpdate(
+    branchId,
+    { $set: { policy: policyData } },
+    { new: true, runValidators: true },
   );
 };

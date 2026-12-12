@@ -726,3 +726,44 @@ export const SubstituteBarberBooking = async (req, res) => {
     });
   }
 };
+
+export const RegisterSalon = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const result = await ownerSalonBarberService.registerSalon(ownerId, req.body);
+
+    return res.status(201).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: error.message || "Internal server error" },
+    });
+  }
+};
+
+export const UpdateSalonPolicy = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const { branchId } = req.params;
+    
+    const result = await ownerSalonBarberService.updateSalonPolicy(ownerId, branchId, req.body);
+
+    return res.status(200).json({
+      success: true,
+      message: result.message,
+      data: result,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND") {
+      return res.status(404).json({ success: false, error: { code: "BRANCH_NOT_FOUND", message: "Salon not found" } });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({ success: false, error: { code: "FORBIDDEN", message: "You do not own this salon" } });
+    }
+    return res.status(500).json({ success: false, error: { code: "SERVER_ERROR", message: "Internal server error" } });
+  }
+};

@@ -17,6 +17,8 @@ import {
   GetServicePriceHistory,
   SetBarberUnavailability,
   SubstituteBarberBooking,
+  RegisterSalon,
+  UpdateSalonPolicy,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -27,6 +29,11 @@ import { ROLES } from "../config/role.js";
 import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
+import {
+  createSalonSchema,
+  updatePolicySchema,
+  branchIdParamSchema,
+} from "../validation/owner/salonValidation.js";
 import { paginationQuerySchema } from "../validation/barber/queryValidation.js"; 
 import {
   addBarberSchema,
@@ -103,5 +110,11 @@ router.patch(
   validateBody(substituteBookingSchema),
   SubstituteBarberBooking,
 );
+
+// ==========================================
+// Salon Management
+// ==========================================
+router.post("/salon", validateBody(createSalonSchema), RegisterSalon);
+router.put("/salon/:branchId/policy", validateParams(branchIdParamSchema), validateBody(updatePolicySchema), UpdateSalonPolicy);
 
 export default router;
