@@ -78,6 +78,11 @@ const branchSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    policy: {
+      allowBarberToggle: { type: Boolean, default: false }, // Toggle disabled by default
+      maxBreakMinutesPerDay: { type: Number, default: 60 }, // Owner set karega (e.g., 60)
+      minBreakDuration: { type: Number, default: 15 },
+    },
     avgRating: {
       type: Number,
       default: 0.0,
@@ -87,6 +92,11 @@ const branchSchema = new mongoose.Schema(
     ratingCount: {
       type: Number,
       default: 0,
+    },
+        approvalStatus: {
+      type: String,
+      enum: ["PENDING", "APPROVED", "REJECTED"],
+      default: "PENDING", 
     },
     deletedAt: {
       type: Date,
