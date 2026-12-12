@@ -112,6 +112,8 @@ const useBarberStore = create((set, get) => ({
   stats: EMPTY_STATS,
   isAvailable: true,
   dashboardLoading: false,
+  activeBreak: null,
+  breakLoading: false,
 
   barberProfile: null,
   barberProfileLoading: false,
@@ -368,48 +370,47 @@ const useBarberStore = create((set, get) => ({
       });
     }
   },
-  // PATCH /api/barber/availability
-  toggleAvailability: async (value) => {
+
+  startBreak: async (durationMinutes, reason) => {
     const token = useAuthStore.getState().token;
 
     if (!token) {
-      return {
-        success: false,
-        error: 'Authentication token not found.',
-      };
+      return { success: false, error: 'Authentication token not found.' };
     }
 
-    const previous = get().isAvailable;
-
-    // Optimistic update
-    set({ isAvailable: value });
+    set({ breakLoading: true });
 
     try {
-      const res = await barberService.toggleAvailability(
-        value,
-        token
-      );
+      const res = await barberService.startBreak(durationMinutes, reason, token);
 
-      const updatedAvailability =
-        res.data?.isAvailable ?? value;
+      set({ activeBreak: res.data, breakLoading: false });
 
-      set({ isAvailable: updatedAvailability });
+      // Refresh the timeline so the break shows on today's slots
+      get().fetchDailyTimeline();
 
-      return {
-        success: true,
-        data: res.data,
-      };
+      return { success: true, message: res.message, data: res.data };
     } catch (error) {
-      // Restore previous value if API fails
-      set({ isAvailable: previous });
+      const errorMessage =
+        error.response?.data?.error?.message ||
+        error.response?.data?.message ||
+        error.message ||
+        'Could not start break.';
 
-      return {
-        success: false,
-        error: getError(
-          error,
-          'Unable to update availability.'
-        ),
-      };
+      set({ breakLoading: false });
+
+      return { success: false, error: errorMessage };
+    }
+  },
+
+    fetchActiveBreak: async () => {
+    const token = useAuthStore.getState().token;
+    if (!token) return;
+
+    try {
+      const res = await barberService.getActiveBreak(token);
+      set({ activeBreak: res.data || null });
+    } catch (error) {
+      // keep the current value if the request fails
     }
   },
 
@@ -785,7 +786,8 @@ const useBarberStore = create((set, get) => ({
       stats: EMPTY_STATS,
       isAvailable: true,
       dashboardLoading: false,
-
+      activeBreak: null,
+      breakLoading: false,
       incomingBookingRequest: null,
 
       bookingRequestDetails: null,

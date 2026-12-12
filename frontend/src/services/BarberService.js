@@ -9,17 +9,20 @@ const authHeader = (token) => ({
 
 const barberService = {
   // DASHBOARD APIs
-
-  toggleAvailability: async (isAvailable, token) => {
-    const response = await api.patch(
-      '/api/barber/availability',
-      { isAvailable },
+  startBreak: async (durationMinutes, reason, token) => {
+    const response = await api.post(
+      '/api/barber/break',
+      { durationMinutes, reason },
       authHeader(token)
     );
 
     return response.data;
   },
-
+  // GET /api/barber/break/active
+  getActiveBreak: async (token) => {
+    const response = await api.get('/api/barber/break/active', authHeader(token));
+    return response.data;
+  },
   getDailyTimeline: async (date, token) => {
     const response = await api.get(
       '/api/barber/dashboard/timeline',
@@ -145,7 +148,6 @@ const barberService = {
   },
 
   // TEMPORARY LEAVE APIs
-
   addLeave: async (leaveData, token) => {
     const response = await api.post(
       '/api/barber/leaves',
@@ -181,7 +183,6 @@ const barberService = {
   },
 
   // REVIEWS APIs
-
   getBarberReviews: async (params = {}, token) => {
     const response = await api.get(
       '/api/reviews/barber',

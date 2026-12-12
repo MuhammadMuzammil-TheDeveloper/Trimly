@@ -303,8 +303,27 @@ export const TakeBreak = async (req, res) => {
           success: false,
           message: "Cannot take break during active booking",
         });
+    const messages = {
+      INVALID_DURATION: "Break must be between 5 and 60 minutes",
+      ALREADY_ON_BREAK: "You are already on a break",
+      BREAK_PAST_MIDNIGHT: "Break cannot go past midnight",
+    };
+    if (messages[error.message]) {
+      return res.status(400).json({ success: false, message: messages[error.message] });
+    }
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
+  }
+};
+
+export const GetActiveBreak = async (req, res) => {
+  try {
+    const result = await barberBreakService.getActiveBreak(req.user.id);
+    return res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    if (error.message === "PROFILE_NOT_FOUND")
+      return res.status(404).json({ success: false, message: "Profile not found" });
+    return res.status(500).json({ success: false, message: "Internal server error" });
   }
 };
