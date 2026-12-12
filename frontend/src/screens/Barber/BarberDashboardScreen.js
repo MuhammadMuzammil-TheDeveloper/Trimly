@@ -5,6 +5,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { getBarberSocket } from '../../services/barberSocket';
 import TodayAppointmentCard from '../../components/Barber/TodayAppointmentCard';
 import BarberHeader from '../../components/Barber/BarberHeader';
+import BreakModal from '../../components/Barber/BreakModal';
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import useBarberStore from '../../store/useBarberStore';
@@ -65,12 +66,13 @@ export default function BarberDashboardScreen({ navigation }) {
   const { user } = useAuthStore();
   const {
     appointments, stats, dashboardLoading, fetchDashboard, setAvailable,
-    dailyTimeline, timelineLoading, timelineError, fetchDailyTimeline,
+    dailyTimeline, timelineLoading, timelineError, fetchDailyTimeline, activeBreak, fetchActiveBreak,
     incomingBookingRequest: request, setIncomingBookingRequest, clearIncomingBookingRequest,
   } = useBarberStore();
 
   const [refreshing, setRefreshing] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [breakVisible, setBreakVisible] = useState(false);
 
   useEffect(() => {
     if (!request?.holdExpiresAt) return;
@@ -83,7 +85,8 @@ export default function BarberDashboardScreen({ navigation }) {
     setAvailable(user?.barberProfile?.isAvailable);
     fetchDashboard();
     fetchDailyTimeline();
-  }, [user?.barberProfile?.isAvailable, setAvailable, fetchDashboard, fetchDailyTimeline]);
+    fetchActiveBreak();
+  }, [user?.barberProfile?.isAvailable, setAvailable, fetchDashboard, fetchDailyTimeline, fetchActiveBreak]);
 
   useEffect(() => {
     const socket = getBarberSocket();
@@ -96,7 +99,7 @@ export default function BarberDashboardScreen({ navigation }) {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([fetchDashboard(), fetchDailyTimeline()]);
+      await Promise.all([fetchDashboard(), fetchDailyTimeline(), fetchActiveBreak()]);
     } finally {
       setRefreshing(false);
     }
@@ -113,6 +116,9 @@ export default function BarberDashboardScreen({ navigation }) {
   const maxCount = Math.max(...weekly.map((w) => w.count), 1);
   const weekTotal = weekly.reduce((sum, w) => sum + w.count, 0);
   const todayIndex = (new Date().getDay() + 6) % 7;
+
+  const nowHM = new Date().toTimeString().slice(0, 5);
+  const onBreak = activeBreak && activeBreak.startTime <= nowHM && activeBreak.endTime > nowHM;
 
   const reviewRequest = () => {
     const bookingId = request.bookingId || request._id;
@@ -216,6 +222,12 @@ export default function BarberDashboardScreen({ navigation }) {
             ))}
           </View>
         )}
+        {dailyTimeline?.isWorkingDay && !onBreak && (
+          <TouchableOpacity style={styles.breakAction} activeOpacity={0.85} onPress={() => setBreakVisible(true)}>
+            <Ionicons name="cafe-outline" size={17} color={Colors.accent} />
+            <Text style={styles.breakActionText}>Take a break</Text>
+          </TouchableOpacity>
+        )}
         {dailyTimeline && timelineError ? (
           <Text style={styles.error}>Could not refresh: {timelineError}</Text>
         ) : null}
@@ -251,6 +263,16 @@ export default function BarberDashboardScreen({ navigation }) {
         </View>
 
         {renderRequest()}
+
+        {onBreak && (
+          <View style={styles.breakCard}>
+            <Ionicons name="cafe" size={22} color={Colors.accent} />
+            <View style={styles.flex}>
+              <Text style={styles.breakCardTitle}>On break until {activeBreak.endTime}</Text>
+              <Text style={styles.breakCardText}>{activeBreak.reason}</Text>
+            </View>
+          </View>
+        )}
 
         {dashboardLoading && !refreshing ? (
           <ActivityIndicator color={Colors.secondary} style={{ marginVertical: 60 }} />
@@ -316,6 +338,8 @@ export default function BarberDashboardScreen({ navigation }) {
           </>
         )}
       </ScrollView>
+
+      <BreakModal visible={breakVisible} onClose={() => setBreakVisible(false)} />
     </SafeAreaView>
   );
 }
@@ -382,4 +406,10 @@ const styles = StyleSheet.create({
   quickRow: { flexDirection: 'row', gap: 10, marginTop: 20 },
   quickButton: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 13, paddingVertical: 14 },
   quickText: { color: Colors.text, fontSize: 13, fontWeight: '700' },
+
+  breakAction: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 13, marginTop: 16 },
+  breakActionText: { color: Colors.accent, fontSize: 13, fontWeight: '800' },
+  breakCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: Colors.primary, borderRadius: 14, padding: 16, marginTop: 18 },
+  breakCardTitle: { color: Colors.white, fontSize: 15, fontWeight: '700' },
+  breakCardText: { color: Colors.white, opacity: 0.75, fontSize: 12, marginTop: 3 },
 });
