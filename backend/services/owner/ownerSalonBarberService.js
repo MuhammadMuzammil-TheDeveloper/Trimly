@@ -872,3 +872,21 @@ export const getCategoriesByBranch = async (ownerId, branchId) => {
 
   return categories.map((c) => ({ _id: c._id, name: c.name }));
 };
+
+export const getOwnerSalons = async (ownerId) => {
+  const salons = await branchRepository.findBranchesByOwnerId(ownerId);
+
+  return {
+    total: salons.length,
+    salons: salons.map((s) => ({
+      _id: s._id,
+      name: s.name,
+      address: s.address,
+      area: s.area,
+      city: s.city,
+      approvalStatus: s.approvalStatus,
+      isOpen: s.isOpen,
+      createdAt: s.createdAt,
+    })),
+  };
+};

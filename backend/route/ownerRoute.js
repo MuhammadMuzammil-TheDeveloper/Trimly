@@ -19,6 +19,7 @@ import {
   SubstituteBarberBooking,
   RegisterSalon,
   UpdateSalonPolicy,
+  GetOwnerSalons
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -116,5 +117,6 @@ router.patch(
 // ==========================================
 router.post("/salon", validateBody(createSalonSchema), RegisterSalon);
 router.put("/salon/:branchId/policy", validateParams(branchIdParamSchema), validateBody(updatePolicySchema), UpdateSalonPolicy);
+router.get("/salons", GetOwnerSalons);
 
 export default router;

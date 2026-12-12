@@ -195,3 +195,13 @@ export const updateBranchPolicy = async (branchId, policyData) => {
     { new: true, runValidators: true },
   );
 };
+
+export const findBranchesByOwnerId = async (ownerId) => {
+  return await Branch.find({
+    ownerId,
+    deletedAt: null,
+  })
+    .select("name address area city approvalStatus isOpen createdAt")
+    .sort({ createdAt: -1 })
+    .lean();
+};

@@ -851,26 +851,38 @@ export const UpdateSalonPolicy = async (req, res) => {
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND") {
-      return res
-        .status(404)
-        .json({
-          success: false,
-          error: { code: "BRANCH_NOT_FOUND", message: "Salon not found" },
-        });
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "Salon not found" },
+      });
     }
     if (error.message === "UNAUTHORIZED") {
-      return res
-        .status(403)
-        .json({
-          success: false,
-          error: { code: "FORBIDDEN", message: "You do not own this salon" },
-        });
-    }
-    return res
-      .status(500)
-      .json({
+      return res.status(403).json({
         success: false,
-        error: { code: "SERVER_ERROR", message: "Internal server error" },
+        error: { code: "FORBIDDEN", message: "You do not own this salon" },
       });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
+export const GetOwnerSalons = async (req, res) => {
+  try {
+    const ownerId = req.user.id;
+    const result = await ownerSalonBarberService.getOwnerSalons(ownerId);
+
+    return res.status(200).json({
+      success: true,
+      message: "Salons fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
