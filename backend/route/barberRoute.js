@@ -13,6 +13,7 @@ import {
   RequestScheduleUpdate,
   GetScheduleRequests,
   TakeBreak,
+  GetActiveBreak,
 } from "../controller/barberController.js";
 
 import authenticate from "../middleware/Auth.js";
@@ -70,5 +71,5 @@ router.get("/bookings/completed", validateQuery(paginationQuerySchema), GetCompl
 
 // Barber Break
 router.post("/break", validateBody(takeBreakSchema), TakeBreak);
-
+router.get("/break/active", GetActiveBreak);
 export default router;
