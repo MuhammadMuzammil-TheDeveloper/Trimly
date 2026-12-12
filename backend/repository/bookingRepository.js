@@ -341,8 +341,8 @@ export const findBookingCancellationDetails = async (bookingId, customerId) => {
   })
     .select(
       "appointmentCode bookingDate startTime endTime " +
-      "statusId cancelReason totalAmount depositAmount " +
-      "branchId barberId updatedAt",
+        "statusId cancelReason totalAmount depositAmount " +
+        "branchId barberId updatedAt",
     )
     .populate("statusId", "name type description")
     .populate("branchId", "name address")
@@ -502,7 +502,9 @@ export const findUpcomingBookingsByBarber = async (
     name: "IN_PROGRESS",
     type: "BOOKING",
     deletedAt: null,
-  }).select("_id").lean();
+  })
+    .select("_id")
+    .lean();
 
   const filter = {
     barberId: barberUserId,
@@ -518,9 +520,7 @@ export const findUpcomingBookingsByBarber = async (
           },
         ],
       },
-      ...(inProgressStatus
-        ? [{ statusId: inProgressStatus._id }]
-        : []),
+      ...(inProgressStatus ? [{ statusId: inProgressStatus._id }] : []),
     ],
   };
 
@@ -783,4 +783,12 @@ export const reassignBookingBarber = async (
     .populate("barberId", "name phone")
     .populate("statusId", "name")
     .lean();
+};
+
+export const findBookingByIdAndBranch = async (bookingId, branchId) => {
+  return await Booking.findOne({
+    _id: bookingId,
+    branchId: branchId,
+    deletedAt: null,
+  }).lean();
 };

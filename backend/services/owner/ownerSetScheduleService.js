@@ -3,13 +3,24 @@ import BarberProfile from "../../model/barberProfileModel.js";
 import Branch from "../../model/branchModel.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 
-export const getScheduleByOwner = async (ownerId, barberProfileId) => {
+export const getScheduleByOwner = async (
+  ownerId,
+  branchId,
+  barberProfileId,
+) => {
   const barberProfile = await BarberProfile.findById(barberProfileId);
   if (!barberProfile) throw new Error("NOT_FOUND");
 
-  const branch = await Branch.findById(barberProfile.currentBranchId);
-  if (!branch || String(branch.ownerId) !== String(ownerId))
+  // Verify barber belongs to the passed branch
+  if (String(barberProfile.currentBranchId) !== String(branchId)) {
     throw new Error("UNAUTHORIZED");
+  }
+
+  // Verify branch belongs to the owner
+  const branch = await Branch.findById(branchId);
+  if (!branch || String(branch.ownerId) !== String(ownerId)) {
+    throw new Error("UNAUTHORIZED");
+  }
 
   return await barberScheduleRepository.findScheduleByProfileId(
     barberProfileId,
@@ -18,6 +29,7 @@ export const getScheduleByOwner = async (ownerId, barberProfileId) => {
 
 export const setBarberScheduleByOwner = async (
   ownerId,
+  branchId,
   barberProfileId,
   scheduleArray,
 ) => {
@@ -25,7 +37,13 @@ export const setBarberScheduleByOwner = async (
   const barberProfile = await BarberProfile.findById(barberProfileId);
   if (!barberProfile) throw new Error("NOT_FOUND");
 
-  const branch = await Branch.findById(barberProfile.currentBranchId);
+  // Verify barber belongs to the passed branch
+  if (String(barberProfile.currentBranchId) !== String(branchId)) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  // Verify branch belongs to the owner
+  const branch = await Branch.findById(branchId);
   if (!branch || String(branch.ownerId) !== String(ownerId)) {
     throw new Error("UNAUTHORIZED");
   }

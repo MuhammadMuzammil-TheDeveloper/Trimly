@@ -1,7 +1,6 @@
 import * as scheduleRequestService from "../services/barber/barberScheduleRequestService.js";
 import * as ownerSetScheduleService from "../services/owner/ownerSetScheduleService.js";
 import * as ownerSalonBarberService from "../services/owner/ownerSalonBarberService.js";
-import * as categoryRepository from "../repository/categoryRepository.js";
 
 export const ReviewScheduleRequest = async (req, res) => {
   try {
@@ -35,9 +34,13 @@ export const ReviewScheduleRequest = async (req, res) => {
 export const GetBarberSchedule = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId } = req.query; // GET Request: branchId in query
     const { barberProfileId } = req.params;
+
+    // Assuming ownerSetScheduleService will be updated to accept branchId
     const schedule = await ownerSetScheduleService.getScheduleByOwner(
       ownerId,
+      branchId,
       barberProfileId,
     );
     return res.status(200).json({ success: true, data: schedule });
@@ -57,9 +60,12 @@ export const SetBarberSchedule = async (req, res) => {
   try {
     const ownerId = req.user.id;
     const { barberProfileId } = req.params;
-    const { schedule } = req.body;
+    const { branchId, schedule } = req.body; // POST Request: branchId in body
+
+    // Assuming ownerSetScheduleService will be updated to accept branchId
     const result = await ownerSetScheduleService.setBarberScheduleByOwner(
       ownerId,
+      branchId,
       barberProfileId,
       schedule,
     );
@@ -85,21 +91,22 @@ export const SetBarberSchedule = async (req, res) => {
 };
 
 export const AddBarber = async (req, res) => {
-  console.log('========== ADD BARBER API HIT ==========');
-  console.log('Authenticated user:', req.user);
-  console.log('Request body:', req.body);
+  console.log("========== ADD BARBER API HIT ==========");
+  console.log("Authenticated user:", req.user);
+  console.log("Request body:", req.body);
 
   try {
     const ownerId = req.user.id;
-    console.log('[AddBarber] Authenticated user:', {
-  id: req.user.id,
-  email: req.user.email,
-});
-    const { phoneNumber } = req.body;
+    console.log("[AddBarber] Authenticated user:", {
+      id: req.user.id,
+      email: req.user.email,
+    });
 
-    // Service call mein branchId pass nahi karna
+    const { branchId, phoneNumber } = req.body; // branchId add kiya
+
     const profile = await ownerSalonBarberService.addBarberToSalon(
       ownerId,
+      branchId,
       phoneNumber,
     );
 
@@ -138,10 +145,11 @@ export const RemoveBarber = async (req, res) => {
   try {
     const ownerId = req.user.id;
     const { barberProfileId } = req.params;
-    const { reason } = req.body;
+    const { branchId, reason } = req.body; // branchId add kiya
 
     const profile = await ownerSalonBarberService.removeBarberFromSalon(
       ownerId,
+      branchId,
       barberProfileId,
       reason,
     );
@@ -174,9 +182,12 @@ export const RemoveBarber = async (req, res) => {
 export const GetBarbersList = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId, ...query } = req.query; // branchId nikal liya
+
     const result = await ownerSalonBarberService.getBarbersList(
       ownerId,
-      req.query,
+      branchId,
+      query,
     );
 
     return res.status(200).json({
@@ -194,6 +205,15 @@ export const GetBarbersList = async (req, res) => {
         },
       });
     }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This salon does not belong to you",
+        },
+      });
+    }
     return res.status(500).json({
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },
@@ -204,9 +224,12 @@ export const GetBarbersList = async (req, res) => {
 export const GetBarberDetail = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId } = req.query; // branchId nikal liya
     const { barberProfileId } = req.params;
+
     const result = await ownerSalonBarberService.getBarberDetail(
       ownerId,
+      branchId,
       barberProfileId,
     );
 
@@ -250,11 +273,14 @@ export const GetBarberDetail = async (req, res) => {
 export const GetBarberBookings = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId, ...query } = req.query; // branchId nikal liya
     const { barberProfileId } = req.params;
+
     const result = await ownerSalonBarberService.getBarberBookings(
       ownerId,
+      branchId,
       barberProfileId,
-      req.query,
+      query,
     );
 
     return res.status(200).json({
@@ -298,10 +324,11 @@ export const OwnerEditBarberSchedule = async (req, res) => {
   try {
     const ownerId = req.user.id;
     const { barberProfileId } = req.params;
-    const { schedule } = req.body;
+    const { branchId, schedule } = req.body; // branchId body se liya
 
     const result = await ownerSalonBarberService.ownerEditBarberSchedule(
       ownerId,
+      branchId,
       barberProfileId,
       schedule,
     );
@@ -368,9 +395,12 @@ export const OwnerEditBarberSchedule = async (req, res) => {
 export const GetServicesList = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId, ...query } = req.query; // branchId nikal liya
+
     const result = await ownerSalonBarberService.getServicesList(
       ownerId,
-      req.query,
+      branchId,
+      query,
     );
 
     return res.status(200).json({
@@ -388,6 +418,15 @@ export const GetServicesList = async (req, res) => {
         },
       });
     }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This salon does not belong to you",
+        },
+      });
+    }
     return res.status(500).json({
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },
@@ -398,9 +437,12 @@ export const GetServicesList = async (req, res) => {
 export const CreateService = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId, ...payload } = req.body; // branchId nikal liya
+
     const result = await ownerSalonBarberService.createService(
       ownerId,
-      req.body,
+      branchId,
+      payload,
     );
 
     return res.status(201).json({
@@ -415,6 +457,15 @@ export const CreateService = async (req, res) => {
         error: {
           code: "BRANCH_NOT_FOUND",
           message: "No salon found for this owner",
+        },
+      });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This salon does not belong to you",
         },
       });
     }
@@ -446,26 +497,32 @@ export const CreateService = async (req, res) => {
 export const GetCategories = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId } = req.query;
 
-    // Branch check
-    const branch = await branchRepository.findBranchByOwnerId(ownerId);
-    if (!branch) throw new Error("BRANCH_NOT_FOUND");
-
-    // Fetch categories
-    const categories = await categoryRepository.findCategoriesByBranchId(
-      branch._id,
+    const categories = await ownerSalonBarberService.getCategoriesByBranch(
+      ownerId,
+      branchId,
     );
 
     return res.status(200).json({
       success: true,
       message: "Categories fetched successfully",
-      data: categories.map((c) => ({ _id: c._id, name: c.name })),
+      data: categories,
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND") {
       return res.status(404).json({
         success: false,
         error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This salon does not belong to you",
+        },
       });
     }
     return res.status(500).json({
@@ -479,10 +536,13 @@ export const UpdateService = async (req, res) => {
   try {
     const ownerId = req.user.id;
     const { serviceId } = req.params;
+    const { branchId, ...payload } = req.body; // branchId nikal liya
+
     const result = await ownerSalonBarberService.updateService(
       ownerId,
+      branchId,
       serviceId,
-      req.body,
+      payload,
     );
 
     return res.status(200).json({
@@ -495,6 +555,14 @@ export const UpdateService = async (req, res) => {
       return res.status(404).json({
         success: false,
         error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    if (error.message === "UNAUTHORIZED")
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This salon does not belong to you",
+        },
       });
     if (error.message === "SERVICE_NOT_FOUND")
       return res.status(404).json({
@@ -516,10 +584,12 @@ export const UpdateService = async (req, res) => {
 export const DeleteService = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId } = req.query; // branchId query se liya
     const { serviceId } = req.params;
 
     const result = await ownerSalonBarberService.deleteService(
       ownerId,
+      branchId,
       serviceId,
     );
 
@@ -530,42 +600,47 @@ export const DeleteService = async (req, res) => {
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND") {
-      return res
-        .status(404)
-        .json({
-          success: false,
-          error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
-        });
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This salon does not belong to you",
+        },
+      });
     }
     if (error.message === "SERVICE_NOT_FOUND") {
-      return res
-        .status(404)
-        .json({
-          success: false,
-          error: {
-            code: "SERVICE_NOT_FOUND",
-            message: "Service not found or already deleted",
-          },
-        });
-    }
-    return res
-      .status(500)
-      .json({
+      return res.status(404).json({
         success: false,
-        error: { code: "SERVER_ERROR", message: "Internal server error" },
+        error: {
+          code: "SERVICE_NOT_FOUND",
+          message: "Service not found or already deleted",
+        },
       });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 
 export const GetServicePriceHistory = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId, ...query } = req.query; // branchId nikal liya
     const { serviceId } = req.params;
 
     const result = await ownerSalonBarberService.getServicePriceHistory(
       ownerId,
+      branchId,
       serviceId,
-      req.query,
+      query,
     );
 
     return res.status(200).json({
@@ -575,30 +650,33 @@ export const GetServicePriceHistory = async (req, res) => {
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND") {
-      return res
-        .status(404)
-        .json({
-          success: false,
-          error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
-        });
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    }
+    if (error.message === "UNAUTHORIZED") {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "This salon does not belong to you",
+        },
+      });
     }
     if (error.message === "SERVICE_NOT_FOUND") {
-      return res
-        .status(404)
-        .json({
-          success: false,
-          error: {
-            code: "SERVICE_NOT_FOUND",
-            message: "Service not found or deleted",
-          },
-        });
-    }
-    return res
-      .status(500)
-      .json({
+      return res.status(404).json({
         success: false,
-        error: { code: "SERVER_ERROR", message: "Internal server error" },
+        error: {
+          code: "SERVICE_NOT_FOUND",
+          message: "Service not found or deleted",
+        },
       });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 
@@ -606,11 +684,13 @@ export const SetBarberUnavailability = async (req, res) => {
   try {
     const ownerId = req.user.id;
     const { barberProfileId } = req.params;
+    const { branchId, ...payload } = req.body; // branchId nikal liya
 
     const result = await ownerSalonBarberService.setBarberUnavailability(
       ownerId,
+      branchId,
       barberProfileId,
-      req.body,
+      payload,
     );
 
     return res.status(200).json({
@@ -665,10 +745,12 @@ export const SetBarberUnavailability = async (req, res) => {
 export const SubstituteBarberBooking = async (req, res) => {
   try {
     const ownerId = req.user.id;
+    const { branchId, ...payload } = req.body; // branchId nikal liya
 
     const result = await ownerSalonBarberService.substituteBarberBooking(
       ownerId,
-      req.body,
+      branchId,
+      payload,
     );
 
     return res.status(200).json({
@@ -730,7 +812,10 @@ export const SubstituteBarberBooking = async (req, res) => {
 export const RegisterSalon = async (req, res) => {
   try {
     const ownerId = req.user.id;
-    const result = await ownerSalonBarberService.registerSalon(ownerId, req.body);
+    const result = await ownerSalonBarberService.registerSalon(
+      ownerId,
+      req.body,
+    );
 
     return res.status(201).json({
       success: true,
@@ -740,7 +825,10 @@ export const RegisterSalon = async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       success: false,
-      error: { code: "SERVER_ERROR", message: error.message || "Internal server error" },
+      error: {
+        code: "SERVER_ERROR",
+        message: error.message || "Internal server error",
+      },
     });
   }
 };
@@ -749,8 +837,12 @@ export const UpdateSalonPolicy = async (req, res) => {
   try {
     const ownerId = req.user.id;
     const { branchId } = req.params;
-    
-    const result = await ownerSalonBarberService.updateSalonPolicy(ownerId, branchId, req.body);
+
+    const result = await ownerSalonBarberService.updateSalonPolicy(
+      ownerId,
+      branchId,
+      req.body,
+    );
 
     return res.status(200).json({
       success: true,
@@ -759,11 +851,26 @@ export const UpdateSalonPolicy = async (req, res) => {
     });
   } catch (error) {
     if (error.message === "BRANCH_NOT_FOUND") {
-      return res.status(404).json({ success: false, error: { code: "BRANCH_NOT_FOUND", message: "Salon not found" } });
+      return res
+        .status(404)
+        .json({
+          success: false,
+          error: { code: "BRANCH_NOT_FOUND", message: "Salon not found" },
+        });
     }
     if (error.message === "UNAUTHORIZED") {
-      return res.status(403).json({ success: false, error: { code: "FORBIDDEN", message: "You do not own this salon" } });
+      return res
+        .status(403)
+        .json({
+          success: false,
+          error: { code: "FORBIDDEN", message: "You do not own this salon" },
+        });
     }
-    return res.status(500).json({ success: false, error: { code: "SERVER_ERROR", message: "Internal server error" } });
+    return res
+      .status(500)
+      .json({
+        success: false,
+        error: { code: "SERVER_ERROR", message: "Internal server error" },
+      });
   }
 };

@@ -10,9 +10,18 @@ import * as statusRepository from "../../repository/statusRepository.js";
 import * as scheduleUpdateRequestRepository from "../../repository/scheduleUpdateRequestRepository.js";
 import { ROLES } from "../../config/role.js";
 
-export const addBarberToSalon = async (ownerId, phoneNumber) => {
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
+// HELPER FUNCTION
+const verifyBranchOwnership = async (ownerId, branchId) => {
+  const branch = await branchRepository.findBranchById(branchId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  if (String(branch.ownerId) !== String(ownerId)) {
+    throw new Error("UNAUTHORIZED");
+  }
+  return branch;
+};
+
+export const addBarberToSalon = async (ownerId, branchId, phoneNumber) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Find User by Phone
   const user = await userRepository.findByPhone(phoneNumber);
@@ -69,12 +78,12 @@ export const addBarberToSalon = async (ownerId, phoneNumber) => {
 
 export const removeBarberFromSalon = async (
   ownerId,
+  branchId,
   barberProfileId,
   reason,
 ) => {
   // 1. Verify Owner's Branch
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Find Barber Profile
   const barberProfile =
@@ -103,9 +112,8 @@ export const removeBarberFromSalon = async (
   return barberProfile;
 };
 
-export const getBarbersList = async (ownerId, query = {}) => {
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+export const getBarbersList = async (ownerId, branchId, query = {}) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   const result = await barberProfileRepository.findBarbersByBranchIdPaginated(
     branch._id,
@@ -173,9 +181,8 @@ export const getBarbersList = async (ownerId, query = {}) => {
   };
 };
 
-export const getBarberDetail = async (ownerId, barberProfileId) => {
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+export const getBarberDetail = async (ownerId, branchId, barberProfileId) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   const barber =
     await barberProfileRepository.findBarberDetailById(barberProfileId);
@@ -261,12 +268,12 @@ export const getBarberDetail = async (ownerId, barberProfileId) => {
 
 export const getBarberBookings = async (
   ownerId,
+  branchId,
   barberProfileId,
   query = {},
 ) => {
   // 1. Verify owner's branch
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Fetch barber profile with user info
   const barber =
@@ -326,12 +333,12 @@ export const getBarberBookings = async (
 
 export const ownerEditBarberSchedule = async (
   ownerId,
+  branchId,
   barberProfileId,
   scheduleArray,
 ) => {
   // 1. Verify owner's branch
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Verify barber belongs to this branch
   const barber =
@@ -407,10 +414,9 @@ export const ownerEditBarberSchedule = async (
   };
 };
 
-export const getServicesList = async (ownerId, query = {}) => {
+export const getServicesList = async (ownerId, branchId, query = {}) => {
   // 1. Verify owner's branch
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Fetch services
   const result = await serviceRepository.findServicesByBranchPaginated(
@@ -450,10 +456,9 @@ export const getServicesList = async (ownerId, query = {}) => {
   };
 };
 
-export const createService = async (ownerId, payload) => {
+export const createService = async (ownerId, branchId, payload) => {
   // 1. Verify owner's branch
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Verify category exists and belongs to this branch (Using Repository)
   const category = await categoryRepository.findCategoryByIdAndBranch(
@@ -512,10 +517,9 @@ export const createService = async (ownerId, payload) => {
   };
 };
 
-export const updateService = async (ownerId, serviceId, payload) => {
+export const updateService = async (ownerId, branchId, serviceId, payload) => {
   // 1. Verify owner's branch
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Find existing service
   const existingService = await serviceRepository.findServiceById(
@@ -579,10 +583,9 @@ export const updateService = async (ownerId, serviceId, payload) => {
   };
 };
 
-export const deleteService = async (ownerId, serviceId) => {
+export const deleteService = async (ownerId, branchId, serviceId) => {
   // 1. Verify owner's branch
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Find existing service (using the updated findServiceById)
   const existingService = await serviceRepository.findServiceById(
@@ -602,12 +605,12 @@ export const deleteService = async (ownerId, serviceId) => {
 
 export const getServicePriceHistory = async (
   ownerId,
+  branchId,
   serviceId,
   query = {},
 ) => {
   // 1. Verify owner's branch
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Verify service belongs to this owner's branch
   const existingService = await serviceRepository.findServiceById(
@@ -646,11 +649,11 @@ export const getServicePriceHistory = async (
 
 export const setBarberUnavailability = async (
   ownerId,
+  branchId,
   barberProfileId,
   payload,
 ) => {
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   const barber =
     await barberProfileRepository.findBarberProfileById(barberProfileId);
@@ -730,10 +733,10 @@ export const setBarberUnavailability = async (
 
 export const substituteBarberBooking = async (
   ownerId,
+  branchId,
   { bookingId, substituteBarberProfileId },
 ) => {
-  const branch = await branchRepository.findBranchByOwnerId(ownerId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   const subBarber = await barberProfileRepository.findBarberProfileById(
     substituteBarberProfileId,
@@ -747,17 +750,11 @@ export const substituteBarberBooking = async (
     throw new Error("UNAUTHORIZED");
   }
 
-  const booking = await bookingRepository.findBookingByIdAndBarber(
+  // FIXED: Removed dynamic import, used repository
+  const targetBooking = await bookingRepository.findBookingByIdAndBranch(
     bookingId,
-    undefined,
+    branch._id,
   );
-  // Fetch booking directly by ID & branch
-  const Booking = (await import("../../model/bookingModel.js")).default;
-  const targetBooking = await Booking.findOne({
-    _id: bookingId,
-    branchId: branch._id,
-    deletedAt: null,
-  }).lean();
 
   if (!targetBooking) throw new Error("BOOKING_NOT_FOUND");
 
@@ -842,11 +839,7 @@ export const registerSalon = async (ownerId, payload) => {
 
 export const updateSalonPolicy = async (ownerId, branchId, policyPayload) => {
   // 1. Verify ownership
-  const branch = await branchRepository.findBranchById(branchId);
-  if (!branch) throw new Error("BRANCH_NOT_FOUND");
-  if (String(branch.ownerId) !== String(ownerId)) {
-    throw new Error("UNAUTHORIZED");
-  }
+  const branch = await verifyBranchOwnership(ownerId, branchId);
 
   // 2. Merge existing policy with new payload
   const currentPolicy = branch.policy || {};
@@ -866,4 +859,16 @@ export const updateSalonPolicy = async (ownerId, branchId, policyPayload) => {
     policy: updatedBranch.policy,
     message: "Salon policy updated successfully.",
   };
+};
+
+export const getCategoriesByBranch = async (ownerId, branchId) => {
+  // 1. Verify ownership (using existing helper)
+  const branch = await verifyBranchOwnership(ownerId, branchId);
+
+  // 2. Fetch categories
+  const categories = await categoryRepository.findCategoriesByBranchId(
+    branch._id,
+  );
+
+  return categories.map((c) => ({ _id: c._id, name: c.name }));
 };
