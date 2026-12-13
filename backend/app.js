@@ -18,6 +18,7 @@ import whatsappTestRoute from "./route/whatsappTestRoute.js";
 import whatsappWebhookRoute from "./route/whatsappWebhookRoute.js";
 import chatRoute from "./route/chatRoute.js";
 import notificationRoute from "./route/notificationRoute.js";
+import adminRoute from "./route/adminRoute.js";
 
 import {
   startInAppNotificationJob,
@@ -42,6 +43,7 @@ app.use("/api/owner", ownerRoute);
 app.use("/api/reviews", reviewRoutes);
 app.use("/api/chat", chatRoute);
 app.use("/api/notifications", notificationRoute);
+app.use("/api/admin", adminRoute);
 
 app.use("/auth", authRoutes);
 

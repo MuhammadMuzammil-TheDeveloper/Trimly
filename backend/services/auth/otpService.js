@@ -3,6 +3,7 @@ import bcrypt from "bcrypt";
 import * as userRepository from "../../repository/userRepository.js";
 import { normalizePhoneForDB } from "../../utils/phoneFormatter.js";
 import { ROLES } from "../../config/role.js";
+import { buildInitialSalonApproval } from "../../config/salonApproval.js";
 
 const verifyTokenAndGetPhone = async (idToken) => {
   const decodedToken = await adminAuth.verifyIdToken(idToken);
@@ -26,16 +27,19 @@ export const registerWithOtp = async (idToken, userData) => {
 
   const hashedPassword = await bcrypt.hash(userData.password, 10);
 
+  const roles =
+    userData.roles && userData.roles.length > 0
+      ? userData.roles
+      : [ROLES.CUSTOMER];
+
   const newUser = await userRepository.createUser({
     name: userData.name,
     email: userData.email,
     phone: localPhone,
     password: hashedPassword,
-    roles:
-      userData.roles && userData.roles.length > 0
-        ? userData.roles
-        : [ROLES.CUSTOMER],
+    roles,
     cnic: userData.cnic || undefined,
+    salonApproval: buildInitialSalonApproval(roles),
     isVerified: true,
   });
 

@@ -141,6 +141,7 @@ export const findBranchByOwnerId = async (ownerId) => {
   return await Branch.findOne({ ownerId, deletedAt: null });
 };
 
+
 export const atomicUpdateBranchRating = async (branchId, newRating) => {
   return await Branch.findByIdAndUpdate(
     branchId,
@@ -166,7 +167,10 @@ export const atomicUpdateBranchRating = async (branchId, newRating) => {
                     ],
                   },
                   {
-                    $add: [{ $ifNull: ["$ratingCount", 0] }, 1],
+                    $add: [
+                      { $ifNull: ["$ratingCount", 0] },
+                      1,
+                    ],
                   },
                 ],
               },
@@ -183,25 +187,26 @@ export const atomicUpdateBranchRating = async (branchId, newRating) => {
   );
 };
 
-export const createBranch = async (branchData) => {
-  const branch = new Branch(branchData);
-  return await branch.save();
-};
+// ==========================================
+// Admin: Salon owner registration requests
+// ==========================================
 
-export const updateBranchPolicy = async (branchId, policyData) => {
-  return await Branch.findByIdAndUpdate(
-    branchId,
-    { $set: { policy: policyData } },
-    { new: true, runValidators: true },
-  );
-};
-
-export const findBranchesByOwnerId = async (ownerId) => {
+export const findBranchesByOwnerIds = async (ownerIds) => {
   return await Branch.find({
-    ownerId,
+    ownerId: { $in: ownerIds },
     deletedAt: null,
   })
-    .select("name address area city approvalStatus isOpen createdAt")
-    .sort({ createdAt: -1 })
+    .select(
+      "ownerId name address area city location openingHours isOpen avgRating ratingCount createdAt updatedAt",
+    )
+    .sort({ createdAt: 1 })
     .lean();
+};
+
+// Owner ids whose (non-deleted) branch name, area or city match the regex.
+export const findOwnerIdsByBranchText = async (regex) => {
+  return await Branch.distinct("ownerId", {
+    deletedAt: null,
+    $or: [{ name: regex }, { area: regex }, { city: regex }],
+  });
 };

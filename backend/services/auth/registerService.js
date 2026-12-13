@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import * as userRepository from "../../repository/userRepository.js";
 import { ROLES } from "../../config/role.js";
+import { buildInitialSalonApproval } from "../../config/salonApproval.js";
 
 export const registerUser = async (userData) => {
   const existingEmail = await userRepository.findByEmail(userData.email);
@@ -15,16 +16,19 @@ export const registerUser = async (userData) => {
 
   const hashedPassword = await bcrypt.hash(userData.password, 10);
 
+  const roles =
+    userData.roles && userData.roles.length > 0
+      ? userData.roles
+      : [ROLES.CUSTOMER];
+
   const newUser = await userRepository.createUser({
     name: userData.name,
     email: userData.email,
     phone: userData.phone,
     password: hashedPassword,
-    roles:
-      userData.roles && userData.roles.length > 0
-        ? userData.roles
-        : [ROLES.CUSTOMER],
+    roles,
     cnic: userData.cnic || undefined,
+    salonApproval: buildInitialSalonApproval(roles),
   });
 
   return {

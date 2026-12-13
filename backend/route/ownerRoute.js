@@ -23,6 +23,7 @@ import {
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
+import { requireApprovedSalonOwner } from "../middleware/requireApprovedSalonOwner.js";
 import { validateBody, validateParams, validateQuery } from "../middleware/validateBody.js";
 import { ROLES } from "../config/role.js";
 
@@ -51,6 +52,8 @@ const router = express.Router();
 
 router.use(authenticate);
 router.use(requiredRoles(ROLES.SALON_OWNER));
+// Owner features unlock only after Super Admin approval of the salon request.
+router.use(requireApprovedSalonOwner);
 
 // ==========================================
 // Barber Management

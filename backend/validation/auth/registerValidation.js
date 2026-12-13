@@ -1,5 +1,8 @@
 import Joi from "joi";
-import { ALL_ROLES, ROLES } from "../../config/role.js";
+import { ROLES } from "../../config/role.js";
+
+// ADMIN can never be self-assigned through public registration.
+const ALLOWED_PUBLIC_ROLES = [ROLES.CUSTOMER, ROLES.BARBER, ROLES.SALON_OWNER];
 
 const nameValidation = Joi.string()
   .pattern(/^[a-zA-Z\s'-]+$/)
@@ -28,7 +31,7 @@ export const registerSchema = Joi.object({
     "any.required": "Password is required",
   }),
   roles: Joi.array()
-    .items(Joi.string().valid(...ALL_ROLES))
+    .items(Joi.string().valid(...ALLOWED_PUBLIC_ROLES))
     .optional(),
   cnic: Joi.string()
     .pattern(/^\d{5}-\d{7}-\d$/)

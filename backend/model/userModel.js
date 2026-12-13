@@ -1,5 +1,9 @@
 import mongoose from "mongoose";
 import { ALL_ROLES, ROLES } from "../config/role.js";
+import {
+  ALL_SALON_APPROVAL_STATUSES,
+  REJECTION_REASON_MAX_LENGTH,
+} from "../config/salonApproval.js";
 
 const userSchema = new mongoose.Schema(
   {
@@ -108,6 +112,33 @@ const userSchema = new mongoose.Schema(
       default: 0,
       min: [0, "Loyalty points cannot be negative"],
     },
+    // Salon owner registration request reviewed by the Super Admin.
+    // Not set for customers/barbers. Salon owners created before this
+    // workflow existed have no status and are treated as APPROVED.
+    salonApproval: {
+      status: {
+        type: String,
+        enum: ALL_SALON_APPROVAL_STATUSES,
+      },
+      submittedAt: {
+        type: Date,
+      },
+      reviewedBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+      },
+      reviewedAt: {
+        type: Date,
+      },
+      rejectionReason: {
+        type: String,
+        trim: true,
+        maxlength: [
+          REJECTION_REASON_MAX_LENGTH,
+          `Rejection reason cannot exceed ${REJECTION_REASON_MAX_LENGTH} characters`,
+        ],
+      },
+    },
     deletedAt: {
       type: Date,
       default: null,
@@ -118,6 +149,8 @@ const userSchema = new mongoose.Schema(
     timestamps: true,
   },
 );
+
+userSchema.index({ roles: 1, "salonApproval.status": 1, createdAt: -1 });
 
 const User = mongoose.model("User", userSchema);
 

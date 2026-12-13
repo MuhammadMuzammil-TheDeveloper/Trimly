@@ -101,3 +101,50 @@ export const incrementLoyaltyPoints = async (userId, points) => {
     { returnDocument: "after" },
   );
 };
+
+// ==========================================
+// Admin: Salon owner registration requests
+// ==========================================
+
+const SALON_REQUEST_OWNER_FIELDS =
+  "name email phone cnic profilePhoto roles isVerified salonApproval createdAt updatedAt";
+
+export const findSalonOwnerRequests = async (filter, { skip, limit }) => {
+  return await User.find(filter)
+    .select(SALON_REQUEST_OWNER_FIELDS)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
+};
+
+export const countSalonOwnerRequests = async (filter) => {
+  return await User.countDocuments(filter);
+};
+
+export const findSalonOwnerRequestById = async (filter) => {
+  return await User.findOne(filter)
+    .select(SALON_REQUEST_OWNER_FIELDS)
+    .populate("salonApproval.reviewedBy", "name email")
+    .lean();
+};
+
+// Atomic status transition. Only matches when the current status is the
+// expected one, so concurrent approve/reject calls cannot both succeed.
+export const transitionSalonApprovalStatus = async (
+  filter,
+  salonApprovalUpdate,
+) => {
+  const $set = {};
+  for (const [key, value] of Object.entries(salonApprovalUpdate)) {
+    $set[`salonApproval.${key}`] = value;
+  }
+
+  return await User.findOneAndUpdate(
+    filter,
+    { $set },
+    { returnDocument: "after", runValidators: true },
+  )
+    .select(SALON_REQUEST_OWNER_FIELDS)
+    .lean();
+};
