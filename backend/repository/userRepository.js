@@ -13,7 +13,7 @@ export const findByEmail = async (email) => {
 };
 
 export const findByPhone = async (phone) => {
-  return await User.findOne({ phone });
+  return await User.findOne({ phone, deletedAt: null });
 };
 
 export const findByEmailOrPhone = async (loginQuery) => {
