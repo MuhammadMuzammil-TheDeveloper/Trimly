@@ -37,6 +37,6 @@ export const registerUser = async (userData) => {
     email: newUser.email,
     phone: newUser.phone,
     roles: newUser.roles,
-    cnic: newUser.cnic
+    cnic: newUser.cnic,
   };
 };

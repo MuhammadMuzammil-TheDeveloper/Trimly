@@ -91,18 +91,9 @@ export const SetBarberSchedule = async (req, res) => {
 };
 
 export const AddBarber = async (req, res) => {
-  console.log("========== ADD BARBER API HIT ==========");
-  console.log("Authenticated user:", req.user);
-  console.log("Request body:", req.body);
-
   try {
     const ownerId = req.user.id;
-    console.log("[AddBarber] Authenticated user:", {
-      id: req.user.id,
-      email: req.user.email,
-    });
-
-    const { branchId, phoneNumber } = req.body; // branchId add kiya
+    const { branchId, phoneNumber } = req.body;
 
     const profile = await ownerSalonBarberService.addBarberToSalon(
       ownerId,
@@ -116,28 +107,24 @@ export const AddBarber = async (req, res) => {
       data: profile,
     });
   } catch (error) {
-    if (error.message === "BRANCH_NOT_FOUND")
-      return res
-        .status(404)
-        .json({ success: false, message: "Salon not found for this owner" });
-    if (error.message === "USER_NOT_FOUND")
-      return res.status(404).json({
+    const errorMap = {
+      BRANCH_NOT_FOUND: [404, "Salon not found for this owner"],
+      UNAUTHORIZED: [403, "You do not own this salon"],
+      USER_NOT_FOUND: [404, "No user found with this phone number"],
+      USER_NOT_BARBER: [400, "This user is not registered as a Barber"],
+      ALREADY_IN_SALON: [409, "This barber is already working at a salon"],
+    };
+    const mapped = errorMap[error.message];
+    if (mapped) {
+      return res.status(mapped[0]).json({
         success: false,
-        message: "No user found with this phone number",
+        error: { code: error.message, message: mapped[1] },
       });
-    if (error.message === "USER_NOT_BARBER")
-      return res.status(400).json({
-        success: false,
-        message: "This user is not registered as a Barber",
-      });
-    if (error.message === "ALREADY_IN_SALON")
-      return res.status(409).json({
-        success: false,
-        message: "This barber is already working at a salon",
-      });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 
