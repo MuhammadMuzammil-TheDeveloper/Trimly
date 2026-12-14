@@ -26,6 +26,7 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: [true, "Phone number is required"],
       trim: true,
+      match: [/^[0-9]{11}$/, "Phone number must be exactly 11 digits"],
     },
     cnic: {
       type: String,

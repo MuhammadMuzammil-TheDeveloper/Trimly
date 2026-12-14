@@ -20,10 +20,10 @@ export const registerSchema = Joi.object({
     "any.required": "Email is required",
   }),
   phone: Joi.string()
-    .pattern(/^\+?[0-9]{11,13}$/)
+    .pattern(/^[0-9]{11}$/)
     .required()
     .messages({
-      "string.pattern.base": "Phone number must be between 11 and 13 digits",
+      "string.pattern.base": "Phone number must be exactly 11 digits",
       "any.required": "Phone number is required",
     }),
   password: Joi.string().min(6).required().messages({

@@ -11,11 +11,10 @@ const branchIdRule = Joi.string()
 export const addBarberSchema = Joi.object({
   branchId: branchIdRule,
   phoneNumber: Joi.string()
-    .pattern(/^\+?[0-9]{11,13}$/)
+    .pattern(/^[0-9]{11}$/)
     .required()
     .messages({
-      "string.pattern.base":
-        "Please enter a valid phone number (11-13 digits).",
+      "string.pattern.base": "Phone number must be exactly 11 digits",
       "any.required": "Phone number is required",
     }),
 });
