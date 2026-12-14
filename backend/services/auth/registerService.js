@@ -1,7 +1,7 @@
 import bcrypt from "bcrypt";
 import * as userRepository from "../../repository/userRepository.js";
 import { ROLES } from "../../config/role.js";
-import { rethrowDuplicateKeyError } from "../../utils/duplicateKeyError.js";
+import { buildInitialSalonApproval } from "../../config/salonApproval.js";
 
 export const registerUser = async (userData) => {
   const existingEmail = await userRepository.findByEmail(userData.email);
@@ -16,22 +16,20 @@ export const registerUser = async (userData) => {
 
   const hashedPassword = await bcrypt.hash(userData.password, 10);
 
-  let newUser;
-  try {
-    newUser = await userRepository.createUser({
-      name: userData.name,
-      email: userData.email,
-      phone: userData.phone,
-      password: hashedPassword,
-      roles:
-        userData.roles && userData.roles.length > 0
-          ? userData.roles
-          : [ROLES.CUSTOMER],
-      cnic: userData.cnic || undefined,
-    });
-  } catch (error) {
-    rethrowDuplicateKeyError(error);
-  }
+  const roles =
+    userData.roles && userData.roles.length > 0
+      ? userData.roles
+      : [ROLES.CUSTOMER];
+
+  const newUser = await userRepository.createUser({
+    name: userData.name,
+    email: userData.email,
+    phone: userData.phone,
+    password: hashedPassword,
+    roles,
+    cnic: userData.cnic || undefined,
+    salonApproval: buildInitialSalonApproval(roles),
+  });
 
   return {
     id: newUser._id,
@@ -39,6 +37,6 @@ export const registerUser = async (userData) => {
     email: newUser.email,
     phone: newUser.phone,
     roles: newUser.roles,
-    cnic: newUser.cnic
+    cnic: newUser.cnic,
   };
 };
