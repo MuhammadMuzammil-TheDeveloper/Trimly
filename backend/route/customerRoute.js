@@ -33,6 +33,9 @@ import {
   requestHairstyleRecommendation,
   getMyHairstyleRecommendations,
   getRecommendedSalonList,
+  getRecommendedBarberList,
+  getRecommendedServiceList,
+  getMyRecommendations,
   uploadMyProfilePhoto,
   getSalonOpeningHours,
   deleteMyProfilePhoto,
@@ -53,6 +56,15 @@ import {
 
 import uploadProfilePhoto from "../middleware/uploadProfilePhoto.js";
 import authenticate from "../middleware/Auth.js";
+import { requiredRoles } from "../middleware/Access.js";
+import { validateQuery } from "../middleware/validateBody.js";
+import { ROLES } from "../config/role.js";
+import {
+  recommendedSalonsQuerySchema,
+  recommendedBarbersQuerySchema,
+  recommendedServicesQuerySchema,
+  allRecommendationsQuerySchema,
+} from "../validation/customer/recommendationValidation.js";
 
 const router = express.Router();
 
@@ -323,6 +335,37 @@ router.get(
   getMyHairstyleRecommendations,
 );
 
-router.get("/me/recommended-salons", authenticate, getRecommendedSalonList);
+// Rule-based salon / barber / service recommendations (CUSTOMER only).
+router.get(
+  "/me/recommended-salons",
+  authenticate,
+  requiredRoles(ROLES.CUSTOMER),
+  validateQuery(recommendedSalonsQuerySchema),
+  getRecommendedSalonList,
+);
+
+router.get(
+  "/me/recommended-barbers",
+  authenticate,
+  requiredRoles(ROLES.CUSTOMER),
+  validateQuery(recommendedBarbersQuerySchema),
+  getRecommendedBarberList,
+);
+
+router.get(
+  "/me/recommended-services",
+  authenticate,
+  requiredRoles(ROLES.CUSTOMER),
+  validateQuery(recommendedServicesQuerySchema),
+  getRecommendedServiceList,
+);
+
+router.get(
+  "/me/recommendations",
+  authenticate,
+  requiredRoles(ROLES.CUSTOMER),
+  validateQuery(allRecommendationsQuerySchema),
+  getMyRecommendations,
+);
 
 export default router;

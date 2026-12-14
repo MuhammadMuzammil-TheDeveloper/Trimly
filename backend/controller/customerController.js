@@ -82,6 +82,9 @@ import {
   createHairstyleRecommendation,
   getMyHairstyleRequests,
   getRecommendedSalons,
+  getRecommendedBarbers,
+  getRecommendedServices,
+  getAllRecommendations,
 } from "../services/customer/recommendationService.js";
 
 import {
@@ -513,7 +516,34 @@ export const getRecommendedSalonList = (req, res) => {
   if (!userId) return unauthorized(res);
 
   return run(res, "getRecommendedSalonList", () =>
-    getRecommendedSalons(userId, req.query),
+    getRecommendedSalons(userId, res.locals.validatedQuery ?? req.query),
+  );
+};
+
+export const getRecommendedBarberList = (req, res) => {
+  const userId = getAuthUserId(req);
+  if (!userId) return unauthorized(res);
+
+  return run(res, "getRecommendedBarberList", () =>
+    getRecommendedBarbers(userId, res.locals.validatedQuery ?? req.query),
+  );
+};
+
+export const getRecommendedServiceList = (req, res) => {
+  const userId = getAuthUserId(req);
+  if (!userId) return unauthorized(res);
+
+  return run(res, "getRecommendedServiceList", () =>
+    getRecommendedServices(userId, res.locals.validatedQuery ?? req.query),
+  );
+};
+
+export const getMyRecommendations = (req, res) => {
+  const userId = getAuthUserId(req);
+  if (!userId) return unauthorized(res);
+
+  return run(res, "getMyRecommendations", () =>
+    getAllRecommendations(userId, res.locals.validatedQuery ?? req.query),
   );
 };
 
