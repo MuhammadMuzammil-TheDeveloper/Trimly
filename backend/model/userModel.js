@@ -15,7 +15,6 @@ const userSchema = new mongoose.Schema(
     email: {
       type: String,
       required: [true, "Email is required"],
-      unique: true,
       lowercase: true,
       trim: true,
       match: [
@@ -26,7 +25,6 @@ const userSchema = new mongoose.Schema(
     phone: {
       type: String,
       required: [true, "Phone number is required"],
-      unique: true,
       trim: true,
     },
     cnic: {
@@ -118,6 +116,9 @@ const userSchema = new mongoose.Schema(
     timestamps: true,
   },
 );
+
+userSchema.index({ phone: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });
+userSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });
 
 const User = mongoose.model("User", userSchema);
 
