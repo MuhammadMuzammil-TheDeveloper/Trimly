@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import * as userRepository from "../../repository/userRepository.js";
 import { ROLES } from "../../config/role.js";
+import { rethrowDuplicateKeyError } from "../../utils/duplicateKeyError.js";
 
 export const registerUser = async (userData) => {
   const existingEmail = await userRepository.findByEmail(userData.email);
@@ -15,17 +16,22 @@ export const registerUser = async (userData) => {
 
   const hashedPassword = await bcrypt.hash(userData.password, 10);
 
-  const newUser = await userRepository.createUser({
-    name: userData.name,
-    email: userData.email,
-    phone: userData.phone,
-    password: hashedPassword,
-    roles:
-      userData.roles && userData.roles.length > 0
-        ? userData.roles
-        : [ROLES.CUSTOMER],
-    cnic: userData.cnic || undefined,
-  });
+  let newUser;
+  try {
+    newUser = await userRepository.createUser({
+      name: userData.name,
+      email: userData.email,
+      phone: userData.phone,
+      password: hashedPassword,
+      roles:
+        userData.roles && userData.roles.length > 0
+          ? userData.roles
+          : [ROLES.CUSTOMER],
+      cnic: userData.cnic || undefined,
+    });
+  } catch (error) {
+    rethrowDuplicateKeyError(error);
+  }
 
   return {
     id: newUser._id,
