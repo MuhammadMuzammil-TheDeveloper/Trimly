@@ -209,10 +209,34 @@ export const markAsRead = async (
 // ======================================
 
 export const getChatAccess = async (bookingId, userId) => {
-  const booking = await verifyBookingAccess(
+  validateObjectId(bookingId);
+
+  const denied = (reason) => ({
+    canChat: false,
+    reason,
     bookingId,
-    userId,
+    conversationId: null,
+  });
+
+  const booking = await chatRepository.findBookingById(
+    bookingId,
   );
+
+  if (!booking) {
+    return denied("BOOKING_NOT_FOUND");
+  }
+
+  const isParticipant =
+    booking.customerId.toString() === userId.toString() ||
+    booking.barberId.toString() === userId.toString();
+
+  if (!isParticipant) {
+    return denied("NOT_PARTICIPANT");
+  }
+
+  if (!booking.statusId) {
+    return denied("NOT_CONFIRMED");
+  }
 
   const conversation =
     await chatRepository.findConversationByBooking(
