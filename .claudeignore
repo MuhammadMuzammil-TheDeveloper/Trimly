@@ -1,0 +1,4 @@
+.env
+*.json
+backend/config/*.json
+backend/config/env.js
