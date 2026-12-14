@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, StatusBar, RefreshControl, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { getBarberSocket } from '../../services/barberSocket';
 import TodayAppointmentCard from '../../components/Barber/TodayAppointmentCard';
 import BarberHeader from '../../components/Barber/BarberHeader';
 import BreakModal from '../../components/Barber/BreakModal';
@@ -67,7 +66,7 @@ export default function BarberDashboardScreen({ navigation }) {
   const {
     appointments, stats, dashboardLoading, fetchDashboard, setAvailable,
     dailyTimeline, timelineLoading, timelineError, fetchDailyTimeline, activeBreak, fetchActiveBreak,
-    incomingBookingRequest: request, setIncomingBookingRequest, clearIncomingBookingRequest,
+    incomingBookingRequest: request, clearIncomingBookingRequest,
   } = useBarberStore();
 
   const [refreshing, setRefreshing] = useState(false);
@@ -88,13 +87,8 @@ export default function BarberDashboardScreen({ navigation }) {
     fetchActiveBreak();
   }, [user?.barberProfile?.isAvailable, setAvailable, fetchDashboard, fetchDailyTimeline, fetchActiveBreak]);
 
-  useEffect(() => {
-    const socket = getBarberSocket();
-    if (!socket) return;
-    const onRequest = (booking) => setIncomingBookingRequest(booking);
-    socket.on('booking:new-request', onRequest);
-    return () => socket.off('booking:new-request', onRequest);
-  }, [setIncomingBookingRequest]);
+  // New requests are received globally (useBarberIncomingRequests)
+  // so they also reach the barber on other screens.
 
   const onRefresh = async () => {
     setRefreshing(true);

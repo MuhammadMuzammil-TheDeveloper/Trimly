@@ -560,6 +560,29 @@ const BookingsScreen = () => {
             </View>
           ) : null}
         </View>
+        {/* MESSAGE BARBER BUTTON */}
+        {activeTab === 'upcoming' && status === 'CONFIRMED' && (
+          <TouchableOpacity
+            style={[styles.reviewButton, { marginTop: 12 }]}
+            onPress={() =>
+              navigation.navigate('Inbox', {
+                screen: 'ChatScreen',
+                params: { bookingId },
+                initial: false,
+              })
+            }
+          >
+            <Ionicons
+              name="chatbubble-ellipses-outline"
+              size={17}
+              color={Colors.background}
+            />
+
+            <Text style={styles.reviewButtonText}>
+              Message Barber
+            </Text>
+          </TouchableOpacity>
+        )}
         {/* PAYMENT BUTTON */}
         {activeTab === 'upcoming' && status === 'PENDING_CUSTOMER' && (
           <TouchableOpacity

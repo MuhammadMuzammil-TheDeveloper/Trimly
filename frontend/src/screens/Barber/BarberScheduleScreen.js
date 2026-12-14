@@ -4,15 +4,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 
@@ -23,7 +21,10 @@ import Colors from '../../constants/Colors';
 import useBarberStore from '../../store/useBarberStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
 
-// Week days
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
 const WEEK_DAYS = [
   'MONDAY',
   'TUESDAY',
@@ -34,8 +35,23 @@ const WEEK_DAYS = [
   'SUNDAY',
 ];
 
+const JS_DAY_NAMES = [
+  'SUNDAY',
+  'MONDAY',
+  'TUESDAY',
+  'WEDNESDAY',
+  'THURSDAY',
+  'FRIDAY',
+  'SATURDAY',
+];
+
+const DEFAULT_START = '10:00';
+const DEFAULT_END = '18:00';
+
 const formatDay = (day) =>
-  day.charAt(0) + day.slice(1).toLowerCase();
+  day ? day.charAt(0) + day.slice(1).toLowerCase() : '';
+
+const shortDay = (day) => formatDay(day).slice(0, 3);
 
 const formatTime = (time) => {
   if (!time) return '--:--';
@@ -54,15 +70,20 @@ const getMinutes = (time) => {
   return hours * 60 + minutes;
 };
 
-const getDailyHours = (day) => {
+const toTime = (minutes) => {
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+};
+
+const getDailyMinutes = (day) => {
   if (!day || !day.isWorkingDay) return 0;
 
-  let total =
-    getMinutes(day.endTime) - getMinutes(day.startTime);
+  let total = getMinutes(day.endTime) - getMinutes(day.startTime);
 
   if (day.breakStart && day.breakEnd) {
-    total -=
-      getMinutes(day.breakEnd) - getMinutes(day.breakStart);
+    total -= getMinutes(day.breakEnd) - getMinutes(day.breakStart);
   }
 
   return Math.max(total, 0);
@@ -71,18 +92,15 @@ const getDailyHours = (day) => {
 const formatHours = (minutes) => {
   const hours = minutes / 60;
 
-  return Number.isInteger(hours)
-    ? `${hours}h`
-    : `${hours.toFixed(1)}h`;
+  return Number.isInteger(hours) ? `${hours}h` : `${hours.toFixed(1)}h`;
 };
+
 const formatRequestDate = (date) => {
   if (!date) return 'Not available';
 
   const parsedDate = new Date(date);
 
-  if (Number.isNaN(parsedDate.getTime())) {
-    return 'Not available';
-  }
+  if (Number.isNaN(parsedDate.getTime())) return 'Not available';
 
   return parsedDate.toLocaleDateString('en-PK', {
     day: 'numeric',
@@ -104,6 +122,55 @@ const getRequestStatus = (request) => {
     .toLowerCase()
     .replace(/\b\w/g, (char) => char.toUpperCase());
 };
+
+const getStatusColor = (status) => {
+  const value = status.toLowerCase();
+
+  if (value.includes('reject') || value.includes('declin')) {
+    return Colors.error;
+  }
+
+  if (value.includes('approv') || value.includes('active')) {
+    return Colors.success;
+  }
+
+  return Colors.warning;
+};
+
+// Time options in 30 minute steps (05:00 - 23:30)
+const TIME_OPTIONS = Array.from({ length: 38 }, (_, index) =>
+  toTime(5 * 60 + index * 30)
+);
+
+// Default break: 14:00 - 15:00 when it fits, otherwise the middle of the day
+const getDefaultBreak = (start, end) => {
+  const s = getMinutes(start);
+  const e = getMinutes(end);
+
+  if (s <= 14 * 60 && 15 * 60 <= e) {
+    return { breakStart: '14:00', breakEnd: '15:00' };
+  }
+
+  const middle = Math.round((s + e) / 2 / 30) * 30;
+  const breakEnd = Math.min(middle + 30, e);
+
+  return {
+    breakStart: toTime(Math.max(breakEnd - 30, s)),
+    breakEnd: toTime(breakEnd),
+  };
+};
+
+const FIELD_LABELS = {
+  startTime: 'Select start time',
+  endTime: 'Select end time',
+  breakStart: 'Select break start',
+  breakEnd: 'Select break end',
+};
+
+// ---------------------------------------------------------------------------
+// Screen
+// ---------------------------------------------------------------------------
+
 const BarberScheduleScreen = ({ navigation }) => {
   const {
     schedule,
@@ -126,16 +193,22 @@ const BarberScheduleScreen = ({ navigation }) => {
   // Local changes are not active until owner approval
   const [pendingChanges, setPendingChanges] = useState([]);
 
-  // Edit modal
+  const [requestsOpen, setRequestsOpen] = useState(false);
+
+  // Editor
   const [modalVisible, setModalVisible] = useState(false);
   const [selectedDay, setSelectedDay] = useState(null);
+  const [applyToDays, setApplyToDays] = useState([]);
+  const [activeField, setActiveField] = useState(null);
+  const [formError, setFormError] = useState('');
 
   const [form, setForm] = useState({
-    startTime: '',
-    endTime: '',
+    startTime: DEFAULT_START,
+    endTime: DEFAULT_END,
     breakStart: '',
     breakEnd: '',
     isWorkingDay: true,
+    hasBreak: false,
   });
 
   useEffect(() => {
@@ -143,55 +216,71 @@ const BarberScheduleScreen = ({ navigation }) => {
     fetchScheduleRequests();
   }, []);
 
-  // Map schedule records by weekday
-  const scheduleMap = useMemo(() => {
-    return schedule.reduce((result, item) => {
-      result[item.dayOfWeek] = item;
-      return result;
-    }, {});
-  }, [schedule]);
+  const scheduleMap = useMemo(
+    () =>
+      schedule.reduce((result, item) => {
+        result[item.dayOfWeek] = item;
+        return result;
+      }, {}),
+    [schedule]
+  );
 
-  // Calculate summary using active schedule only
+  // Show unsubmitted edits in the list so the barber sees the result
+  const displayMap = useMemo(() => {
+    const merged = { ...scheduleMap };
+
+    pendingChanges.forEach((item) => {
+      merged[item.dayOfWeek] = item;
+    });
+
+    return merged;
+  }, [scheduleMap, pendingChanges]);
+
   const summary = useMemo(() => {
-    const workingDays = schedule.filter(
-      (day) => day.isWorkingDay
-    ).length;
-
-    const totalMinutes = schedule.reduce(
-      (total, day) => total + getDailyHours(day),
-      0
-    );
+    const days = WEEK_DAYS.map((name) => displayMap[name]).filter(Boolean);
 
     return {
-      workingDays,
-      totalMinutes,
+      workingDays: days.filter((day) => day.isWorkingDay).length,
+      totalMinutes: days.reduce(
+        (total, day) => total + getDailyMinutes(day),
+        0
+      ),
     };
-  }, [schedule]);
+  }, [displayMap]);
+
+  const todayName = JS_DAY_NAMES[new Date().getDay()];
 
   const onRefresh = async () => {
     setRefreshing(true);
 
-    await Promise.all([
-      fetchSchedule(),
-      fetchScheduleRequests(),
-    ]);
+    await Promise.all([fetchSchedule(), fetchScheduleRequests()]);
 
     setRefreshing(false);
   };
 
+  // ---- Editor -------------------------------------------------------------
+
   const openEditor = (dayName) => {
-    const existingDay =
-      pendingChanges.find((item) => item.dayOfWeek === dayName) ||
-      scheduleMap[dayName];
+    const existingDay = displayMap[dayName];
+
+    const startTime = existingDay?.startTime || DEFAULT_START;
+    const endTime = existingDay?.endTime || DEFAULT_END;
+    const hasBreak = Boolean(
+      existingDay?.breakStart && existingDay?.breakEnd
+    );
 
     setSelectedDay(dayName);
+    setApplyToDays([dayName]);
+    setActiveField(null);
+    setFormError('');
 
     setForm({
-      startTime: existingDay?.startTime || '',
-      endTime: existingDay?.endTime || '',
-      breakStart: existingDay?.breakStart || '',
-      breakEnd: existingDay?.breakEnd || '',
+      startTime,
+      endTime,
+      breakStart: hasBreak ? existingDay.breakStart : '',
+      breakEnd: hasBreak ? existingDay.breakEnd : '',
       isWorkingDay: existingDay?.isWorkingDay ?? true,
+      hasBreak,
     });
 
     setModalVisible(true);
@@ -200,58 +289,76 @@ const BarberScheduleScreen = ({ navigation }) => {
   const closeEditor = () => {
     setModalVisible(false);
     setSelectedDay(null);
+    setActiveField(null);
+    setFormError('');
   };
 
-  const updateForm = (key, value) => {
-    setForm((previous) => ({
-      ...previous,
-      [key]: value,
-    }));
+  const updateForm = (changes) => {
+    setFormError('');
+    setForm((previous) => ({ ...previous, ...changes }));
   };
 
-  const saveDayChanges = () => {
-    const timePattern = /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/;
-
-    if (
-      !timePattern.test(form.startTime) ||
-      !timePattern.test(form.endTime)
-    ) {
-      Alert.alert(
-        'Invalid Time',
-        'Please enter valid start and end times in HH:mm format.'
-      );
+  const toggleBreak = (value) => {
+    if (!value) {
+      setActiveField(null);
+      updateForm({ hasBreak: false, breakStart: '', breakEnd: '' });
       return;
     }
+
+    updateForm({
+      hasBreak: true,
+      ...getDefaultBreak(form.startTime, form.endTime),
+    });
+  };
+
+  const toggleApplyDay = (dayName) => {
+    if (dayName === selectedDay) return;
+
+    setApplyToDays((previous) =>
+      previous.includes(dayName)
+        ? previous.filter((day) => day !== dayName)
+        : [...previous, dayName]
+    );
+  };
+
+  // Disable options that would make the day invalid
+  const isOptionDisabled = (field, value) => {
+    const minutes = getMinutes(value);
+    const start = getMinutes(form.startTime);
+    const end = getMinutes(form.endTime);
+
+    switch (field) {
+      case 'startTime':
+        return minutes >= end;
+      case 'endTime':
+        return minutes <= start;
+      case 'breakStart':
+        return (
+          minutes < start ||
+          minutes >= end ||
+          (form.breakEnd && minutes >= getMinutes(form.breakEnd))
+        );
+      case 'breakEnd':
+        return (
+          minutes > end ||
+          minutes <= start ||
+          (form.breakStart && minutes <= getMinutes(form.breakStart))
+        );
+      default:
+        return false;
+    }
+  };
+
+  const validateForm = () => {
+    if (!form.isWorkingDay) return '';
 
     if (getMinutes(form.endTime) <= getMinutes(form.startTime)) {
-      Alert.alert(
-        'Invalid Time',
-        'End time must be later than start time.'
-      );
-      return;
+      return 'End time must be later than start time.';
     }
 
-    if (
-      (form.breakStart && !form.breakEnd) ||
-      (!form.breakStart && form.breakEnd)
-    ) {
-      Alert.alert(
-        'Invalid Break',
-        'Please provide both break start and break end.'
-      );
-      return;
-    }
-
-    if (form.breakStart || form.breakEnd) {
-      if (
-        !timePattern.test(form.breakStart) ||
-        !timePattern.test(form.breakEnd)
-      ) {
-        Alert.alert(
-          'Invalid Break',
-          'Please enter valid break timings.'
-        );
-        return;
+    if (form.hasBreak) {
+      if (!form.breakStart || !form.breakEnd) {
+        return 'Please choose both break start and break end.';
       }
 
       const start = getMinutes(form.startTime);
@@ -259,62 +366,56 @@ const BarberScheduleScreen = ({ navigation }) => {
       const breakStart = getMinutes(form.breakStart);
       const breakEnd = getMinutes(form.breakEnd);
 
-      if (
-        breakStart >= breakEnd ||
-        breakStart < start ||
-        breakEnd > end
-      ) {
-        Alert.alert(
-          'Invalid Break',
-          'Break timings must be within working hours.'
-        );
-        return;
+      if (breakStart >= breakEnd || breakStart < start || breakEnd > end) {
+        return 'Break must be within working hours.';
       }
     }
 
-    const updatedDay = {
-      dayOfWeek: selectedDay,
+    return '';
+  };
+
+  const saveDayChanges = () => {
+    const error = validateForm();
+
+    if (error) {
+      setFormError(error);
+      return;
+    }
+
+    const buildDay = (dayOfWeek) => ({
+      dayOfWeek,
       startTime: form.startTime,
       endTime: form.endTime,
-      breakStart: form.breakStart || null,
-      breakEnd: form.breakEnd || null,
+      breakStart: form.isWorkingDay && form.hasBreak ? form.breakStart : null,
+      breakEnd: form.isWorkingDay && form.hasBreak ? form.breakEnd : null,
       isWorkingDay: form.isWorkingDay,
-    };
+    });
 
     setPendingChanges((previous) => {
       const filtered = previous.filter(
-        (item) => item.dayOfWeek !== selectedDay
+        (item) => !applyToDays.includes(item.dayOfWeek)
       );
 
-      return [...filtered, updatedDay];
+      return [...filtered, ...applyToDays.map(buildDay)];
     });
 
     closeEditor();
   };
 
+  // ---- Requests -----------------------------------------------------------
+
   const handleSubmitRequest = () => {
-    if (!pendingChanges.length) {
-      Alert.alert(
-        'No Changes',
-        'Please edit at least one day before submitting a request.'
-      );
-      return;
-    }
+    if (!pendingChanges.length) return;
 
     Alert.alert(
       'Submit Schedule Request',
       'Your changes will be sent to the salon owner for approval.',
       [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
+        { text: 'Cancel', style: 'cancel' },
         {
           text: 'Submit',
           onPress: async () => {
-            const result = await submitScheduleRequest(
-              pendingChanges
-            );
+            const result = await submitScheduleRequest(pendingChanges);
 
             if (result.success) {
               setPendingChanges([]);
@@ -322,7 +423,7 @@ const BarberScheduleScreen = ({ navigation }) => {
               Alert.alert(
                 'Request Submitted',
                 result.message ||
-                'Your schedule request has been sent to the salon owner.'
+                  'Your schedule request has been sent to the salon owner.'
               );
             } else {
               Alert.alert(
@@ -336,266 +437,296 @@ const BarberScheduleScreen = ({ navigation }) => {
     );
   };
 
+  const handleDiscard = () => {
+    Alert.alert(
+      'Discard Changes',
+      'Remove all unsubmitted schedule edits?',
+      [
+        { text: 'Keep Editing', style: 'cancel' },
+        {
+          text: 'Discard',
+          style: 'destructive',
+          onPress: () => setPendingChanges([]),
+        },
+      ]
+    );
+  };
+
   const handleAddLeave = () => {
     navigation.navigate('LeaveModal');
   };
-  const renderRequestHistory = () => {
-    return (
-      <View style={styles.historySection}>
-        <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>
-              Schedule Request History
-            </Text>
 
-            <Text style={styles.sectionSubtitle}>
-              Track your submitted schedule changes
-            </Text>
-          </View>
-        </View>
+  // ---- Render pieces ------------------------------------------------------
 
-        {scheduleRequestsLoading ? (
-          <ActivityIndicator
-            size="small"
-            color={Colors.secondary}
-          />
-        ) : scheduleRequests.length === 0 ? (
-          <View style={styles.emptyHistory}>
-            <Ionicons
-              name="document-text-outline"
-              size={28}
-              color={Colors.textMuted}
-            />
-
-            <Text style={styles.emptyHistoryTitle}>
-              No Requests Yet
-            </Text>
-
-            <Text style={styles.emptyHistoryText}>
-              Your submitted schedule requests will appear here.
-            </Text>
-          </View>
-        ) : (
-          scheduleRequests.map((request) => {
-            const status = getRequestStatus(request);
-            const changes = Array.isArray(request.requestedChanges)
-              ? request.requestedChanges
-              : [];
-
-            return (
-              <View
-                key={request._id}
-                style={styles.historyCard}
-              >
-                <View style={styles.historyTopRow}>
-                  <View style={styles.historyIcon}>
-                    <Ionicons
-                      name="calendar-outline"
-                      size={19}
-                      color={Colors.secondary}
-                    />
-                  </View>
-
-                  <View style={styles.historyTitleContainer}>
-                    <Text style={styles.historyTitle}>
-                      Schedule Change Request
-                    </Text>
-
-                    <Text style={styles.historyDate}>
-                      Submitted: {formatRequestDate(request.createdAt)}
-                    </Text>
-                  </View>
-
-                  <View style={styles.historyStatus}>
-                    <Text style={styles.historyStatusText}>
-                      {status}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.historyDivider} />
-
-                <Text style={styles.historyLabel}>
-                  Requested Changes
-                </Text>
-
-                {changes.length > 0 ? (
-                  changes.map((day, index) => (
-                    <View
-                      key={`${request._id}-${day.dayOfWeek}-${index}`}
-                      style={styles.historyDayRow}
-                    >
-                      <Text style={styles.historyDayName}>
-                        {formatDay(day.dayOfWeek || '')}
-                      </Text>
-
-                      <Text style={styles.historyDayTime}>
-                        {day.isWorkingDay
-                          ? `${formatTime(day.startTime)} - ${formatTime(day.endTime)}`
-                          : 'Day Off'}
-                      </Text>
-                    </View>
-                  ))
-                ) : (
-                  <Text style={styles.historyEmptyChanges}>
-                    No change details available.
-                  </Text>
-                )}
-
-                <View style={styles.effectiveDateRow}>
-                  <Ionicons
-                    name="time-outline"
-                    size={15}
-                    color={Colors.textMuted}
-                  />
-
-                  <Text style={styles.effectiveDateText}>
-                    Effective date: {formatRequestDate(request.effectiveDate)}
-                  </Text>
-                </View>
-              </View>
-            );
-          })
-        )}
-      </View>
-    );
-  };
-  const renderScheduleCard = (dayName) => {
-    const day = scheduleMap[dayName];
+  const renderDayRow = (dayName, index) => {
+    const day = displayMap[dayName];
+    const isToday = dayName === todayName;
+    const isLast = index === WEEK_DAYS.length - 1;
 
     const hasPendingChange = pendingChanges.some(
       (item) => item.dayOfWeek === dayName
     );
 
-    const isConfigured = Boolean(day);
+    let timeText = 'Not configured';
+    let breakText = '';
+
+    if (day) {
+      if (day.isWorkingDay) {
+        timeText = `${formatTime(day.startTime)} - ${formatTime(day.endTime)}`;
+
+        if (day.breakStart && day.breakEnd) {
+          breakText = `Break ${formatTime(day.breakStart)} - ${formatTime(
+            day.breakEnd
+          )}`;
+        }
+      } else {
+        timeText = 'Day off';
+      }
+    }
+
+    const isOff = !day || !day.isWorkingDay;
 
     return (
-      <View key={dayName} style={styles.dayCard}>
-        <View style={styles.dayTopRow}>
-          <View style={styles.dayInfo}>
-            <Text style={styles.dayName}>
-              {formatDay(dayName)}
-            </Text>
-
-            {!isConfigured ? (
-              <Text style={styles.notConfigured}>
-                Not configured
-              </Text>
-            ) : (
-              <View style={styles.statusRow}>
-                <View
-                  style={[
-                    styles.statusDot,
-                    {
-                      backgroundColor: day.isWorkingDay
-                        ? Colors.success
-                        : Colors.textMuted,
-                    },
-                  ]}
-                />
-
-                <Text
-                  style={[
-                    styles.statusText,
-                    {
-                      color: day.isWorkingDay
-                        ? Colors.success
-                        : Colors.textSecondary,
-                    },
-                  ]}
-                >
-                  {day.isWorkingDay ? 'Working Day' : 'Day Off'}
-                </Text>
-              </View>
-            )}
-          </View>
-
-          <Pressable
-            style={styles.editButton}
-            onPress={() => openEditor(dayName)}
+      <Pressable
+        key={dayName}
+        style={[
+          styles.dayRow,
+          isToday && styles.dayRowToday,
+          !isLast && styles.dayRowDivider,
+        ]}
+        onPress={() => openEditor(dayName)}
+      >
+        <View style={[styles.dayBadge, isToday && styles.dayBadgeToday]}>
+          <Text
+            style={[styles.dayBadgeText, isToday && styles.dayBadgeTextToday]}
           >
-            <Ionicons
-              name="create-outline"
-              size={16}
-              color={Colors.secondary}
-            />
-            <Text style={styles.editButtonText}>Edit</Text>
-          </Pressable>
+            {shortDay(dayName)}
+          </Text>
         </View>
 
-        {isConfigured && day.isWorkingDay ? (
-          <View style={styles.timeContainer}>
-            <View style={styles.timeItem}>
-              <Ionicons
-                name="time-outline"
-                size={17}
-                color={Colors.secondary}
-              />
-
-              <View>
-                <Text style={styles.timeLabel}>Working Hours</Text>
-                <Text style={styles.timeValue}>
-                  {formatTime(day.startTime)} -{' '}
-                  {formatTime(day.endTime)}
-                </Text>
-              </View>
-            </View>
-
-            {day.breakStart && day.breakEnd && (
-              <View style={styles.timeItem}>
-                <Ionicons
-                  name="cafe-outline"
-                  size={17}
-                  color={Colors.secondary}
-                />
-
-                <View>
-                  <Text style={styles.timeLabel}>Break</Text>
-                  <Text style={styles.timeValue}>
-                    {formatTime(day.breakStart)} -{' '}
-                    {formatTime(day.breakEnd)}
-                  </Text>
-                </View>
-              </View>
-            )}
-          </View>
-        ) : (
-          <Text style={styles.dayDescription}>
-            {isConfigured
-              ? 'You are not available on this day.'
-              : 'No schedule information is available.'}
+        <View style={styles.dayDetails}>
+          <Text style={[styles.dayTime, isOff && styles.dayTimeOff]}>
+            {timeText}
           </Text>
-        )}
 
-        {hasPendingChange && (
-          <View style={styles.pendingBadge}>
+          {breakText ? (
+            <View style={styles.breakRow}>
+              <Ionicons
+                name="cafe-outline"
+                size={12}
+                color={Colors.textMuted}
+              />
+              <Text style={styles.breakText}>{breakText}</Text>
+            </View>
+          ) : null}
+        </View>
+
+        {hasPendingChange && <View style={styles.pendingDot} />}
+
+        <Ionicons
+          name="chevron-forward"
+          size={18}
+          color={Colors.textMuted}
+        />
+      </Pressable>
+    );
+  };
+
+  const renderRequests = () => {
+    const latestStatus = scheduleRequests.length
+      ? getRequestStatus(scheduleRequests[0])
+      : null;
+
+    return (
+      <View style={styles.panel}>
+        <Pressable
+          style={styles.linkRow}
+          onPress={() => setRequestsOpen((open) => !open)}
+        >
+          <View style={styles.linkIcon}>
             <Ionicons
-              name="time-outline"
-              size={13}
-              color={Colors.warning}
+              name="document-text-outline"
+              size={19}
+              color={Colors.secondary}
             />
-            <Text style={styles.pendingBadgeText}>
-              Change pending submission
+          </View>
+
+          <View style={styles.linkTexts}>
+            <Text style={styles.linkTitle}>Schedule Requests</Text>
+            <Text style={styles.linkSubtitle}>
+              {scheduleRequests.length
+                ? `${scheduleRequests.length} submitted`
+                : 'No requests yet'}
             </Text>
+          </View>
+
+          {latestStatus && (
+            <View
+              style={[
+                styles.statusPill,
+                { borderColor: getStatusColor(latestStatus) },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusPillText,
+                  { color: getStatusColor(latestStatus) },
+                ]}
+              >
+                {latestStatus}
+              </Text>
+            </View>
+          )}
+
+          <Ionicons
+            name={requestsOpen ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={Colors.textMuted}
+          />
+        </Pressable>
+
+        {requestsOpen && (
+          <View style={styles.requestList}>
+            {scheduleRequestsLoading ? (
+              <ActivityIndicator size="small" color={Colors.secondary} />
+            ) : scheduleRequests.length === 0 ? (
+              <Text style={styles.emptyText}>
+                Your submitted schedule requests will appear here.
+              </Text>
+            ) : (
+              scheduleRequests.map((request) => {
+                const status = getRequestStatus(request);
+                const changes = Array.isArray(request.requestedChanges)
+                  ? request.requestedChanges
+                  : [];
+
+                return (
+                  <View key={request._id} style={styles.requestItem}>
+                    <View style={styles.requestTop}>
+                      <Text style={styles.requestDate}>
+                        {formatRequestDate(request.createdAt)}
+                      </Text>
+
+                      <View
+                        style={[
+                          styles.statusPill,
+                          { borderColor: getStatusColor(status) },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusPillText,
+                            { color: getStatusColor(status) },
+                          ]}
+                        >
+                          {status}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <Text style={styles.requestDays}>
+                      {changes.length
+                        ? changes
+                            .map((change) => shortDay(change.dayOfWeek))
+                            .join(', ')
+                        : 'No change details available'}
+                    </Text>
+
+                    <Text style={styles.requestEffective}>
+                      Effective {formatRequestDate(request.effectiveDate)}
+                    </Text>
+                  </View>
+                );
+              })
+            )}
           </View>
         )}
       </View>
     );
   };
 
+  const renderTimeField = (field, label, value) => {
+    const isActive = activeField === field;
+
+    return (
+      <Pressable
+        style={[styles.timeField, isActive && styles.timeFieldActive]}
+        onPress={() => setActiveField(isActive ? null : field)}
+      >
+        <Text style={styles.timeFieldLabel}>{label}</Text>
+        <Text style={styles.timeFieldValue}>
+          {value ? formatTime(value) : 'Select'}
+        </Text>
+      </Pressable>
+    );
+  };
+
+  const renderTimeOptions = () => {
+    if (!activeField) return null;
+
+    const currentValue = form[activeField];
+    const options =
+      currentValue && !TIME_OPTIONS.includes(currentValue)
+        ? [currentValue, ...TIME_OPTIONS]
+        : TIME_OPTIONS;
+
+    return (
+      <View style={styles.optionsBox}>
+        <Text style={styles.optionsTitle}>{FIELD_LABELS[activeField]}</Text>
+
+        <ScrollView
+          style={styles.optionsScroll}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.optionsGrid}>
+            {options.map((option) => {
+              const disabled = isOptionDisabled(activeField, option);
+              const selected = option === currentValue;
+
+              return (
+                <Pressable
+                  key={option}
+                  disabled={disabled}
+                  style={[
+                    styles.optionChip,
+                    selected && styles.optionChipSelected,
+                    disabled && styles.optionChipDisabled,
+                  ]}
+                  onPress={() => {
+                    updateForm({ [activeField]: option });
+                    setActiveField(null);
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.optionText,
+                      selected && styles.optionTextSelected,
+                    ]}
+                  >
+                    {formatTime(option)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      </View>
+    );
+  };
+
+  // ---- Screen -------------------------------------------------------------
+
   if (scheduleLoading && schedule.length === 0) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
-        <ActivityIndicator
-          size="large"
-          color={Colors.secondary}
-        />
-        <Text style={styles.loadingText}>
-          Loading your schedule...
-        </Text>
+        <ActivityIndicator size="large" color={Colors.secondary} />
+        <Text style={styles.loadingText}>Loading your schedule...</Text>
       </SafeAreaView>
     );
   }
+
+  const hasPending = pendingChanges.length > 0;
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -603,7 +734,10 @@ const BarberScheduleScreen = ({ navigation }) => {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          hasPending && styles.scrollContentWithBar,
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -612,84 +746,42 @@ const BarberScheduleScreen = ({ navigation }) => {
           />
         }
       >
-        {/* Page heading */}
-        <View style={styles.pageHeading}>
-          <View>
-            <Text style={styles.pageTitle}>My Schedule</Text>
-            <Text style={styles.pageSubtitle}>
-              Manage your weekly working hours
-            </Text>
-          </View>
+        {/* Title + summary */}
+        <View style={styles.hero}>
+          <Text style={styles.heroTitle}>My Schedule</Text>
 
-          <View style={styles.calendarIcon}>
-            <Ionicons
-              name="calendar-outline"
-              size={23}
-              color={Colors.secondary}
-            />
-          </View>
-        </View>
-
-        {/* Summary */}
-        <View style={styles.summaryContainer}>
-          <View style={styles.summaryCard}>
-            <View style={styles.summaryIcon}>
-              <Ionicons
-                name="calendar"
-                size={20}
-                color={Colors.secondary}
-              />
+          <View style={styles.heroStats}>
+            <View style={styles.heroStat}>
+              <Text style={styles.heroValue}>{summary.workingDays}</Text>
+              <Text style={styles.heroLabel}>Working days</Text>
             </View>
 
-            <Text style={styles.summaryValue}>
-              {summary.workingDays}
-              <Text style={styles.summaryUnit}> / 7</Text>
-            </Text>
+            <View style={styles.heroDivider} />
 
-            <Text style={styles.summaryLabel}>
-              Working Days
-            </Text>
-          </View>
-
-          <View style={styles.summaryCard}>
-            <View style={styles.summaryIcon}>
-              <Ionicons
-                name="time"
-                size={20}
-                color={Colors.secondary}
-              />
+            <View style={styles.heroStat}>
+              <Text style={styles.heroValue}>
+                {formatHours(summary.totalMinutes)}
+              </Text>
+              <Text style={styles.heroLabel}>Hours / week</Text>
             </View>
+          </View>
 
-            <Text style={styles.summaryValue}>
-              {formatHours(summary.totalMinutes)}
-            </Text>
-
-            <Text style={styles.summaryLabel}>
-              Weekly Hours
+          <View style={styles.heroToday}>
+            <Ionicons name="today-outline" size={15} color={Colors.accent} />
+            <Text style={styles.heroTodayText}>
+              Today ·{' '}
+              {displayMap[todayName]?.isWorkingDay
+                ? `${formatTime(displayMap[todayName].startTime)} - ${formatTime(
+                    displayMap[todayName].endTime
+                  )}`
+                : 'Day off'}
             </Text>
           </View>
         </View>
 
-        {/* Schedule heading */}
-        <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>
-              Weekly Schedule
-            </Text>
-            <Text style={styles.sectionSubtitle}>
-              Your current working hours
-            </Text>
-          </View>
-
-          <Text style={styles.weekLabel}>MON - SUN</Text>
-        </View>
-
-        {/* Schedule error */}
         {scheduleError && (
           <View style={styles.errorContainer}>
-            <Text style={styles.errorText}>
-              {scheduleError}
-            </Text>
+            <Text style={styles.errorText}>{scheduleError}</Text>
 
             <Pressable
               onPress={() => {
@@ -702,253 +794,217 @@ const BarberScheduleScreen = ({ navigation }) => {
           </View>
         )}
 
-        {/* Weekly cards */}
-        {WEEK_DAYS.map(renderScheduleCard)}
+        {/* Week list */}
+        <View style={styles.panel}>{WEEK_DAYS.map(renderDayRow)}</View>
 
-        {/* Pending changes */}
-        {pendingChanges.length > 0 && (
-          <View style={styles.requestInfoCard}>
-            <View style={styles.requestInfoHeader}>
+        <Text style={styles.hint}>
+          Tap a day to edit. Changes need salon owner approval before they
+          become active.
+        </Text>
+
+        {/* Requests + leave */}
+        {renderRequests()}
+
+        <View style={styles.panel}>
+          <Pressable style={styles.linkRow} onPress={handleAddLeave}>
+            <View style={styles.linkIcon}>
               <Ionicons
-                name="information-circle-outline"
-                size={20}
-                color={Colors.warning}
+                name="calendar-clear-outline"
+                size={19}
+                color={Colors.secondary}
               />
+            </View>
 
-              <Text style={styles.requestInfoTitle}>
-                Unsaved Schedule Changes
+            <View style={styles.linkTexts}>
+              <Text style={styles.linkTitle}>Request Leave</Text>
+              <Text style={styles.linkSubtitle}>
+                Add your upcoming leave dates
               </Text>
             </View>
 
-            <Text style={styles.requestInfoText}>
-              You have edited {pendingChanges.length}{' '}
-              {pendingChanges.length === 1 ? 'day' : 'days'}.
-              Submit your changes for salon owner approval.
-            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={Colors.textMuted}
+            />
+          </Pressable>
+        </View>
+      </ScrollView>
+
+      {/* Sticky submit bar */}
+      {hasPending && (
+        <View style={styles.submitBar}>
+          {scheduleRequestError ? (
+            <Pressable onPress={clearScheduleRequestError}>
+              <Text style={styles.barError}>{scheduleRequestError}</Text>
+            </Pressable>
+          ) : null}
+
+          <View style={styles.submitRow}>
+            <View style={styles.submitInfo}>
+              <Text style={styles.submitTitle}>
+                {pendingChanges.length}{' '}
+                {pendingChanges.length === 1 ? 'day' : 'days'} edited
+              </Text>
+
+              <Pressable onPress={handleDiscard}>
+                <Text style={styles.discardText}>Discard</Text>
+              </Pressable>
+            </View>
 
             <Pressable
               style={[
                 styles.submitButton,
-                scheduleRequestSubmitting &&
-                styles.disabledButton,
+                scheduleRequestSubmitting && styles.disabledButton,
               ]}
               onPress={handleSubmitRequest}
               disabled={scheduleRequestSubmitting}
             >
               {scheduleRequestSubmitting ? (
-                <ActivityIndicator color={Colors.white} />
+                <ActivityIndicator color={Colors.primary} />
               ) : (
-                <>
-                  <Ionicons
-                    name="paper-plane-outline"
-                    size={17}
-                    color={Colors.white}
-                  />
-                  <Text style={styles.submitButtonText}>
-                    Submit for Approval
-                  </Text>
-                </>
+                <Text style={styles.submitButtonText}>
+                  Submit for approval
+                </Text>
               )}
             </Pressable>
           </View>
-        )}
-        {renderRequestHistory()}
-        {scheduleRequestError && (
-          <Text style={styles.errorText}>
-            {scheduleRequestError}
-          </Text>
-        )}
-
-        {/* Leave button */}
-        <Pressable
-          style={styles.leaveButton}
-          onPress={handleAddLeave}
-        >
-          <View style={styles.leaveIcon}>
-            <Ionicons
-              name="calendar-clear-outline"
-              size={20}
-              color={Colors.secondary}
-            />
-          </View>
-
-          <View style={styles.leaveTextContainer}>
-            <Text style={styles.leaveTitle}>Request Leave</Text>
-            <Text style={styles.leaveSubtitle}>
-              Add your upcoming leave dates
-            </Text>
-          </View>
-
-          <Ionicons
-            name="chevron-forward"
-            size={20}
-            color={Colors.textSecondary}
-          />
-        </Pressable>
-
-        <View style={styles.bottomNote}>
-          <Ionicons
-            name="information-circle-outline"
-            size={16}
-            color={Colors.textMuted}
-          />
-
-          <Text style={styles.bottomNoteText}>
-            Schedule changes require salon owner approval before
-            becoming active.
-          </Text>
         </View>
-      </ScrollView>
+      )}
 
-      {/* Edit Schedule Modal */}
+      {/* Edit day sheet */}
       <Modal
         visible={modalVisible}
         transparent
         animationType="slide"
         onRequestClose={closeEditor}
       >
-        <KeyboardAvoidingView
-          style={styles.modalOverlay}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
+        <View style={styles.modalOverlay}>
+          <Pressable style={styles.modalBackdrop} onPress={closeEditor} />
+
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>
-                  Edit Schedule
-                </Text>
-                <Text style={styles.modalSubtitle}>
-                  {selectedDay ? formatDay(selectedDay) : ''}
-                </Text>
-              </View>
+              <Text style={styles.modalTitle}>
+                {selectedDay ? formatDay(selectedDay) : ''}
+              </Text>
 
-              <Pressable
-                style={styles.closeButton}
-                onPress={closeEditor}
-              >
-                <Ionicons
-                  name="close"
-                  size={23}
-                  color={Colors.text}
-                />
+              <Pressable style={styles.closeButton} onPress={closeEditor}>
+                <Ionicons name="close" size={22} color={Colors.text} />
               </Pressable>
             </View>
 
-            {/* Working day toggle */}
-            <Pressable
-              style={styles.workingToggle}
-              onPress={() =>
-                updateForm('isWorkingDay', !form.isWorkingDay)
-              }
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
             >
-              <View>
-                <Text style={styles.fieldTitle}>
-                  Working Day
-                </Text>
-                <Text style={styles.fieldHint}>
-                  Enable or disable this day
-                </Text>
-              </View>
+              {/* Working day */}
+              <View style={styles.switchRow}>
+                <Text style={styles.fieldTitle}>Working day</Text>
 
-              <View
-                style={[
-                  styles.toggleTrack,
-                  form.isWorkingDay && styles.toggleTrackActive,
-                ]}
-              >
-                <View
-                  style={[
-                    styles.toggleThumb,
-                    form.isWorkingDay && styles.toggleThumbActive,
-                  ]}
+                <Switch
+                  value={form.isWorkingDay}
+                  onValueChange={(value) => {
+                    setActiveField(null);
+                    updateForm({ isWorkingDay: value });
+                  }}
+                  trackColor={{
+                    false: Colors.border,
+                    true: Colors.secondary,
+                  }}
+                  thumbColor={Colors.white}
                 />
               </View>
-            </Pressable>
 
-            <Text style={styles.inputLabel}>
-              Start Time (24-hour format)
-            </Text>
+              {form.isWorkingDay && (
+                <>
+                  <Text style={styles.sectionLabel}>Working hours</Text>
 
-            <TextInput
-              style={styles.input}
-              value={form.startTime}
-              onChangeText={(value) =>
-                updateForm('startTime', value)
-              }
-              placeholder="10:00"
-              placeholderTextColor={Colors.textMuted}
-              keyboardType="numbers-and-punctuation"
-              maxLength={5}
-            />
+                  <View style={styles.fieldPair}>
+                    {renderTimeField('startTime', 'Start', form.startTime)}
+                    {renderTimeField('endTime', 'End', form.endTime)}
+                  </View>
 
-            <Text style={styles.inputLabel}>
-              End Time (24-hour format)
-            </Text>
+                  <View style={styles.switchRow}>
+                    <Text style={styles.fieldTitle}>Break</Text>
 
-            <TextInput
-              style={styles.input}
-              value={form.endTime}
-              onChangeText={(value) =>
-                updateForm('endTime', value)
-              }
-              placeholder="18:00"
-              placeholderTextColor={Colors.textMuted}
-              keyboardType="numbers-and-punctuation"
-              maxLength={5}
-            />
+                    <Switch
+                      value={form.hasBreak}
+                      onValueChange={toggleBreak}
+                      trackColor={{
+                        false: Colors.border,
+                        true: Colors.secondary,
+                      }}
+                      thumbColor={Colors.white}
+                    />
+                  </View>
 
-            <View style={styles.breakHeading}>
-              <Text style={styles.inputLabel}>Break Time</Text>
-              <Text style={styles.optionalText}>Optional</Text>
-            </View>
+                  {form.hasBreak && (
+                    <View style={styles.fieldPair}>
+                      {renderTimeField('breakStart', 'From', form.breakStart)}
+                      {renderTimeField('breakEnd', 'To', form.breakEnd)}
+                    </View>
+                  )}
 
-            <View style={styles.breakInputs}>
-              <TextInput
-                style={[styles.input, styles.halfInput]}
-                value={form.breakStart}
-                onChangeText={(value) =>
-                  updateForm('breakStart', value)
-                }
-                placeholder="14:00"
-                placeholderTextColor={Colors.textMuted}
-                keyboardType="numbers-and-punctuation"
-                maxLength={5}
-              />
+                  {renderTimeOptions()}
+                </>
+              )}
 
-              <Text style={styles.breakSeparator}>TO</Text>
+              {/* Apply to other days */}
+              <Text style={styles.sectionLabel}>Apply to</Text>
 
-              <TextInput
-                style={[styles.input, styles.halfInput]}
-                value={form.breakEnd}
-                onChangeText={(value) =>
-                  updateForm('breakEnd', value)
-                }
-                placeholder="15:00"
-                placeholderTextColor={Colors.textMuted}
-                keyboardType="numbers-and-punctuation"
-                maxLength={5}
-              />
-            </View>
+              <View style={styles.applyRow}>
+                {WEEK_DAYS.map((dayName) => {
+                  const selected = applyToDays.includes(dayName);
+                  const locked = dayName === selectedDay;
 
-            <Pressable
-              style={styles.saveButton}
-              onPress={saveDayChanges}
-            >
-              <Text style={styles.saveButtonText}>
-                Save Changes
+                  return (
+                    <Pressable
+                      key={dayName}
+                      style={[
+                        styles.applyChip,
+                        selected && styles.applyChipSelected,
+                      ]}
+                      onPress={() => toggleApplyDay(dayName)}
+                    >
+                      <Text
+                        style={[
+                          styles.applyChipText,
+                          selected && styles.applyChipTextSelected,
+                          locked && styles.applyChipTextLocked,
+                        ]}
+                      >
+                        {shortDay(dayName)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {formError ? (
+                <Text style={styles.formError}>{formError}</Text>
+              ) : null}
+
+              <Pressable style={styles.saveButton} onPress={saveDayChanges}>
+                <Text style={styles.saveButtonText}>Save changes</Text>
+              </Pressable>
+
+              <Text style={styles.modalNote}>
+                Saving only prepares your changes. Submit them for owner
+                approval from the bar at the bottom.
               </Text>
-            </Pressable>
-
-            <Text style={styles.modalNote}>
-              Saving here only prepares your changes. They will
-              become active after owner approval.
-            </Text>
+            </ScrollView>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </SafeAreaView>
   );
 };
+
+export default BarberScheduleScreen;
+
+// ---------------------------------------------------------------------------
+// Styles
+// ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
   container: {
@@ -969,691 +1025,560 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 
-  // Header
-  header: {
-    height: 65,
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 30,
+  },
+
+  scrollContentWithBar: {
+    paddingBottom: 130,
+  },
+
+  // Hero
+  hero: {
     backgroundColor: Colors.primary,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 14,
   },
 
-  brandContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-
-  logoIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    backgroundColor: Colors.surfaceDark,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  brandName: {
+  heroTitle: {
     color: Colors.textLight,
-    fontSize: 17,
+    fontSize: 20,
     fontWeight: '800',
-    letterSpacing: 2,
   },
 
-  portalText: {
+  heroStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 16,
+  },
+
+  heroStat: {
+    flex: 1,
+  },
+
+  heroValue: {
     color: Colors.accent,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 1.5,
+    fontSize: 28,
+    fontWeight: '800',
+  },
+
+  heroLabel: {
+    color: Colors.textMuted,
+    fontSize: 12,
     marginTop: 2,
   },
 
-  profileButton: {
-    width: 39,
-    height: 39,
-    borderRadius: 20,
+  heroDivider: {
+    width: 1,
+    height: 40,
+    backgroundColor: Colors.borderDark,
+    marginHorizontal: 16,
+  },
+
+  heroToday: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
     backgroundColor: Colors.surfaceDark,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 11,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginTop: 16,
   },
 
-  scrollContent: {
-    paddingHorizontal: 18,
-    paddingTop: 22,
-    paddingBottom: 35,
-  },
-
-  // Page heading
-  pageHeading: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-
-  pageTitle: {
-    fontSize: 25,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-
-  pageSubtitle: {
+  heroTodayText: {
+    color: Colors.textLight,
     fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 5,
+    fontWeight: '600',
   },
 
-  calendarIcon: {
-    width: 45,
-    height: 45,
-    borderRadius: 13,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  // Summary
-  summaryContainer: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 27,
-  },
-
-  summaryCard: {
-    flex: 1,
+  // Panels
+  panel: {
     backgroundColor: Colors.surface,
     borderRadius: 16,
-    padding: 15,
     borderWidth: 1,
     borderColor: Colors.border,
+    marginBottom: 12,
+    overflow: 'hidden',
   },
 
-  summaryIcon: {
-    width: 36,
+  hint: {
+    color: Colors.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    marginBottom: 14,
+    paddingHorizontal: 4,
+  },
+
+  // Day rows
+  dayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+
+  dayRowDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+
+  dayRowToday: {
+    backgroundColor: 'rgba(229, 184, 117, 0.16)',
+  },
+
+  dayBadge: {
+    width: 44,
     height: 36,
-    borderRadius: 11,
+    borderRadius: 10,
     backgroundColor: Colors.surfaceSecondary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 12,
+    marginRight: 12,
   },
 
-  summaryValue: {
-    fontSize: 25,
-    fontWeight: '800',
+  dayBadgeToday: {
+    backgroundColor: Colors.primary,
+  },
+
+  dayBadgeText: {
     color: Colors.text,
+    fontSize: 13,
+    fontWeight: '700',
   },
 
-  summaryUnit: {
+  dayBadgeTextToday: {
+    color: Colors.accent,
+  },
+
+  dayDetails: {
+    flex: 1,
+  },
+
+  dayTime: {
+    color: Colors.text,
     fontSize: 14,
+    fontWeight: '600',
+  },
+
+  dayTimeOff: {
     color: Colors.textMuted,
     fontWeight: '500',
   },
 
-  summaryLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
-  },
-
-  // Section
-  sectionHeader: {
+  breakRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 14,
+    gap: 4,
+    marginTop: 3,
   },
 
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-
-  sectionSubtitle: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 4,
-  },
-
-  weekLabel: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
+  breakText: {
     color: Colors.textMuted,
+    fontSize: 11,
   },
 
-  // Day card
-  dayCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 15,
-    marginBottom: 11,
+  pendingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.warning,
+    marginRight: 8,
   },
 
-  dayTopRow: {
+  // Link rows (requests / leave)
+  linkRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    padding: 14,
   },
 
-  dayInfo: {
+  linkIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+
+  linkTexts: {
     flex: 1,
   },
 
-  dayName: {
-    fontSize: 15,
-    fontWeight: '800',
+  linkTitle: {
     color: Colors.text,
+    fontSize: 14,
+    fontWeight: '700',
   },
 
-  statusRow: {
+  linkSubtitle: {
+    color: Colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
+  },
+
+  statusPill: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginRight: 8,
+  },
+
+  statusPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+
+  // Requests
+  requestList: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+
+  requestItem: {
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+
+  requestTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 5,
-    gap: 6,
+    justifyContent: 'space-between',
   },
 
-  statusDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 5,
-  },
-
-  statusText: {
-    fontSize: 11,
+  requestDate: {
+    color: Colors.text,
+    fontSize: 13,
     fontWeight: '600',
   },
 
-  notConfigured: {
+  requestDays: {
+    color: Colors.textSecondary,
+    fontSize: 12,
+    marginTop: 2,
+  },
+
+  requestEffective: {
+    color: Colors.textMuted,
     fontSize: 11,
+    marginTop: 3,
+  },
+
+  emptyText: {
     color: Colors.textMuted,
-    marginTop: 5,
-  },
-
-  editButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 9,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-
-  editButtonText: {
-    color: Colors.secondary,
     fontSize: 12,
-    fontWeight: '700',
+    textAlign: 'center',
+    paddingVertical: 14,
   },
 
-  timeContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 20,
-    marginTop: 16,
-    paddingTop: 13,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-  },
-
-  timeItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-
-  timeLabel: {
-    color: Colors.textMuted,
-    fontSize: 10,
-    marginBottom: 3,
-  },
-
-  timeValue: {
-    color: Colors.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-
-  dayDescription: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 12,
-  },
-
-  pendingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    alignSelf: 'flex-start',
-    backgroundColor: '#F8F0DF',
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 7,
-    marginTop: 12,
-  },
-
-  pendingBadgeText: {
-    color: Colors.warning,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-
-  // Request section
-  requestInfoCard: {
+  // Errors
+  errorContainer: {
     backgroundColor: Colors.surface,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 15,
-    padding: 16,
-    marginTop: 8,
-    marginBottom: 15,
+    borderColor: Colors.error,
+    padding: 12,
+    marginBottom: 12,
   },
 
-  requestInfoHeader: {
+  errorText: {
+    color: Colors.error,
+    fontSize: 13,
+  },
+
+  retryText: {
+    color: Colors.secondary,
+    fontWeight: '700',
+    marginTop: 6,
+  },
+
+  // Sticky submit bar
+  submitBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: Colors.primary,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 14,
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+  },
+
+  barError: {
+    color: Colors.error,
+    fontSize: 12,
+    marginBottom: 8,
+  },
+
+  submitRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
   },
 
-  requestInfoTitle: {
+  submitInfo: {
+    flex: 1,
+  },
+
+  submitTitle: {
+    color: Colors.textLight,
     fontSize: 14,
-    fontWeight: '800',
-    color: Colors.text,
+    fontWeight: '700',
   },
 
-  requestInfoText: {
-    color: Colors.textSecondary,
+  discardText: {
+    color: Colors.textMuted,
     fontSize: 12,
-    lineHeight: 19,
-    marginTop: 9,
+    marginTop: 3,
+    textDecorationLine: 'underline',
   },
 
   submitButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: 11,
-    paddingVertical: 13,
-    flexDirection: 'row',
+    minWidth: 150,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 9,
-    marginTop: 15,
+    paddingHorizontal: 16,
   },
 
   submitButtonText: {
-    color: Colors.white,
+    color: Colors.primary,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: '800',
   },
 
   disabledButton: {
     opacity: 0.6,
   },
 
-  // Leave
-  leaveButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 15,
-    padding: 15,
-    marginTop: 12,
-  },
-
-  leaveIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  leaveTextContainer: {
-    flex: 1,
-    marginLeft: 12,
-  },
-
-  leaveTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-
-  leaveSubtitle: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 4,
-  },
-
-  bottomNote: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 7,
-    marginTop: 20,
-    paddingHorizontal: 3,
-  },
-
-  bottomNoteText: {
-    flex: 1,
-    fontSize: 11,
-    color: Colors.textMuted,
-    lineHeight: 17,
-  },
-
-  errorContainer: {
-    backgroundColor: '#FCEAEA',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 12,
-  },
-
-  errorText: {
-    color: Colors.error,
-    fontSize: 12,
-  },
-
-  retryText: {
-    color: Colors.secondary,
-    fontWeight: '700',
-    fontSize: 12,
-    marginTop: 7,
-  },
-
-  // Modal
+  // Edit sheet
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
     justifyContent: 'flex-end',
+  },
+
+  modalBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.5)',
   },
 
   modalContent: {
     backgroundColor: Colors.background,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 22,
-    paddingBottom: 32,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 24,
+    maxHeight: '90%',
   },
 
   modalHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 22,
+    justifyContent: 'space-between',
+    marginBottom: 6,
   },
 
   modalTitle: {
+    color: Colors.text,
     fontSize: 20,
     fontWeight: '800',
-    color: Colors.text,
-  },
-
-  modalSubtitle: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
   },
 
   closeButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.surfaceSecondary,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  workingToggle: {
+  switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: Colors.surface,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 18,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    paddingVertical: 10,
   },
 
   fieldTitle: {
     color: Colors.text,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '700',
   },
 
-  fieldHint: {
+  sectionLabel: {
     color: Colors.textSecondary,
-    fontSize: 11,
-    marginTop: 4,
-  },
-
-  toggleTrack: {
-    width: 45,
-    height: 25,
-    borderRadius: 15,
-    backgroundColor: Colors.border,
-    justifyContent: 'center',
-    paddingHorizontal: 3,
-  },
-
-  toggleTrackActive: {
-    backgroundColor: Colors.secondary,
-  },
-
-  toggleThumb: {
-    width: 19,
-    height: 19,
-    borderRadius: 10,
-    backgroundColor: Colors.white,
-  },
-
-  toggleThumbActive: {
-    alignSelf: 'flex-end',
-  },
-
-  inputLabel: {
     fontSize: 12,
     fontWeight: '700',
-    color: Colors.text,
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    marginTop: 12,
     marginBottom: 8,
   },
 
-  input: {
-    height: 47,
-    borderRadius: 10,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingHorizontal: 13,
-    color: Colors.text,
-    fontSize: 14,
-    marginBottom: 15,
-  },
-
-  breakHeading: {
+  fieldPair: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-
-  optionalText: {
-    fontSize: 10,
-    color: Colors.textMuted,
-    marginBottom: 8,
-  },
-
-  breakInputs: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 10,
   },
 
-  halfInput: {
+  timeField: {
     flex: 1,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
   },
 
-  breakSeparator: {
-    fontSize: 10,
-    fontWeight: '700',
+  timeFieldActive: {
+    borderColor: Colors.secondary,
+    borderWidth: 2,
+  },
+
+  timeFieldLabel: {
     color: Colors.textMuted,
-    marginBottom: 15,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+
+  timeFieldValue: {
+    color: Colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+
+  // Time options
+  optionsBox: {
+    backgroundColor: Colors.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: 12,
+    marginTop: 12,
+  },
+
+  optionsTitle: {
+    color: Colors.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+
+  optionsScroll: {
+    maxHeight: 150,
+  },
+
+  optionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+
+  optionChip: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+
+  optionChipSelected: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+
+  optionChipDisabled: {
+    opacity: 0.3,
+  },
+
+  optionText: {
+    color: Colors.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  optionTextSelected: {
+    color: Colors.accent,
+  },
+
+  // Apply to
+  applyRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+
+  applyChip: {
+    width: 42,
+    height: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  applyChipSelected: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+
+  applyChipText: {
+    color: Colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+
+  applyChipTextSelected: {
+    color: Colors.accent,
+  },
+
+  applyChipTextLocked: {
+    opacity: 0.9,
+  },
+
+  formError: {
+    color: Colors.error,
+    fontSize: 13,
+    marginTop: 12,
   },
 
   saveButton: {
-    height: 49,
-    borderRadius: 11,
+    height: 48,
+    borderRadius: 12,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 5,
+    marginTop: 16,
   },
 
   saveButtonText: {
-    color: Colors.white,
-    fontSize: 14,
-    fontWeight: '700',
+    color: Colors.accent,
+    fontSize: 15,
+    fontWeight: '800',
   },
 
   modalNote: {
+    color: Colors.textMuted,
+    fontSize: 11,
     textAlign: 'center',
-    fontSize: 10,
-    lineHeight: 16,
-    color: Colors.textMuted,
-    marginTop: 12,
-  },
-  // Schedule request history
-  historySection: {
-    marginTop: 22,
-    marginBottom: 10,
-  },
-
-  historyCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 15,
-    padding: 15,
-    marginBottom: 12,
-  },
-
-  historyTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-
-  historyIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  historyTitleContainer: {
-    flex: 1,
-    marginLeft: 10,
-  },
-
-  historyTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: Colors.text,
-  },
-
-  historyDate: {
-    fontSize: 10,
-    color: Colors.textMuted,
-    marginTop: 4,
-  },
-
-  historyStatus: {
-    backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 7,
-  },
-
-  historyStatusText: {
-    fontSize: 9,
-    fontWeight: '800',
-    color: Colors.secondary,
-  },
-
-  historyDivider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginVertical: 14,
-  },
-
-  historyLabel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: Colors.textSecondary,
-    marginBottom: 9,
-  },
-
-  historyDayRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 7,
-  },
-
-  historyDayName: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.text,
-  },
-
-  historyDayTime: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-  },
-
-  historyEmptyChanges: {
-    fontSize: 11,
-    color: Colors.textMuted,
-  },
-
-  effectiveDateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 12,
-  },
-
-  effectiveDateText: {
-    fontSize: 10,
-    color: Colors.textMuted,
-  },
-
-  emptyHistory: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 15,
-    padding: 22,
-    alignItems: 'center',
-  },
-
-  emptyHistoryTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: Colors.text,
-    marginTop: 9,
-  },
-
-  emptyHistoryText: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    textAlign: 'center',
-    marginTop: 5,
+    marginTop: 10,
   },
 });
-
-export default BarberScheduleScreen;

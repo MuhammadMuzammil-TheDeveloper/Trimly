@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import useBarberStore from '../../store/useBarberStore';
 import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
+import formatDuration from '../../utils/formatDuration';
 
 /* Helpers */
 
@@ -131,6 +132,76 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
 
   const busy = actionId === base?._id;
 
+  const fetchAppointments = useBarberAppointmentsStore(
+    (s) => s.fetchAppointments
+  );
+
+  const baseStatus =
+    base?.statusId?.name ||
+    base?.status?.name ||
+    (typeof base?.status === 'string' ? base.status : null);
+
+  // A fresh status from the server replaces the optimistic local one
+  useEffect(() => {
+    setLocalStatus(null);
+  }, [baseStatus]);
+
+  const isWaitingPayment =
+    status === 'PENDING_CUSTOMER' || status === 'ACCEPTED';
+
+  // Payment hold countdown
+  const holdExpiresAt = base?.holdExpiresAt
+    ? new Date(base.holdExpiresAt).getTime()
+    : null;
+
+  const [now, setNow] = useState(Date.now());
+
+  useEffect(() => {
+    if (!isWaitingPayment || !holdExpiresAt) return undefined;
+
+    setNow(Date.now());
+
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+
+    return () => clearInterval(timer);
+  }, [isWaitingPayment, holdExpiresAt]);
+
+  const secondsLeft = holdExpiresAt
+    ? Math.max(0, Math.ceil((holdExpiresAt - now) / 1000))
+    : null;
+
+  const paymentTimedOut = isWaitingPayment && secondsLeft === 0;
+
+  // Keep checking while waiting, so a payment shows up on this screen
+  useEffect(() => {
+    if (!isWaitingPayment) return undefined;
+
+    const poll = setInterval(() => {
+      fetchAppointments();
+    }, 15000);
+
+    return () => clearInterval(poll);
+  }, [isWaitingPayment, fetchAppointments]);
+
+  // One more check as soon as the timer ends
+  useEffect(() => {
+    if (paymentTimedOut) fetchAppointments();
+  }, [paymentTimedOut, fetchAppointments]);
+
+  // Show a confirmation when the customer pays while this screen is open
+  const previousStatus = useRef(status);
+  const [justPaid, setJustPaid] = useState(false);
+
+  useEffect(() => {
+    const wasWaiting = ['PENDING_CUSTOMER', 'ACCEPTED'].includes(
+      previousStatus.current
+    );
+
+    if (wasWaiting && status === 'CONFIRMED') setJustPaid(true);
+
+    previousStatus.current = status;
+  }, [status]);
+
   const customerName = base?.customer?.name ||
     base?.customerId?.name ||
     'Customer';
@@ -194,6 +265,14 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
     });
   };
 
+  const handleOpenChat = () => {
+    navigation.navigate('Inbox', {
+      screen: 'ChatScreen',
+      params: { bookingId: base._id },
+      initial: false,
+    });
+  };
+
   const renderActions = () => {
     if (status === 'PENDING_BARBER' || status === 'PENDING_BARBER_APPROVAL') {
       return (
@@ -222,15 +301,58 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
     }
 
     if (status === 'PENDING_CUSTOMER' || status === 'ACCEPTED') {
+      const timerText =
+        secondsLeft != null
+          ? `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`
+          : null;
+
       return (
-        <View style={styles.waitingBox}>
-          <Ionicons
-            name="time-outline"
-            size={19}
-            color={Colors.textGold}
-          />
-          <Text style={styles.waitingText}>
-            Waiting for customer to pay the deposit.
+        <View style={styles.paymentBox}>
+          <View style={styles.paymentHeader}>
+            <Ionicons
+              name={paymentTimedOut ? 'close-circle-outline' : 'time-outline'}
+              size={20}
+              color={paymentTimedOut ? Colors.error : Colors.textGold}
+            />
+
+            <Text style={styles.paymentTitle}>
+              {paymentTimedOut
+                ? 'Payment time expired'
+                : 'Waiting for customer payment'}
+            </Text>
+
+            {timerText && !paymentTimedOut ? (
+              <Text style={styles.paymentTimer}>{timerText}</Text>
+            ) : null}
+          </View>
+
+          <Text style={styles.paymentText}>
+            {paymentTimedOut
+              ? 'The customer did not pay the deposit in time. This booking will be cancelled.'
+              : `Waiting for customer to pay the deposit${
+                  base?.depositAmount
+                    ? ` (${formatMoney(base.depositAmount)})`
+                    : ''
+                }. This screen updates automatically when payment is received.`}
+          </Text>
+        </View>
+      );
+    }
+
+    if (status === 'EXPIRED') {
+      return (
+        <View style={[styles.paymentBox, styles.expiredBox]}>
+          <View style={styles.paymentHeader}>
+            <Ionicons
+              name="close-circle-outline"
+              size={20}
+              color={Colors.error}
+            />
+            <Text style={styles.paymentTitle}>Booking expired</Text>
+          </View>
+
+          <Text style={styles.paymentText}>
+            This booking was not completed in time and is no longer active.
           </Text>
         </View>
       );
@@ -238,20 +360,66 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
 
     if (status === 'CONFIRMED' || status === 'IN_PROGRESS') {
       return (
-        <TouchableOpacity
-          style={styles.primaryButton}
-          onPress={handleOpenService}
-          activeOpacity={0.85}
-        >
-          <Text style={styles.primaryText}>
-            {status === 'CONFIRMED' ? 'Start Service' : 'Continue Service'}
-          </Text>
-          <Ionicons
-            name="arrow-forward"
-            size={18}
-            color={Colors.primary}
-          />
-        </TouchableOpacity>
+        <View style={{ gap: 10 }}>
+          {justPaid && status === 'CONFIRMED' && (
+            <View style={[styles.paymentBox, styles.paidBox]}>
+              <View style={styles.paymentHeader}>
+                <Ionicons
+                  name="checkmark-circle"
+                  size={20}
+                  color={Colors.success}
+                />
+                <Text style={styles.paymentTitle}>Payment received</Text>
+              </View>
+
+              <Text style={styles.paymentText}>
+                The customer paid the deposit. This booking is now confirmed.
+              </Text>
+            </View>
+          )}
+
+          <View style={styles.actionRow}>
+            <TouchableOpacity
+              style={styles.primaryButton}
+              onPress={handleOpenService}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.primaryText}>
+                {status === 'CONFIRMED' ? 'Start Service' : 'Continue Service'}
+              </Text>
+              <Ionicons
+                name="arrow-forward"
+                size={18}
+                color={Colors.primary}
+              />
+            </TouchableOpacity>
+          </View>
+
+          {status === 'CONFIRMED' && (
+            <TouchableOpacity
+              style={[
+                styles.primaryButton,
+                {
+                  flex: 0,
+                  backgroundColor: Colors.surface,
+                  borderWidth: 1,
+                  borderColor: Colors.accent,
+                },
+              ]}
+              onPress={handleOpenChat}
+              activeOpacity={0.85}
+            >
+              <Ionicons
+                name="chatbubble-ellipses-outline"
+                size={18}
+                color={Colors.accent}
+              />
+              <Text style={[styles.primaryText, { color: Colors.accent }]}>
+                Message Customer
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
       );
     }
 
@@ -398,7 +566,7 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
 
                   {!!service.durationMinutes && (
                     <Text style={styles.serviceDuration}>
-                      {service.durationMinutes} minutes
+                      {formatDuration(service.durationMinutes)}
                     </Text>
                   )}
                 </View>
@@ -741,6 +909,48 @@ const styles = StyleSheet.create({
   waitingText: {
     color: Colors.textSecondary,
     fontSize: 12,
+  },
+
+  paymentBox: {
+    backgroundColor: Colors.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: 14,
+  },
+
+  paidBox: {
+    borderColor: Colors.success,
+  },
+
+  expiredBox: {
+    borderColor: Colors.error,
+  },
+
+  paymentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+
+  paymentTitle: {
+    flex: 1,
+    color: Colors.text,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+
+  paymentTimer: {
+    color: Colors.secondary,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+
+  paymentText: {
+    color: Colors.textSecondary,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 8,
   },
 
   emptyContainer: {

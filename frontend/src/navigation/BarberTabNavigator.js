@@ -1,4 +1,5 @@
 import React from 'react';
+import { View } from 'react-native';
 
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -18,6 +19,10 @@ import NotificationsScreen from '../screens/shared/notifications/NotificationsSc
 
 import Colors from '../constants/Colors';
 import useUnreadChats, { inboxOptions } from '../hooks/useUnreadChats';
+import useActiveIncomingRequest from '../hooks/useActiveIncomingRequest';
+import useBarberIncomingRequests from '../hooks/useBarberIncomingRequests';
+import IncomingRequestBanner from '../components/Barber/IncomingRequestBanner';
+import BookingStatusToast from '../components/Barber/BookingStatusToast';
 import LeaveModal from '../components/Barber/LeaveModal';
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
 import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
@@ -60,6 +65,7 @@ const BarberAppointmentsStackNavigator = () => (
 const BarberTabNavigator = () => {
   const insets = useSafeAreaInsets();
   const unread = useUnreadChats();
+  const { request: pendingRequest } = useActiveIncomingRequest();
 
   return (
     <Tab.Navigator
@@ -108,7 +114,14 @@ const BarberTabNavigator = () => {
         };
       }}
     >
-      <Tab.Screen name="Dashboard" component={BarberDashboardScreen} />
+      <Tab.Screen
+        name="Dashboard"
+        component={BarberDashboardScreen}
+        options={{
+          tabBarBadge: pendingRequest ? '!' : undefined,
+          tabBarBadgeStyle: { backgroundColor: Colors.accent, color: Colors.primary, fontSize: 10, fontWeight: '700' },
+        }}
+      />
       <Tab.Screen name="Appointments" component={BarberAppointmentsStackNavigator} />
       <Tab.Screen name="Schedule" component={BarberScheduleScreen} />
       <Tab.Screen name="Profile" component={BarberProfileStackNavigator} />
@@ -118,14 +131,24 @@ const BarberTabNavigator = () => {
 };
 
 // Root Stack Navigator
-const BarberNavigator = () => (
-  <RootStack.Navigator screenOptions={{ headerShown: false }}>
-    <RootStack.Screen name="BarberTabs" component={BarberTabNavigator} />
-    <RootStack.Screen name="Notifications" component={NotificationsScreen} />
-    <RootStack.Screen name="BookingRequestDetails" component={BookingRequestDetailsScreen} />
-    <RootStack.Screen name="LeaveModal" component={LeaveModal} options={{ presentation: 'modal' }} />
-    <RootStack.Screen name="Reviews" component={BarberReviewsScreen} />
-  </RootStack.Navigator>
-);
+const BarberNavigator = () => {
+  // Listen for customer booking requests on every barber screen
+  useBarberIncomingRequests();
+
+  return (
+    <View style={{ flex: 1 }}>
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
+        <RootStack.Screen name="BarberTabs" component={BarberTabNavigator} />
+        <RootStack.Screen name="Notifications" component={NotificationsScreen} />
+        <RootStack.Screen name="BookingRequestDetails" component={BookingRequestDetailsScreen} />
+        <RootStack.Screen name="LeaveModal" component={LeaveModal} options={{ presentation: 'modal' }} />
+        <RootStack.Screen name="Reviews" component={BarberReviewsScreen} />
+      </RootStack.Navigator>
+
+      <IncomingRequestBanner />
+      <BookingStatusToast />
+    </View>
+  );
+};
 
 export default BarberNavigator;

@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../../constants/Colors';
 import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
+import formatDuration from '../../utils/formatDuration';
 
 export default function ServiceInProgressScreen({ route, navigation }) {
     const { booking } = route.params;
@@ -233,7 +234,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
 
                     <DetailRow
                         label="Duration"
-                        value={`${booking.durationMinutes || 30} minutes`}
+                        value={formatDuration(booking.durationMinutes || 30)}
                     />
 
                     <DetailRow

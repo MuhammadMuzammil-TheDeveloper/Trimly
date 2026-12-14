@@ -16,6 +16,7 @@ import Colors from '../../../constants/Colors';
 import salonService from '../../../services/salonService';
 import favoriteService from '../../../services/favoriteService';
 import useAuthStore from '../../../store/useAuthStore';
+import formatDuration from '../../../utils/formatDuration';
 
 const getBarberList = (response) => {
   if (Array.isArray(response)) return response;
@@ -689,7 +690,7 @@ const SalonDetailsScreen = ({ navigation, route }) => {
                             />
 
                             <Text style={styles.durationText}>
-                              {service.durationMinutes || 0} min
+                              {formatDuration(service.durationMinutes)}
                             </Text>
                           </View>
                         </View>
@@ -739,7 +740,7 @@ const SalonDetailsScreen = ({ navigation, route }) => {
           </Text>
 
           <Text style={styles.totalDuration}>
-            {selectedDuration} minutes · {selectedServices.length} services
+            {formatDuration(selectedDuration)} · {selectedServices.length} services
           </Text>
         </View>
 

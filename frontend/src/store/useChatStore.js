@@ -28,6 +28,91 @@ const useChatStore = create((set, get) => ({
 
   chatError: null,
 
+  chatAccess: null,
+  bookingDetails: null,
+  accessLoading: false,
+  bookingDetailsLoading: false,
+  bookingDetailsError: null,
+
+  // CHECK CHAT ACCESS
+
+  checkChatAccess: async (bookingId) => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({ accessLoading: true, chatAccess: null });
+
+    try {
+      const res = await chatService.getChatAccess(bookingId, token);
+
+      set({ chatAccess: res.data, accessLoading: false });
+
+      return {
+        success: true,
+        data: res.data,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      set({ accessLoading: false, chatError: errorMessage });
+
+      return {
+        success: false,
+        error: errorMessage,
+      };
+    }
+  },
+
+  // GET BOOKING DETAILS
+
+  fetchBookingDetails: async (bookingId) => {
+    const token = useAuthStore.getState().token;
+
+    if (!token) {
+      return {
+        success: false,
+        error: 'Authentication token not found.',
+      };
+    }
+
+    set({
+      bookingDetailsLoading: true,
+      bookingDetailsError: null,
+    });
+
+    try {
+      const res = await chatService.getBookingDetails(bookingId, token);
+
+      set({
+        bookingDetails: res.data,
+        bookingDetailsLoading: false,
+      });
+
+      return {
+        success: true,
+        data: res.data,
+      };
+    } catch (error) {
+      const errorMessage = getErrorMessage(error);
+
+      set({
+        bookingDetailsLoading: false,
+        bookingDetailsError: errorMessage,
+      });
+
+      return {
+        success: false,
+        error: errorMessage,
+      };
+    }
+  },
+
   // GET MY CONVERSATIONS
 
   fetchMyConversations: async () => {
@@ -336,6 +421,9 @@ const useChatStore = create((set, get) => ({
       pagination: null,
       activeBookingId: null,
       chatError: null,
+      chatAccess: null,
+      bookingDetails: null,
+      bookingDetailsError: null,
     });
   },
 

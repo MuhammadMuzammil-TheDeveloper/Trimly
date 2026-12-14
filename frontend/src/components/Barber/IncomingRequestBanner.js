@@ -1,0 +1,173 @@
+import React, { useEffect, useState } from 'react';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+
+import Colors from '../../constants/Colors';
+import useBarberStore from '../../store/useBarberStore';
+import useActiveIncomingRequest from '../../hooks/useActiveIncomingRequest';
+import navigationRef from '../../navigation/navigationRef';
+
+// Screens where the request is already visible, so no banner is needed
+const HIDDEN_ON = ['Dashboard', 'BookingRequestDetails'];
+
+const formatTimer = (seconds) =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+// Floating "new booking request" alert shown on any barber screen
+export default function IncomingRequestBanner() {
+  const insets = useSafeAreaInsets();
+  const { request, secondsLeft } = useActiveIncomingRequest();
+  const clearIncomingBookingRequest = useBarberStore(
+    (state) => state.clearIncomingBookingRequest
+  );
+
+  const [routeName, setRouteName] = useState(null);
+  const [dismissedId, setDismissedId] = useState(null);
+
+  // Track the screen the barber is currently on
+  useEffect(() => {
+    const update = () =>
+      setRouteName(navigationRef.getCurrentRoute()?.name || null);
+
+    update();
+
+    return navigationRef.addListener('state', update);
+  }, []);
+
+  const bookingId = request?.bookingId || request?._id;
+
+  if (!request || !bookingId) return null;
+  if (dismissedId === bookingId) return null;
+  if (HIDDEN_ON.includes(routeName)) return null;
+
+  const services = (request.services || [])
+    .map((service) => service.name)
+    .filter(Boolean)
+    .join(', ');
+
+  const handleReview = () => {
+    clearIncomingBookingRequest();
+
+    navigationRef.navigate('Barber', {
+      screen: 'BookingRequestDetails',
+      params: { bookingId },
+    });
+  };
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.wrapper, { top: insets.top + 8 }]}
+    >
+      <View style={styles.banner}>
+        <View style={styles.iconTile}>
+          <Ionicons name="notifications" size={20} color={Colors.primary} />
+        </View>
+
+        <View style={styles.texts}>
+          <Text style={styles.title} numberOfLines={1}>
+            New booking request
+            {secondsLeft != null ? ` · ${formatTimer(secondsLeft)}` : ''}
+          </Text>
+
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {request.customer?.name || 'Customer'}
+            {services ? ` · ${services}` : ''}
+          </Text>
+
+          <Text style={styles.meta} numberOfLines={1}>
+            {request.date}, {request.startTime} - {request.endTime}
+          </Text>
+        </View>
+
+        <Pressable style={styles.reviewButton} onPress={handleReview}>
+          <Text style={styles.reviewText}>Review</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.closeButton}
+          onPress={() => setDismissedId(bookingId)}
+          hitSlop={8}
+        >
+          <Ionicons name="close" size={18} color={Colors.textMuted} />
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrapper: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    zIndex: 1000,
+    elevation: 1000,
+  },
+
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.primary,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.accent,
+    padding: 12,
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 8,
+  },
+
+  iconTile: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  texts: {
+    flex: 1,
+    marginHorizontal: 10,
+  },
+
+  title: {
+    color: Colors.accent,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+
+  subtitle: {
+    color: Colors.textLight,
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+
+  meta: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+
+  reviewButton: {
+    backgroundColor: Colors.accent,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+
+  reviewText: {
+    color: Colors.primary,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+
+  closeButton: {
+    marginLeft: 8,
+  },
+});

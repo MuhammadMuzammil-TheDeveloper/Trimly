@@ -50,6 +50,24 @@ const chatService = {
     return response.data;
   },
 
+  // CHECK CHAT ACCESS API
+  getChatAccess: async (bookingId, token) => {
+    const response = await api.get(
+      `/api/chat/${bookingId}/access`,
+      authHeader(token)
+    );
+    return response.data;
+  },
+
+  // BOOKING DETAILS API
+  getBookingDetails: async (bookingId, token) => {
+    const response = await api.get(
+      `/api/chat/${bookingId}/booking-details`,
+      authHeader(token)
+    );
+    return response.data;
+  },
+
   // MARK MESSAGES AS READ API
   markAsRead: async (bookingId, token) => {
     const response = await api.patch(

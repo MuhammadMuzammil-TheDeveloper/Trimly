@@ -2,6 +2,7 @@
 import React, { useEffect } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
+import navigationRef from './navigationRef';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { getBarberSocket } from '../services/barberSocket';
@@ -93,7 +94,7 @@ const RootNavigator = () => {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       <Stack.Navigator
         key={isAuthenticated ? 'authenticated' : 'guest'}
         initialRouteName={isAuthenticated ? homeScreen : 'Splash'}

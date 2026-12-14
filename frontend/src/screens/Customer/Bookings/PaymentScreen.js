@@ -1,16 +1,6 @@
-
 import React, { useEffect, useState } from 'react';
-import {
-    View,
-    Text,
-    TextInput,
-    ScrollView,
-    StyleSheet,
-    TouchableOpacity,
-    ActivityIndicator,
-    Alert,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, TextInput, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StatusBar } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 
@@ -18,861 +8,343 @@ import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
 import bookingService from '../../../services/bookingService';
 
+const ERROR = '#B33A3A';
+const money = (n) => `Rs ${Number(n || 0).toLocaleString('en-PK')}`;
+
+const Field = ({ label, error, style, ...props }) => (
+  <View style={style}>
+    <Text style={styles.label}>{label}</Text>
+    <TextInput
+      style={[styles.input, error && styles.inputError]}
+      placeholderTextColor={Colors.textMuted}
+      {...props}
+    />
+    {error ? <Text style={styles.error}>{error}</Text> : null}
+  </View>
+);
+
+const Row = ({ label, value, bold }) => (
+  <View style={styles.row}>
+    <Text style={styles.muted}>{label}</Text>
+    <Text style={[styles.value, bold && styles.valueBold]}>{value}</Text>
+  </View>
+);
+
+const formatDate = (date) => {
+  const parsed = new Date(`${String(date || '').slice(0, 10)}T00:00:00`);
+  return Number.isNaN(parsed.getTime())
+    ? 'Date unavailable'
+    : parsed.toLocaleDateString('en-PK', { day: 'numeric', month: 'short', year: 'numeric' });
+};
+
+const formatTime = (time) => {
+  const [h, m] = String(time || '').split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return '';
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+
 const PaymentScreen = () => {
-    const navigation = useNavigation();
-    const route = useRoute();
+  const navigation = useNavigation();
+  const route = useRoute();
+  const insets = useSafeAreaInsets();
+  const token = useAuthStore((state) => state.token);
 
-    const token = useAuthStore((state) => state.token);
+  const booking = route.params?.booking;
+  const bookingId = booking?._id || booking?.bookingId;
+  const holdExpiresAt = booking?.holdExpiresAt;
 
-    const booking = route.params?.booking;
-    const bookingId = booking?._id || booking?.bookingId;
-    const holdExpiresAt = booking?.holdExpiresAt;
+  const [cardholder, setCardholder] = useState('');
+  const [cardNumber, setCardNumber] = useState('');
+  const [expiry, setExpiry] = useState('');
+  const [cvv, setCvv] = useState('');
+  const [errors, setErrors] = useState({});
+  const [paying, setPaying] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState(null);
 
-    const [cardholder, setCardholder] = useState('');
-    const [cardNumber, setCardNumber] = useState('');
-    const [expiry, setExpiry] = useState('');
-    const [cvv, setCvv] = useState('');
+  const totalAmount = Number(booking?.totalAmount || 0);
+  const depositAmount = Number(booking?.depositAmount || 0);
+  const services = booking?.services || [];
 
-    const [paying, setPaying] = useState(false);
-    const [remainingSeconds, setRemainingSeconds] = useState(null);
+  useEffect(() => {
+    if (!holdExpiresAt) {
+      setRemainingSeconds(null);
+      return;
+    }
+    const update = () =>
+      setRemainingSeconds(Math.max(0, Math.ceil((new Date(holdExpiresAt).getTime() - Date.now()) / 1000)));
+    update();
+    const interval = setInterval(update, 1000);
+    return () => clearInterval(interval);
+  }, [holdExpiresAt]);
 
-    const totalAmount = Number(booking?.totalAmount || 0);
-    const depositAmount = Number(booking?.depositAmount || 0);
-    const remainingAmount = totalAmount - depositAmount;
+  const paymentExpired = remainingSeconds !== null && remainingSeconds <= 0;
+  const countdown =
+    remainingSeconds === null
+      ? '--:--'
+      : `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`;
 
-    const services = booking?.services || [];
+  const digits = cardNumber.replace(/\s/g, '');
+  const brand = digits[0] === '4' ? 'VISA' : /^5[1-5]/.test(digits) ? 'MASTERCARD' : 'CARD';
+  const previewNumber = digits.padEnd(16, '•').replace(/(.{4})/g, '$1 ').trim();
 
-    // ==========================================
-    // PAYMENT COUNTDOWN
-    // ==========================================
-    useEffect(() => {
-        if (!holdExpiresAt) {
-            setRemainingSeconds(null);
-            return;
-        }
+  const validate = () => {
+    const next = {};
+    if (!/^[a-zA-Z ]+$/.test(cardholder.trim())) next.cardholder = 'Enter the name as shown on the card.';
+    if (digits.length !== 16) next.cardNumber = 'Enter a 16 digit card number.';
 
-        const updateCountdown = () => {
-            const difference =
-                new Date(holdExpiresAt).getTime() - Date.now();
-
-            const seconds = Math.max(0, Math.ceil(difference / 1000));
-
-            setRemainingSeconds(seconds);
-        };
-
-        updateCountdown();
-
-        const interval = setInterval(updateCountdown, 1000);
-
-        return () => clearInterval(interval);
-    }, [holdExpiresAt]);
-
-    const formatCountdown = (seconds) => {
-        const minutes = Math.floor(seconds / 60);
-        const remaining = seconds % 60;
-
-        return `${String(minutes).padStart(2, '0')}:${String(remaining).padStart(2, '0')}`;
-    };
-
-    const paymentExpired = remainingSeconds !== null &&
-        remainingSeconds <= 0;
-
-    const formatDate = (date) => {
-        if (!date) return 'Date unavailable';
-
-        const parsed = new Date(
-            `${String(date).slice(0, 10)}T00:00:00`
-        );
-
-        if (Number.isNaN(parsed.getTime())) {
-            return 'Date unavailable';
-        }
-
-        return parsed.toLocaleDateString('en-PK', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-        });
-    };
-
-    const formatTime = (time) => {
-        if (!time) return '';
-
-        const [hour, minute] = time.split(':').map(Number);
-
-        if (
-            Number.isNaN(hour) ||
-            Number.isNaN(minute) ||
-            hour < 0 ||
-            hour > 23 ||
-            minute < 0 ||
-            minute > 59
-        ) {
-            return '';
-        }
-
-        const period = hour >= 12 ? 'PM' : 'AM';
-
-        return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${period}`;
-    };
-
-    // ==========================================
-    // VALIDATION
-    // ==========================================
-    const validatePayment = () => {
-        if (!/^[a-zA-Z ]+$/.test(cardholder.trim())) {
-            Alert.alert(
-                'Invalid Name',
-                'Enter a valid cardholder name using letters only.'
-            );
-            return false;
-        }
-
-        if (cardNumber.replace(/\s/g, '').length !== 16) {
-            Alert.alert(
-                'Invalid Card',
-                'Enter a valid 16-digit demo card number.'
-            );
-            return false;
-        }
-
-        if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(expiry)) {
-            Alert.alert(
-                'Invalid Expiry',
-                'Enter expiry in MM/YY format.'
-            );
-            return false;
-        }
-
-        const [month, year] = expiry.split('/').map(Number);
-
-        const expiryDate = new Date(2000 + year, month);
-
-        const currentMonth = new Date(
-            new Date().getFullYear(),
-            new Date().getMonth()
-        );
-
-        if (expiryDate <= currentMonth) {
-            Alert.alert(
-                'Expired Card',
-                'Please enter a valid future expiry date.'
-            );
-            return false;
-        }
-
-        if (!/^\d{3,4}$/.test(cvv)) {
-            Alert.alert(
-                'Invalid CVV',
-                'Enter a valid demo CVV.'
-            );
-            return false;
-        }
-
-        return true;
-    };
-
-    // ==========================================
-    // PAYMENT
-    // ==========================================
-    const handlePayment = async () => {
-        if (!bookingId || !token) {
-            Alert.alert(
-                'Error',
-                'Booking or authentication information is missing.'
-            );
-            return;
-        }
-
-        const status = String(
-            booking.status || booking.statusId?.name || ''
-        ).toUpperCase();
-
-        if (status !== 'PENDING_CUSTOMER') {
-            Alert.alert(
-                'Payment Unavailable',
-                'Your booking is not waiting for payment. Please refresh your bookings.'
-            );
-            return;
-        }
-
-        if (paymentExpired) {
-            Alert.alert(
-                'Payment Time Expired',
-                'Your payment time has expired. Please return to your bookings and check the latest status.'
-            );
-            return;
-        }
-
-        if (!validatePayment()) return;
-
-        setPaying(true);
-
-        try {
-            const response = await bookingService.payForBooking(
-                bookingId,
-                token
-            );
-
-            if (!response?.success) {
-                throw new Error(
-                    response?.message || 'Payment failed.'
-                );
-            }
-
-            const appointmentCode = response?.data?.appointmentCode;
-
-            // Do not retain demo card details.
-            setCardholder('');
-            setCardNumber('');
-            setExpiry('');
-            setCvv('');
-
-            navigation.replace('BookingConfirmation', {
-                bookingId,
-                appointmentCode,
-                booking,
-            });
-
-        } catch (error) {
-            Alert.alert(
-                'Payment Failed',
-                error.response?.data?.message ||
-                error.message ||
-                'Unable to complete payment. Please try again.'
-            );
-        } finally {
-            setPaying(false);
-        }
-    };
-
-    // ==========================================
-    // INPUT HANDLERS
-    // ==========================================
-    const handleCardNumber = (value) => {
-        const digits = value.replace(/\D/g, '').slice(0, 16);
-
-        setCardNumber(
-            digits.replace(/(.{4})/g, '$1 ').trim()
-        );
-    };
-
-    const handleExpiry = (value) => {
-        const digits = value.replace(/\D/g, '').slice(0, 4);
-
-        setExpiry(
-            digits.length > 2
-                ? `${digits.slice(0, 2)}/${digits.slice(2)}`
-                : digits
-        );
-    };
-
-    // ==========================================
-    // BOOKING UNAVAILABLE
-    // ==========================================
-    if (!bookingId) {
-        return (
-            <SafeAreaView style={styles.container}>
-                <View style={styles.center}>
-                    <Text style={styles.heading}>
-                        Booking unavailable
-                    </Text>
-
-                    <Text style={styles.subtitle}>
-                        Please return and select your booking again.
-                    </Text>
-
-                    <TouchableOpacity
-                        style={styles.payButton}
-                        onPress={() => navigation.goBack()}
-                    >
-                        <Text style={styles.payButtonText}>
-                            Go Back
-                        </Text>
-                    </TouchableOpacity>
-                </View>
-            </SafeAreaView>
-        );
+    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(expiry)) next.expiry = 'Use MM/YY.';
+    else {
+      const [month, year] = expiry.split('/').map(Number);
+      const now = new Date();
+      if (new Date(2000 + year, month) <= new Date(now.getFullYear(), now.getMonth())) next.expiry = 'Card has expired.';
     }
 
+    if (!/^\d{3,4}$/.test(cvv)) next.cvv = 'Enter 3 or 4 digits.';
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const handlePayment = async () => {
+    if (!bookingId || !token) {
+      Alert.alert('Error', 'Booking or authentication information is missing.');
+      return;
+    }
+
+    const status = String(booking.status || booking.statusId?.name || '').toUpperCase();
+    if (status !== 'PENDING_CUSTOMER') {
+      Alert.alert('Payment Unavailable', 'Your booking is not waiting for payment. Please refresh your bookings.');
+      return;
+    }
+    if (paymentExpired) {
+      Alert.alert('Payment Time Expired', 'Your payment time has expired. Please check your bookings for the latest status.');
+      return;
+    }
+    if (!validate()) return;
+
+    setPaying(true);
+    try {
+      const response = await bookingService.payForBooking(bookingId, token);
+      if (!response?.success) throw new Error(response?.message || 'Payment failed.');
+
+      const appointmentCode = response?.data?.appointmentCode;
+
+      // Do not retain demo card details.
+      setCardholder('');
+      setCardNumber('');
+      setExpiry('');
+      setCvv('');
+
+      navigation.replace('BookingConfirmation', { bookingId, appointmentCode, booking });
+    } catch (error) {
+      Alert.alert('Payment Failed', error.response?.data?.message || error.message || 'Unable to complete payment. Please try again.');
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const setField = (setter, key) => (value) => {
+    setter(value);
+    if (errors[key]) setErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+
+  if (!bookingId) {
     return (
-        <SafeAreaView style={styles.container} edges={['top']}>
-            {/* HEADER */}
-            <View style={styles.header}>
-                <TouchableOpacity onPress={() => navigation.goBack()}>
-                    <Ionicons
-                        name="arrow-back"
-                        size={23}
-                        color={Colors.primary}
-                    />
-                </TouchableOpacity>
-
-                <Text style={styles.headerTitle}>Payment</Text>
-
-                <View style={{ width: 23 }} />
-            </View>
-
-            <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.content}
-            >
-                <Text style={styles.eyebrow}>
-                    SECURE CHECKOUT
-                </Text>
-
-                <Text style={styles.heading}>
-                    Complete Payment
-                </Text>
-
-                <Text style={styles.subtitle}>
-                    Pay your deposit to confirm your appointment.
-                </Text>
-
-                {/* PAYMENT COUNTDOWN */}
-                <View style={[
-                    styles.timerCard,
-                    paymentExpired && styles.expiredTimerCard,
-                ]}>
-                    <View style={styles.timerIcon}>
-                        <Ionicons
-                            name="time-outline"
-                            size={22}
-                            color={paymentExpired ? '#D9534F' : Colors.secondary}
-                        />
-                    </View>
-
-                    <View style={styles.timerInfo}>
-                        <Text style={styles.timerTitle}>
-                            {paymentExpired
-                                ? 'Payment time expired'
-                                : 'Complete payment before'}
-                        </Text>
-
-                        <Text style={styles.timerSubtitle}>
-                            {paymentExpired
-                                ? 'Your payment deadline has passed.'
-                                : 'Your booking is temporarily reserved.'}
-                        </Text>
-                    </View>
-
-                    <Text style={[
-                        styles.timerValue,
-                        paymentExpired && styles.expiredTimerValue,
-                    ]}>
-                        {remainingSeconds === null
-                            ? '--:--'
-                            : formatCountdown(remainingSeconds)}
-                    </Text>
-                </View>
-
-                {/* BOOKING SUMMARY */}
-                <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>
-                        BOOKING SUMMARY
-                    </Text>
-
-                    {services.map((service, index) => (
-                        <View
-                            key={service.serviceId || index}
-                            style={styles.serviceRow}
-                        >
-                            <View style={{ flex: 1 }}>
-                                <Text style={styles.serviceName}>
-                                    {service.name || 'Service'}
-                                </Text>
-
-                                <Text style={styles.serviceDuration}>
-                                    {service.durationMinutes || 0} minutes
-                                </Text>
-                            </View>
-
-                            <Text style={styles.servicePrice}>
-                                Rs. {service.price || 0}
-                            </Text>
-                        </View>
-                    ))}
-
-                    <View style={styles.divider} />
-
-                    <View style={styles.detailRow}>
-                        <Ionicons
-                            name="calendar-outline"
-                            size={17}
-                            color={Colors.secondary}
-                        />
-
-                        <Text style={styles.detailText}>
-                            {formatDate(booking.date || booking.bookingDate)}
-                        </Text>
-                    </View>
-
-                    <View style={styles.detailRow}>
-                        <Ionicons
-                            name="time-outline"
-                            size={17}
-                            color={Colors.secondary}
-                        />
-
-                        <Text style={styles.detailText}>
-                            {formatTime(booking.startTime)}
-                        </Text>
-                    </View>
-                </View>
-
-                {/* PAYMENT BREAKDOWN */}
-                <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>
-                        PAYMENT BREAKDOWN
-                    </Text>
-
-                    <View style={styles.amountRow}>
-                        <Text style={styles.amountLabel}>
-                            Total amount
-                        </Text>
-
-                        <Text style={styles.amountValue}>
-                            Rs. {totalAmount}
-                        </Text>
-                    </View>
-
-                    <View style={styles.amountRow}>
-                        <Text style={styles.amountLabel}>
-                            Deposit (30%)
-                        </Text>
-
-                        <Text style={styles.depositAmount}>
-                            Rs. {depositAmount}
-                        </Text>
-                    </View>
-
-                    <View style={styles.amountRow}>
-                        <Text style={styles.amountLabel}>
-                            Remaining balance
-                        </Text>
-
-                        <Text style={styles.amountValue}>
-                            Rs. {remainingAmount}
-                        </Text>
-                    </View>
-                </View>
-
-                {/* DEMO PAYMENT FORM */}
-                <View style={styles.card}>
-                    <View style={styles.paymentTitleRow}>
-                        <Text style={styles.sectionTitle}>
-                            DEMO CARD DETAILS
-                        </Text>
-
-                        <Ionicons
-                            name="card-outline"
-                            size={21}
-                            color={Colors.secondary}
-                        />
-                    </View>
-
-                    <Text style={styles.inputLabel}>
-                        Cardholder Name
-                    </Text>
-
-                    <TextInput
-                        style={styles.input}
-                        placeholder="Enter cardholder name"
-                        placeholderTextColor={Colors.textMuted}
-                        value={cardholder}
-                        onChangeText={setCardholder}
-                        autoCapitalize="words"
-                    />
-
-                    <Text style={styles.inputLabel}>
-                        Card Number
-                    </Text>
-
-                    <TextInput
-                        style={styles.input}
-                        placeholder="0000 0000 0000 0000"
-                        placeholderTextColor={Colors.textMuted}
-                        value={cardNumber}
-                        onChangeText={handleCardNumber}
-                        keyboardType="number-pad"
-                        maxLength={19}
-                    />
-
-                    <View style={styles.inputRow}>
-                        <View style={{ flex: 1 }}>
-                            <Text style={styles.inputLabel}>
-                                Expiry Date
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                placeholder="MM/YY"
-                                placeholderTextColor={Colors.textMuted}
-                                value={expiry}
-                                onChangeText={handleExpiry}
-                                keyboardType="number-pad"
-                                maxLength={5}
-                            />
-                        </View>
-
-                        <View style={{ flex: 1 }}>
-                            <Text style={styles.inputLabel}>
-                                CVV
-                            </Text>
-
-                            <TextInput
-                                style={styles.input}
-                                placeholder="123"
-                                placeholderTextColor={Colors.textMuted}
-                                value={cvv}
-                                onChangeText={(value) =>
-                                    setCvv(
-                                        value.replace(/\D/g, '').slice(0, 4)
-                                    )
-                                }
-                                keyboardType="number-pad"
-                                secureTextEntry
-                                maxLength={4}
-                            />
-                        </View>
-                    </View>
-
-                    <View style={styles.demoNotice}>
-                        <Ionicons
-                            name="information-circle-outline"
-                            size={17}
-                            color={Colors.secondary}
-                        />
-
-                        <Text style={styles.demoNoticeText}>
-                            Demo payment only. No real card transaction will occur.
-                        </Text>
-                    </View>
-                </View>
-
-                {/* PAY BUTTON */}
-                <TouchableOpacity
-                    style={[
-                        styles.payButton,
-                        (paying || paymentExpired) && styles.disabledButton,
-                    ]}
-                    onPress={handlePayment}
-                    disabled={paying || paymentExpired}
-                >
-                    {paying ? (
-                        <ActivityIndicator color={Colors.white} />
-                    ) : (
-                        <>
-                            <Text style={styles.payButtonText}>
-                                {paymentExpired
-                                    ? 'Payment Expired'
-                                    : `Pay Rs. ${depositAmount}`}
-                            </Text>
-
-                            <Ionicons
-                                name="arrow-forward"
-                                size={19}
-                                color={Colors.white}
-                            />
-                        </>
-                    )}
-                </TouchableOpacity>
-
-                {paymentExpired && (
-                    <TouchableOpacity
-                        style={styles.backButton}
-                        onPress={() => navigation.goBack()}
-                    >
-                        <Text style={styles.backButtonText}>
-                            Return to Bookings
-                        </Text>
-                    </TouchableOpacity>
-                )}
-
-                <Text style={styles.footerText}>
-                    Your appointment will be confirmed after successful payment.
-                </Text>
-            </ScrollView>
-        </SafeAreaView>
+      <SafeAreaView style={styles.safeArea}>
+        <View style={styles.center}>
+          <Text style={styles.title}>Booking unavailable</Text>
+          <Text style={[styles.muted, { marginVertical: 10 }]}>Please return and select your booking again.</Text>
+          <TouchableOpacity style={styles.payButton} onPress={() => navigation.goBack()}>
+            <Text style={styles.payText}>Go back</Text>
+          </TouchableOpacity>
+        </View>
+      </SafeAreaView>
     );
+  }
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+
+      <View style={styles.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={10}>
+          <Ionicons name="arrow-back" size={23} color={Colors.white} />
+        </TouchableOpacity>
+        <Text style={styles.headerTitle}>Checkout</Text>
+        <View style={styles.secure}>
+          <Ionicons name="lock-closed" size={12} color={Colors.accent} />
+          <Text style={styles.secureText}>Secure</Text>
+        </View>
+      </View>
+
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView style={styles.body} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          {/* Amount due */}
+          <View style={styles.hero}>
+            <Text style={styles.heroLabel}>Deposit due now</Text>
+            <Text style={styles.heroAmount}>{money(depositAmount)}</Text>
+            <View style={[styles.timer, paymentExpired && styles.timerExpired]}>
+              <Ionicons name="time-outline" size={14} color={paymentExpired ? '#FFB4B4' : Colors.accent} />
+              <Text style={[styles.timerText, paymentExpired && { color: '#FFB4B4' }]}>
+                {paymentExpired ? 'Payment time expired' : `Slot reserved for ${countdown}`}
+              </Text>
+            </View>
+          </View>
+
+          {/* Order summary */}
+          <Text style={styles.section}>Order summary</Text>
+          <View style={styles.card}>
+            {services.map((service, index) => (
+              <View key={service.serviceId || index} style={styles.row}>
+                <View style={styles.flex}>
+                  <Text style={styles.value}>{service.name || 'Service'}</Text>
+                  <Text style={styles.muted}>{service.durationMinutes || 0} min</Text>
+                </View>
+                <Text style={styles.value}>{money(service.price)}</Text>
+              </View>
+            ))}
+            <View style={styles.divider} />
+            <Row label="Date" value={formatDate(booking.date || booking.bookingDate)} />
+            <Row label="Time" value={formatTime(booking.startTime) || '-'} />
+            <View style={styles.divider} />
+            <Row label="Total" value={money(totalAmount)} />
+            <Row label="Remaining at the salon" value={money(totalAmount - depositAmount)} />
+            <Row label="Deposit (30%)" value={money(depositAmount)} bold />
+          </View>
+
+          {/* Card details */}
+          <Text style={styles.section}>Payment method</Text>
+          <View style={styles.preview}>
+            <View style={styles.previewTop}>
+              <Ionicons name="card" size={26} color={Colors.accent} />
+              <Text style={styles.brand}>{brand}</Text>
+            </View>
+            <Text style={styles.previewNumber}>{previewNumber}</Text>
+            <View style={styles.previewBottom}>
+              <Text style={styles.previewText} numberOfLines={1}>{cardholder.trim().toUpperCase() || 'CARDHOLDER NAME'}</Text>
+              <Text style={styles.previewText}>{expiry || 'MM/YY'}</Text>
+            </View>
+          </View>
+
+          <View style={styles.card}>
+            <Field label="Cardholder name" placeholder="Name on card" value={cardholder} onChangeText={setField(setCardholder, 'cardholder')} autoCapitalize="words" error={errors.cardholder} />
+            <Field
+              style={styles.gap}
+              label="Card number"
+              placeholder="0000 0000 0000 0000"
+              value={cardNumber}
+              onChangeText={setField((v) => setCardNumber(v.replace(/\D/g, '').slice(0, 16).replace(/(.{4})/g, '$1 ').trim()), 'cardNumber')}
+              keyboardType="number-pad"
+              maxLength={19}
+              error={errors.cardNumber}
+            />
+            <View style={[styles.inputRow, styles.gap]}>
+              <Field
+                style={styles.flex}
+                label="Expiry"
+                placeholder="MM/YY"
+                value={expiry}
+                onChangeText={setField((v) => {
+                  const d = v.replace(/\D/g, '').slice(0, 4);
+                  setExpiry(d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d);
+                }, 'expiry')}
+                keyboardType="number-pad"
+                maxLength={5}
+                error={errors.expiry}
+              />
+              <Field
+                style={styles.flex}
+                label="CVV"
+                placeholder="123"
+                value={cvv}
+                onChangeText={setField((v) => setCvv(v.replace(/\D/g, '').slice(0, 4)), 'cvv')}
+                keyboardType="number-pad"
+                secureTextEntry
+                maxLength={4}
+                error={errors.cvv}
+              />
+            </View>
+          </View>
+
+          <View style={styles.notice}>
+            <Ionicons name="information-circle-outline" size={16} color={Colors.textSecondary} />
+            <Text style={styles.noticeText}>Demo payment only. No real card transaction will occur.</Text>
+          </View>
+        </ScrollView>
+
+        {/* Pay bar */}
+        <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
+          <TouchableOpacity style={[styles.payButton, (paying || paymentExpired) && styles.disabled]} onPress={handlePayment} disabled={paying || paymentExpired} activeOpacity={0.85}>
+            {paying ? (
+              <ActivityIndicator color={Colors.accent} />
+            ) : (
+              <>
+                <Ionicons name="lock-closed" size={16} color={Colors.accent} />
+                <Text style={styles.payText}>{paymentExpired ? 'Payment expired' : `Pay ${money(depositAmount)}`}</Text>
+              </>
+            )}
+          </TouchableOpacity>
+          {paymentExpired && (
+            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.returnButton}>
+              <Text style={styles.link}>Return to bookings</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: Colors.background,
-    },
+  safeArea: { flex: 1, backgroundColor: Colors.primary },
+  flex: { flex: 1 },
+  body: { flex: 1, backgroundColor: Colors.background },
+  content: { padding: 18, paddingBottom: 24 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 25, backgroundColor: Colors.background },
 
-    header: {
-        height: 55,
-        paddingHorizontal: 22,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        borderBottomWidth: 1,
-        borderBottomColor: Colors.border,
-    },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 16 },
+  headerTitle: { color: Colors.white, fontSize: 19, fontWeight: '700', fontFamily: 'serif' },
+  secure: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  secureText: { color: Colors.accent, fontSize: 12, fontWeight: '700' },
 
-    headerTitle: {
-        fontSize: 16,
-        fontWeight: '700',
-        color: Colors.primary,
-    },
+  hero: { backgroundColor: Colors.primary, borderRadius: 18, padding: 20, alignItems: 'center' },
+  heroLabel: { color: Colors.white, opacity: 0.7, fontSize: 13 },
+  heroAmount: { color: Colors.white, fontSize: 36, fontWeight: '800', marginVertical: 6 },
+  timer: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6, marginTop: 4 },
+  timerExpired: { backgroundColor: 'rgba(179,58,58,0.3)' },
+  timerText: { color: Colors.accent, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
 
-    content: {
-        padding: 22,
-        paddingBottom: 35,
-    },
+  section: { color: Colors.text, fontSize: 17, fontWeight: '700', marginTop: 24, marginBottom: 12 },
+  card: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 16, padding: 16 },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },
+  muted: { color: Colors.textSecondary, fontSize: 12 },
+  value: { color: Colors.text, fontSize: 14, fontWeight: '600' },
+  valueBold: { fontSize: 16, fontWeight: '800', color: Colors.textGold },
+  divider: { height: 1, backgroundColor: Colors.border, marginVertical: 10 },
 
-    eyebrow: {
-        fontSize: 10,
-        fontWeight: '700',
-        letterSpacing: 1.8,
-        color: Colors.secondary,
-        marginBottom: 8,
-    },
+  preview: { backgroundColor: Colors.primary, borderRadius: 16, padding: 18, marginBottom: 14 },
+  previewTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  brand: { color: Colors.white, fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
+  previewNumber: { color: Colors.white, fontSize: 20, fontWeight: '600', letterSpacing: 2, marginVertical: 22, fontVariant: ['tabular-nums'] },
+  previewBottom: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  previewText: { color: Colors.white, opacity: 0.8, fontSize: 12, fontWeight: '600', flexShrink: 1 },
 
-    heading: {
-        fontSize: 26,
-        fontWeight: '700',
-        color: Colors.primary,
-    },
+  label: { color: Colors.text, fontSize: 13, fontWeight: '600', marginBottom: 7 },
+  input: { height: 48, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, paddingHorizontal: 13, fontSize: 14, color: Colors.text },
+  inputError: { borderColor: ERROR },
+  error: { color: ERROR, fontSize: 11, marginTop: 5 },
+  gap: { marginTop: 14 },
+  inputRow: { flexDirection: 'row', gap: 12 },
 
-    subtitle: {
-        fontSize: 13,
-        color: Colors.textSecondary,
-        marginTop: 7,
-        marginBottom: 22,
-        lineHeight: 19,
-    },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16 },
+  noticeText: { flex: 1, color: Colors.textSecondary, fontSize: 11 },
 
-    timerCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: Colors.surface,
-        borderRadius: 13,
-        padding: 14,
-        borderWidth: 1,
-        borderColor: Colors.border,
-        marginBottom: 15,
-    },
-
-    expiredTimerCard: {
-        borderColor: '#D9534F',
-    },
-
-    timerIcon: {
-        width: 38,
-        height: 38,
-        borderRadius: 10,
-        backgroundColor: Colors.background,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-
-    timerInfo: {
-        flex: 1,
-        marginLeft: 11,
-    },
-
-    timerTitle: {
-        fontSize: 12,
-        fontWeight: '700',
-        color: Colors.primary,
-    },
-
-    timerSubtitle: {
-        fontSize: 10,
-        color: Colors.textMuted,
-        marginTop: 4,
-    },
-
-    timerValue: {
-        fontSize: 20,
-        fontWeight: '800',
-        color: Colors.secondary,
-        fontVariant: ['tabular-nums'],
-    },
-
-    expiredTimerValue: {
-        color: '#D9534F',
-    },
-
-    card: {
-        backgroundColor: Colors.surface,
-        borderRadius: 15,
-        padding: 16,
-        borderWidth: 1,
-        borderColor: Colors.border,
-        marginBottom: 15,
-    },
-
-    sectionTitle: {
-        fontSize: 10,
-        letterSpacing: 1.2,
-        fontWeight: '700',
-        color: Colors.textMuted,
-        marginBottom: 16,
-    },
-
-    serviceRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 13,
-    },
-
-    serviceName: {
-        fontSize: 14,
-        fontWeight: '600',
-        color: Colors.primary,
-    },
-
-    serviceDuration: {
-        fontSize: 11,
-        color: Colors.textMuted,
-        marginTop: 4,
-    },
-
-    servicePrice: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: Colors.primary,
-    },
-
-    divider: {
-        height: 1,
-        backgroundColor: Colors.border,
-        marginVertical: 12,
-    },
-
-    detailRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginTop: 10,
-    },
-
-    detailText: {
-        fontSize: 12,
-        color: Colors.textSecondary,
-        marginLeft: 9,
-    },
-
-    amountRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 14,
-    },
-
-    amountLabel: {
-        fontSize: 12,
-        color: Colors.textSecondary,
-    },
-
-    amountValue: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: Colors.primary,
-    },
-
-    depositAmount: {
-        fontSize: 17,
-        fontWeight: '700',
-        color: Colors.secondary,
-    },
-
-    paymentTitleRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-    },
-
-    inputLabel: {
-        fontSize: 12,
-        fontWeight: '600',
-        color: Colors.primary,
-        marginBottom: 8,
-        marginTop: 13,
-    },
-
-    input: {
-        height: 48,
-        backgroundColor: Colors.background,
-        borderWidth: 1,
-        borderColor: Colors.border,
-        borderRadius: 9,
-        paddingHorizontal: 12,
-        fontSize: 13,
-        color: Colors.primary,
-    },
-
-    inputRow: {
-        flexDirection: 'row',
-        gap: 12,
-    },
-
-    demoNotice: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: Colors.surfaceSecondary,
-        padding: 11,
-        borderRadius: 9,
-        marginTop: 18,
-    },
-
-    demoNoticeText: {
-        flex: 1,
-        fontSize: 10,
-        color: Colors.textSecondary,
-        marginLeft: 8,
-        lineHeight: 16,
-    },
-
-    payButton: {
-        height: 53,
-        backgroundColor: Colors.primary,
-        borderRadius: 11,
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-        gap: 10,
-        marginTop: 5,
-    },
-
-    payButtonText: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: Colors.white,
-    },
-
-    disabledButton: {
-        opacity: 0.6,
-    },
-
-    backButton: {
-        alignItems: 'center',
-        paddingVertical: 14,
-        marginTop: 8,
-    },
-
-    backButtonText: {
-        fontSize: 13,
-        fontWeight: '600',
-        color: Colors.secondary,
-    },
-
-    footerText: {
-        fontSize: 11,
-        color: Colors.textMuted,
-        textAlign: 'center',
-        marginTop: 14,
-        lineHeight: 17,
-    },
-
-    center: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 25,
-    },
+  footer: { backgroundColor: Colors.surface, borderTopWidth: 1, borderTopColor: Colors.border, paddingHorizontal: 18, paddingTop: 12 },
+  payButton: { height: 52, backgroundColor: Colors.primary, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, alignSelf: 'stretch' },
+  payText: { color: Colors.accent, fontSize: 15, fontWeight: '800' },
+  disabled: { opacity: 0.55 },
+  returnButton: { alignItems: 'center', paddingTop: 12 },
+  link: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
+  title: { color: Colors.text, fontSize: 20, fontWeight: '700' },
 });
 
 export default PaymentScreen;

@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
 import bookingService from '../../../services/bookingService';
 import useAuthStore from '../../../store/useAuthStore';
+import formatDuration from '../../../utils/formatDuration';
 
 const BookingReviewScreen = ({ navigation, route }) => {
   const {
@@ -173,6 +174,20 @@ const BookingReviewScreen = ({ navigation, route }) => {
         bookingData,
         token
       );
+
+      // A queued response means the slot is held by someone else and the
+      // customer was added to the queue. It is NOT a created booking.
+      const queueResult = response?.data;
+
+      if (queueResult?.queued) {
+        Alert.alert(
+          'Added to queue',
+          queueResult.message ||
+            `You are #${queueResult.position} in the queue for this slot. We will notify you if it becomes available.`,
+          [{ text: 'OK', onPress: navigateToBookings }]
+        );
+        return;
+      }
 
       const booking =
         response?.data?.data ||
@@ -392,7 +407,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
                     </Text>
 
                     <Text style={styles.serviceDuration}>
-                      {Number(service.durationMinutes || 0)} min
+                      {formatDuration(service.durationMinutes)}
                     </Text>
                   </View>
 
@@ -436,7 +451,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               Estimated duration
             </Text>
             <Text style={styles.priceValue}>
-              {totalDuration} minutes
+              {formatDuration(totalDuration)}
             </Text>
           </View>
 

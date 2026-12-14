@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Pressable,
 } from 'react-native';
+import formatDuration from '../../utils/formatDuration';
 
 const TodayAppointmentCard = ({ appointment, onPress }) => {
   if (!appointment) return null;
@@ -128,7 +129,7 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
 
         <Text style={styles.duration}>
           {appointment.durationMinutes
-            ? `${appointment.durationMinutes} min`
+            ? formatDuration(appointment.durationMinutes)
             : ''}
         </Text>
       </View>

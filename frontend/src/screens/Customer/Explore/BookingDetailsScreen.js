@@ -251,9 +251,13 @@ const hasValidServices =
           ? response.availableSlots
           : [];
 
-        // Only allow genuinely available slots to be selected.
+        // The backend only returns slots that are free. Hide a slot only
+        // if it is explicitly flagged unavailable, and normalise the flag
+        // so selection checks below work with or without the field.
         setAvailableSlots(
-          slots.filter((slot) => slot?.isAvailable === true)
+          slots
+            .filter((slot) => slot && slot.isAvailable !== false)
+            .map((slot) => ({ ...slot, isAvailable: true }))
         );
       } catch (error) {
         if (!active) return;

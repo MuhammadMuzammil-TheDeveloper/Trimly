@@ -14,6 +14,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import useBarberStore from '../../store/useBarberStore';
 import useAuthStore from '../../store/useAuthStore';
 import barberService from '../../services/BarberService';
+import formatDuration from '../../utils/formatDuration';
 
 const BookingRequestDetailsScreen = () => {
   const navigation = useNavigation();
@@ -447,7 +448,7 @@ const BookingRequestDetailsScreen = () => {
                   </Text>
 
                   <Text style={styles.serviceDuration}>
-                    {service.durationMinutes} minutes
+                    {formatDuration(service.durationMinutes)}
                   </Text>
                 </View>
 

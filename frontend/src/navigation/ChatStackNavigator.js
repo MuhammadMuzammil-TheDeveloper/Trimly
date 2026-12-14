@@ -17,21 +17,11 @@ const ChatStackNavigator = () => {
         component={ChatListScreen}
       />
 
+      {/* The tab bar is hidden for this screen by the tab navigators
+          (see getFocusedRouteNameFromRoute in the Customer/Barber tab files). */}
       <ChatStack.Screen
         name="ChatScreen"
         component={ChatScreen}
-        listeners={({ navigation }) => ({
-          focus: () => {
-            navigation.getParent()?.setOptions({
-              tabBarStyle: { display: 'none' },
-            });
-          },
-          blur: () => {
-            navigation.getParent()?.setOptions({
-              tabBarStyle: undefined,
-            });
-          },
-        })}
       />
     </ChatStack.Navigator>
   );

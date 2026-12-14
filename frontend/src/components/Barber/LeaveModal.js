@@ -1,26 +1,85 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   ActivityIndicator,
-  FlatList,
+  Alert,
   KeyboardAvoidingView,
   Platform,
-  SafeAreaView,
+  Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import Ionicons from 'react-native-vector-icons/Ionicons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../../constants/Colors';
 import useBarberStore from '../../store/useBarberStore';
 
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const DAYS_AHEAD = 30;
+
+const pad = (value) => String(value).padStart(2, '0');
+
+// Local YYYY-MM-DD (avoids UTC date shifts)
+const toDateKey = (date) =>
+  `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+const toMinutes = (time) => {
+  const [hours, minutes] = time.split(':').map(Number);
+  return hours * 60 + minutes;
+};
+
+const toTime = (minutes) =>
+  `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
+
+const formatTime = (time) => {
+  if (!time) return '--:--';
+
+  const [hour, minute] = time.split(':').map(Number);
+  const period = hour >= 12 ? 'PM' : 'AM';
+
+  return `${hour % 12 || 12}:${pad(minute)} ${period}`;
+};
+
+const formatLeaveDate = (date) => {
+  if (!date) return 'Date unavailable';
+
+  const parsed = new Date(date);
+
+  if (Number.isNaN(parsed.getTime())) return 'Date unavailable';
+
+  return parsed.toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+};
+
+const FULL_DAY_START = '00:00';
+const FULL_DAY_END = '23:59';
+
+// 30 minute steps, 00:00 - 23:30
+const TIME_OPTIONS = Array.from({ length: 48 }, (_, index) =>
+  toTime(index * 30)
+);
+
+const DEFAULT_START = '09:00';
+const DEFAULT_END = '17:00';
+
+// ---------------------------------------------------------------------------
+// Screen
+// ---------------------------------------------------------------------------
+
 const LeaveModal = ({ navigation }) => {
-  // Zustand state and actions
   const leaves = useBarberStore((state) => state.leaves);
   const leavesLoading = useBarberStore((state) => state.leavesLoading);
   const leaveSubmitting = useBarberStore((state) => state.leaveSubmitting);
@@ -32,64 +91,95 @@ const LeaveModal = ({ navigation }) => {
 
   // Form state
   const [leaveDate, setLeaveDate] = useState('');
-  const [startTime, setStartTime] = useState('');
-  const [endTime, setEndTime] = useState('');
+  const [fullDay, setFullDay] = useState(false);
+  const [startTime, setStartTime] = useState(DEFAULT_START);
+  const [endTime, setEndTime] = useState(DEFAULT_END);
+  const [activeField, setActiveField] = useState(null);
   const [reason, setReason] = useState('');
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
     fetchLeaves();
   }, [fetchLeaves]);
 
+  // Next 30 days for the date picker
+  const dateOptions = useMemo(() => {
+    const today = new Date();
+
+    return Array.from({ length: DAYS_AHEAD }, (_, index) => {
+      const date = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate() + index
+      );
+
+      return {
+        key: toDateKey(date),
+        weekday: date.toLocaleDateString('en-GB', { weekday: 'short' }),
+        day: date.getDate(),
+        month: date.toLocaleDateString('en-GB', { month: 'short' }),
+        isToday: index === 0,
+      };
+    });
+  }, []);
+
+  const sortedLeaves = useMemo(
+    () =>
+      [...leaves].sort(
+        (a, b) => new Date(a.leaveDate || 0) - new Date(b.leaveDate || 0)
+      ),
+    [leaves]
+  );
+
   const resetForm = () => {
     setLeaveDate('');
-    setStartTime('');
-    setEndTime('');
+    setFullDay(false);
+    setStartTime(DEFAULT_START);
+    setEndTime(DEFAULT_END);
+    setActiveField(null);
     setReason('');
+    setFormError('');
+  };
+
+  const isOptionDisabled = (field, value) =>
+    field === 'start'
+      ? toMinutes(value) >= toMinutes(endTime)
+      : toMinutes(value) <= toMinutes(startTime);
+
+  const handlePickTime = (field, value) => {
+    setFormError('');
+
+    if (field === 'start') {
+      setStartTime(value);
+    } else {
+      setEndTime(value);
+    }
+
+    setActiveField(null);
+  };
+
+  const handleFullDay = (value) => {
+    setFullDay(value);
+    setActiveField(null);
+    setFormError('');
+
+    if (value) {
+      setStartTime(FULL_DAY_START);
+      setEndTime(FULL_DAY_END);
+    } else {
+      setStartTime(DEFAULT_START);
+      setEndTime(DEFAULT_END);
+    }
   };
 
   const validateForm = () => {
-    if (!leaveDate.trim() || !startTime.trim() || !endTime.trim()) {
-      Alert.alert(
-        'Missing Information',
-        'Please fill in the date and both times.'
-      );
+    if (!leaveDate) {
+      setFormError('Please choose the leave date.');
       return false;
     }
 
-    const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-    const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-    if (!datePattern.test(leaveDate)) {
-      Alert.alert('Invalid Date', 'Use the YYYY-MM-DD format.');
-      return false;
-    }
-
-    // Validate using local date components
-    const [year, month, day] = leaveDate.split('-').map(Number);
-    const parsedDate = new Date(year, month - 1, day);
-
-    if (
-      parsedDate.getFullYear() !== year ||
-      parsedDate.getMonth() !== month - 1 ||
-      parsedDate.getDate() !== day
-    ) {
-      Alert.alert('Invalid Date', 'Please enter a valid date.');
-      return false;
-    }
-
-    if (!timePattern.test(startTime) || !timePattern.test(endTime)) {
-      Alert.alert(
-        'Invalid Time',
-        'Use the HH:mm format, such as 09:30.'
-      );
-      return false;
-    }
-
-    if (startTime >= endTime) {
-      Alert.alert(
-        'Invalid Time Range',
-        'End time must be greater than start time.'
-      );
+    if (toMinutes(startTime) >= toMinutes(endTime)) {
+      setFormError('End time must be later than start time.');
       return false;
     }
 
@@ -99,14 +189,12 @@ const LeaveModal = ({ navigation }) => {
   const handleAddLeave = async () => {
     if (!validateForm()) return;
 
-    const leaveData = {
+    const result = await addLeave({
       leaveDate,
       startTime,
       endTime,
       reason: reason.trim(),
-    };
-
-    const result = await addLeave(leaveData);
+    });
 
     if (!result.success) {
       Alert.alert('Error', result.error);
@@ -118,243 +206,291 @@ const LeaveModal = ({ navigation }) => {
   };
 
   const handleDeleteLeave = (leaveId) => {
-    Alert.alert(
-      'Remove Leave',
-      'Are you sure you want to remove this leave?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            const result = await deleteLeave(leaveId);
+    Alert.alert('Remove Leave', 'Are you sure you want to remove this leave?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          const result = await deleteLeave(leaveId);
 
-            if (!result.success) {
-              Alert.alert('Error', result.error);
-              return;
-            }
+          if (!result.success) {
+            Alert.alert('Error', result.error);
+            return;
+          }
 
-            Alert.alert('Success', 'Leave removed successfully.');
-          },
+          Alert.alert('Success', 'Leave removed successfully.');
         },
-      ]
+      },
+    ]);
+  };
+
+  // ---- Render pieces ------------------------------------------------------
+
+  const renderTimeField = (field, label, value) => {
+    const isActive = activeField === field;
+
+    return (
+      <Pressable
+        style={[
+          styles.timeField,
+          isActive && styles.timeFieldActive,
+          fullDay && styles.timeFieldDisabled,
+        ]}
+        onPress={() => setActiveField(isActive ? null : field)}
+        disabled={fullDay}
+      >
+        <Text style={styles.timeFieldLabel}>{label}</Text>
+        <Text style={styles.timeFieldValue}>{formatTime(value)}</Text>
+      </Pressable>
     );
   };
 
-  const renderLeave = ({ item }) => (
-    <View style={styles.leaveCard}>
-      <View style={styles.leaveInfo}>
+  const renderTimeOptions = () => {
+    if (!activeField) return null;
+
+    const current = activeField === 'start' ? startTime : endTime;
+
+    return (
+      <View style={styles.optionsBox}>
+        <ScrollView
+          style={styles.optionsScroll}
+          nestedScrollEnabled
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.optionsGrid}>
+            {TIME_OPTIONS.map((option) => {
+              const disabled = isOptionDisabled(activeField, option);
+              const selected = option === current;
+
+              return (
+                <Pressable
+                  key={option}
+                  disabled={disabled}
+                  style={[
+                    styles.optionChip,
+                    selected && styles.optionChipSelected,
+                    disabled && styles.optionChipDisabled,
+                  ]}
+                  onPress={() => handlePickTime(activeField, option)}
+                >
+                  <Text
+                    style={[
+                      styles.optionText,
+                      selected && styles.optionTextSelected,
+                    ]}
+                  >
+                    {formatTime(option)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      </View>
+    );
+  };
+
+  const renderLeave = (item) => {
+    const isDeleting = leaveDeletingId === item._id;
+    const isFullDay =
+      item.startTime === FULL_DAY_START && item.endTime === FULL_DAY_END;
+
+    return (
+      <View key={item._id} style={styles.leaveCard}>
         <View style={styles.leaveIcon}>
-          <Ionicons
-            name="calendar-outline"
-            size={21}
-            color={Colors.secondary}
-          />
+          <Ionicons name="calendar" size={20} color={Colors.accent} />
         </View>
 
         <View style={styles.leaveDetails}>
-          <Text style={styles.leaveDate}>
-            {item.leaveDate
-              ? new Date(item.leaveDate).toLocaleDateString()
-              : 'Date unavailable'}
-          </Text>
+          <Text style={styles.leaveDate}>{formatLeaveDate(item.leaveDate)}</Text>
 
           <Text style={styles.leaveTime}>
-            {item.startTime} - {item.endTime}
+            {isFullDay
+              ? 'Full day'
+              : `${formatTime(item.startTime)} - ${formatTime(item.endTime)}`}
           </Text>
 
           {!!item.reason && (
-            <Text style={styles.leaveReason}>{item.reason}</Text>
+            <Text style={styles.leaveReason} numberOfLines={2}>
+              {item.reason}
+            </Text>
           )}
+        </View>
+
+        <Pressable
+          style={styles.deleteButton}
+          onPress={() => handleDeleteLeave(item._id)}
+          disabled={isDeleting}
+        >
+          {isDeleting ? (
+            <ActivityIndicator color={Colors.error} size="small" />
+          ) : (
+            <Ionicons name="trash-outline" size={19} color={Colors.error} />
+          )}
+        </Pressable>
+      </View>
+    );
+  };
+
+  // ---- Screen -------------------------------------------------------------
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+
+      {/* Header */}
+      <View style={styles.header}>
+        <Pressable style={styles.backButton} onPress={() => navigation.goBack()}>
+          <Ionicons name="arrow-back" size={21} color={Colors.accent} />
+        </Pressable>
+
+        <View style={styles.headerText}>
+          <Text style={styles.headerTitle}>Request Leave</Text>
+          <Text style={styles.headerSubtitle}>Manage your time off</Text>
         </View>
       </View>
 
-      <TouchableOpacity
-        style={styles.deleteButton}
-        onPress={() => handleDeleteLeave(item._id)}
-        disabled={leaveDeletingId === item._id}
-      >
-        {leaveDeletingId === item._id ? (
-          <ActivityIndicator color={Colors.error} size="small" />
-        ) : (
-          <Ionicons
-            name="trash-outline"
-            size={20}
-            color={Colors.error}
-          />
-        )}
-      </TouchableOpacity>
-    </View>
-  );
-
-  return (
-    <SafeAreaView style={styles.container}>
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={styles.body}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.backButton}
-            onPress={() => navigation.goBack()}
-          >
-            <Ionicons
-              name="arrow-back"
-              size={23}
-              color={Colors.text}
-            />
-          </TouchableOpacity>
-
-          <View style={styles.headerText}>
-            <Text style={styles.headerTitle}>Manage Leaves</Text>
-            <Text style={styles.headerSubtitle}>
-              Manage your temporary time off
-            </Text>
-          </View>
-        </View>
-
         <ScrollView
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.content}
         >
-          <View style={styles.formCard}>
-            <Text style={styles.sectionTitle}>Add Temporary Leave</Text>
-            <Text style={styles.sectionSubtitle}>
-              Select the date and time you will be unavailable.
-            </Text>
+          {/* Form */}
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>New leave</Text>
 
-            <Text style={styles.inputLabel}>Leave Date</Text>
+            <Text style={styles.label}>Date</Text>
 
-            <View style={styles.inputContainer}>
-              <Ionicons
-                name="calendar-outline"
-                size={19}
-                color={Colors.textMuted}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="YYYY-MM-DD"
-                placeholderTextColor={Colors.textMuted}
-                value={leaveDate}
-                onChangeText={setLeaveDate}
-                keyboardType="numbers-and-punctuation"
-              />
-            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.dateRow}
+            >
+              {dateOptions.map((option) => {
+                const selected = option.key === leaveDate;
 
-            <View style={styles.timeRow}>
-              <View style={styles.timeColumn}>
-                <Text style={styles.inputLabel}>Start Time</Text>
-                <View style={styles.inputContainer}>
-                  <Ionicons
-                    name="time-outline"
-                    size={19}
-                    color={Colors.textMuted}
-                  />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="09:00"
-                    placeholderTextColor={Colors.textMuted}
-                    value={startTime}
-                    onChangeText={setStartTime}
-                    keyboardType="numbers-and-punctuation"
-                    maxLength={5}
-                  />
-                </View>
+                return (
+                  <Pressable
+                    key={option.key}
+                    style={[styles.dateChip, selected && styles.dateChipSelected]}
+                    onPress={() => {
+                      setLeaveDate(option.key);
+                      setFormError('');
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.dateWeekday,
+                        selected && styles.dateTextSelected,
+                      ]}
+                    >
+                      {option.isToday ? 'Today' : option.weekday}
+                    </Text>
+
+                    <Text
+                      style={[styles.dateDay, selected && styles.dateDaySelected]}
+                    >
+                      {option.day}
+                    </Text>
+
+                    <Text
+                      style={[
+                        styles.dateMonth,
+                        selected && styles.dateTextSelected,
+                      ]}
+                    >
+                      {option.month}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+
+            <View style={styles.switchRow}>
+              <View>
+                <Text style={styles.switchTitle}>Full day</Text>
+                <Text style={styles.switchHint}>Unavailable all day</Text>
               </View>
 
-              <View style={styles.timeColumn}>
-                <Text style={styles.inputLabel}>End Time</Text>
-                <View style={styles.inputContainer}>
-                  <Ionicons
-                    name="time-outline"
-                    size={19}
-                    color={Colors.textMuted}
-                  />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="17:00"
-                    placeholderTextColor={Colors.textMuted}
-                    value={endTime}
-                    onChangeText={setEndTime}
-                    keyboardType="numbers-and-punctuation"
-                    maxLength={5}
-                  />
-                </View>
-              </View>
-            </View>
-
-            <Text style={styles.inputLabel}>Reason (Optional)</Text>
-            <View style={[styles.inputContainer, styles.reasonContainer]}>
-              <TextInput
-                style={styles.reasonInput}
-                placeholder="Enter reason for leave..."
-                placeholderTextColor={Colors.textMuted}
-                value={reason}
-                onChangeText={setReason}
-                multiline
-                numberOfLines={3}
-                textAlignVertical="top"
+              <Switch
+                value={fullDay}
+                onValueChange={handleFullDay}
+                trackColor={{ false: Colors.border, true: Colors.secondary }}
+                thumbColor={Colors.white}
               />
             </View>
 
-            <TouchableOpacity
-              style={[
-                styles.addButton,
-                leaveSubmitting && styles.disabledButton,
-              ]}
+            <View style={styles.timePair}>
+              {renderTimeField('start', 'From', startTime)}
+              {renderTimeField('end', 'To', endTime)}
+            </View>
+
+            {renderTimeOptions()}
+
+            <Text style={styles.label}>Reason (optional)</Text>
+
+            <TextInput
+              style={styles.reasonInput}
+              placeholder="Add a short note..."
+              placeholderTextColor={Colors.textMuted}
+              value={reason}
+              onChangeText={setReason}
+              multiline
+              textAlignVertical="top"
+            />
+
+            {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+
+            <Pressable
+              style={[styles.addButton, leaveSubmitting && styles.disabledButton]}
               onPress={handleAddLeave}
               disabled={leaveSubmitting}
             >
               {leaveSubmitting ? (
-                <ActivityIndicator color={Colors.white} />
+                <ActivityIndicator color={Colors.primary} />
               ) : (
                 <>
-                  <Ionicons
-                    name="add-circle-outline"
-                    size={20}
-                    color={Colors.white}
-                  />
-                  <Text style={styles.addButtonText}>Add Leave</Text>
+                  <Ionicons name="add" size={20} color={Colors.primary} />
+                  <Text style={styles.addButtonText}>Add leave</Text>
                 </>
               )}
-            </TouchableOpacity>
+            </Pressable>
           </View>
 
+          {/* Leave list */}
           <View style={styles.listHeader}>
-            <Text style={styles.sectionTitle}>My Leaves</Text>
-            <Text style={styles.leaveCount}>
-              {leaves.length} Total
-            </Text>
+            <Text style={styles.listTitle}>My leaves</Text>
+
+            <View style={styles.countPill}>
+              <Text style={styles.countText}>{leaves.length}</Text>
+            </View>
           </View>
 
-          {leavesLoading ? (
+          {leavesLoading && leaves.length === 0 ? (
             <ActivityIndicator
               size="large"
               color={Colors.secondary}
               style={styles.loader}
             />
-          ) : leaves.length === 0 ? (
+          ) : sortedLeaves.length === 0 ? (
             <View style={styles.emptyContainer}>
               <Ionicons
                 name="calendar-clear-outline"
-                size={42}
+                size={38}
                 color={Colors.textMuted}
               />
-              <Text style={styles.emptyTitle}>No Leaves Added</Text>
+              <Text style={styles.emptyTitle}>No leaves added</Text>
               <Text style={styles.emptySubtitle}>
-                Your temporary leaves will appear here.
+                Your time off will appear here.
               </Text>
             </View>
           ) : (
-            <FlatList
-              data={leaves}
-              keyExtractor={(item) => item._id}
-              renderItem={renderLeave}
-              scrollEnabled={false}
-            />
+            sortedLeaves.map(renderLeave)
           )}
         </ScrollView>
       </KeyboardAvoidingView>
@@ -362,211 +498,393 @@ const LeaveModal = ({ navigation }) => {
   );
 };
 
+export default LeaveModal;
+
+// ---------------------------------------------------------------------------
+// Styles
+// ---------------------------------------------------------------------------
+
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
+    flex: 1,
+    backgroundColor: Colors.primary,
+  },
+
+  body: {
     flex: 1,
     backgroundColor: Colors.background,
   },
+
+  // Header
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingVertical: 16,
-    backgroundColor: Colors.surface,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    backgroundColor: Colors.primary,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: Colors.borderDark,
   },
+
   backButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: Colors.surfaceSecondary,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.surfaceDark,
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   headerText: {
-    marginLeft: 13,
+    marginLeft: 14,
   },
+
   headerTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: Colors.text,
+    color: Colors.textLight,
+    fontSize: 19,
+    fontWeight: '800',
   },
+
   headerSubtitle: {
+    color: Colors.accent,
     fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 3,
+    marginTop: 2,
   },
+
   content: {
-    padding: 18,
-    paddingBottom: 35,
+    padding: 16,
+    paddingBottom: 40,
   },
-  formCard: {
+
+  // Form card
+  card: {
     backgroundColor: Colors.surface,
     borderRadius: 18,
-    padding: 18,
     borderWidth: 1,
     borderColor: Colors.border,
+    padding: 16,
   },
-  sectionTitle: {
+
+  cardTitle: {
+    color: Colors.text,
     fontSize: 17,
-    fontWeight: '700',
-    color: Colors.text,
+    fontWeight: '800',
   },
-  sectionSubtitle: {
-    fontSize: 13,
+
+  label: {
     color: Colors.textSecondary,
-    marginTop: 5,
-    marginBottom: 20,
-  },
-  inputLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
+    marginTop: 16,
     marginBottom: 8,
-    marginTop: 13,
   },
-  inputContainer: {
-    minHeight: 49,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.background,
+
+  // Date chips
+  dateRow: {
+    gap: 8,
+    paddingRight: 8,
+  },
+
+  dateChip: {
+    width: 58,
+    paddingVertical: 10,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 11,
-    paddingHorizontal: 13,
-  },
-  input: {
-    flex: 1,
-    fontSize: 14,
-    color: Colors.text,
-    marginLeft: 10,
-    paddingVertical: 10,
-  },
-  timeRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  timeColumn: {
-    flex: 1,
-  },
-  reasonContainer: {
-    minHeight: 85,
-    alignItems: 'flex-start',
-    paddingVertical: 10,
-  },
-  reasonInput: {
-    flex: 1,
-    width: '100%',
-    fontSize: 14,
-    color: Colors.text,
-    minHeight: 65,
-  },
-  addButton: {
-    height: 50,
-    backgroundColor: Colors.primary,
-    borderRadius: 12,
-    marginTop: 22,
-    flexDirection: 'row',
+    backgroundColor: Colors.background,
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
   },
-  addButtonText: {
-    color: Colors.white,
-    fontSize: 15,
-    fontWeight: '700',
+
+  dateChipSelected: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
   },
-  disabledButton: {
-    opacity: 0.6,
+
+  dateWeekday: {
+    color: Colors.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
   },
-  listHeader: {
+
+  dateDay: {
+    color: Colors.text,
+    fontSize: 20,
+    fontWeight: '800',
+    marginVertical: 2,
+  },
+
+  dateDaySelected: {
+    color: Colors.accent,
+  },
+
+  dateMonth: {
+    color: Colors.textMuted,
+    fontSize: 11,
+  },
+
+  dateTextSelected: {
+    color: Colors.textLight,
+  },
+
+  // Full day switch
+  switchRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 28,
-    marginBottom: 13,
+    marginTop: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    backgroundColor: Colors.background,
+    borderRadius: 12,
   },
-  leaveCount: {
-    fontSize: 12,
-    color: Colors.secondary,
+
+  switchTitle: {
+    color: Colors.text,
+    fontSize: 14,
     fontWeight: '700',
   },
+
+  switchHint: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    marginTop: 2,
+  },
+
+  // Times
+  timePair: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+
+  timeField: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+
+  timeFieldActive: {
+    borderColor: Colors.secondary,
+    borderWidth: 2,
+  },
+
+  timeFieldDisabled: {
+    opacity: 0.5,
+  },
+
+  timeFieldLabel: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+
+  timeFieldValue: {
+    color: Colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+
+  optionsBox: {
+    backgroundColor: Colors.background,
+    borderRadius: 14,
+    padding: 10,
+    marginTop: 10,
+  },
+
+  optionsScroll: {
+    maxHeight: 150,
+  },
+
+  optionsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+
+  optionChip: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+  },
+
+  optionChipSelected: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+
+  optionChipDisabled: {
+    opacity: 0.3,
+  },
+
+  optionText: {
+    color: Colors.text,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+
+  optionTextSelected: {
+    color: Colors.accent,
+  },
+
+  // Reason
+  reasonInput: {
+    minHeight: 74,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    color: Colors.text,
+    fontSize: 14,
+  },
+
+  formError: {
+    color: Colors.error,
+    fontSize: 13,
+    marginTop: 12,
+  },
+
+  addButton: {
+    height: 50,
+    backgroundColor: Colors.accent,
+    borderRadius: 13,
+    marginTop: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+
+  addButtonText: {
+    color: Colors.primary,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+
+  disabledButton: {
+    opacity: 0.6,
+  },
+
+  // List
+  listHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 26,
+    marginBottom: 12,
+    gap: 8,
+  },
+
+  listTitle: {
+    color: Colors.text,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+
+  countPill: {
+    minWidth: 24,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 7,
+  },
+
+  countText: {
+    color: Colors.accent,
+    fontSize: 11,
+    fontWeight: '800',
+  },
+
   leaveCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: Colors.surface,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: Colors.border,
-    padding: 15,
-    marginBottom: 11,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    padding: 12,
+    marginBottom: 10,
   },
-  leaveInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
+
   leaveIcon: {
-    width: 43,
-    height: 43,
+    width: 42,
+    height: 42,
     borderRadius: 12,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
+
   leaveDetails: {
-    marginLeft: 12,
     flex: 1,
+    marginLeft: 12,
   },
+
   leaveDate: {
+    color: Colors.text,
     fontSize: 14,
     fontWeight: '700',
-    color: Colors.text,
   },
+
   leaveTime: {
+    color: Colors.secondary,
     fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 4,
+    fontWeight: '600',
+    marginTop: 3,
   },
+
   leaveReason: {
+    color: Colors.textSecondary,
     fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 4,
+    marginTop: 3,
   },
+
   deleteButton: {
     width: 38,
     height: 38,
-    borderRadius: 10,
-    backgroundColor: '#FCEEEE',
+    borderRadius: 19,
+    backgroundColor: '#FBEDED',
     alignItems: 'center',
     justifyContent: 'center',
     marginLeft: 8,
   },
+
   loader: {
     marginTop: 30,
   },
+
   emptyContainer: {
     backgroundColor: Colors.surface,
-    borderRadius: 15,
-    padding: 28,
-    alignItems: 'center',
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
+    padding: 26,
+    alignItems: 'center',
   },
+
   emptyTitle: {
+    color: Colors.text,
     fontSize: 15,
     fontWeight: '700',
-    color: Colors.text,
-    marginTop: 12,
+    marginTop: 10,
   },
+
   emptySubtitle: {
-    fontSize: 12,
     color: Colors.textSecondary,
-    marginTop: 5,
+    fontSize: 12,
+    marginTop: 4,
     textAlign: 'center',
   },
 });
-
-export default LeaveModal;
