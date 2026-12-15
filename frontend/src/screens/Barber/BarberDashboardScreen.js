@@ -326,7 +326,7 @@ export default function BarberDashboardScreen({ navigation }) {
             )}
 
             <View style={styles.quickRow}>
-              <QuickButton icon="stats-chart-outline" label="View stats" onPress={() => navigation.navigate('Stats')} />
+              <QuickButton icon="stats-chart-outline" label="View stats" onPress={() => navigation.navigate('BarberStatistics')} />
               <QuickButton icon="star-outline" label="Reviews" onPress={() => navigation.navigate('Reviews')} />
             </View>
           </>

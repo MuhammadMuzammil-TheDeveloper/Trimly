@@ -15,6 +15,7 @@ import BookingRequestDetailsScreen from '../screens/Barber/BookingRequestDetails
 import BarberScheduleScreen from '../screens/Barber/BarberScheduleScreen';
 import UpdatePasswordScreen from '../screens/Auth/UpdatePasswordScreen';
 import BarberReviewsScreen from '../screens/Barber/BarberReviewsScreen';
+import StatisticsScreen from '../screens/shared/statistics/StatisticsScreen';
 import NotificationsScreen from '../screens/shared/notifications/NotificationsScreen';
 
 import Colors from '../constants/Colors';
@@ -143,6 +144,7 @@ const BarberNavigator = () => {
         <RootStack.Screen name="BookingRequestDetails" component={BookingRequestDetailsScreen} />
         <RootStack.Screen name="LeaveModal" component={LeaveModal} options={{ presentation: 'modal' }} />
         <RootStack.Screen name="Reviews" component={BarberReviewsScreen} />
+        <RootStack.Screen name="BarberStatistics" component={StatisticsScreen} />
       </RootStack.Navigator>
 
       <IncomingRequestBanner />

@@ -332,7 +332,7 @@ export default function BarberProfileScreen({ navigation }) {
               icon="trending-up-outline"
               title="Personal Statistics"
               description="Appointments, performance and earnings"
-              onPress={() => showComingSoon('Personal Statistics')}
+              onPress={() => navigation.getParent()?.navigate('BarberStatistics')}
             />
 
             <View style={styles.divider} />

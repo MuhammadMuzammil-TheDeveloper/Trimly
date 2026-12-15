@@ -209,6 +209,14 @@ const OwnerBarberDetailsScreen = () => {
         </View>
       </View>
 
+      {renderSectionTitle('Performance', 'View statistics', () =>
+        navigation.navigate('OwnerBarberStatistics', {
+          barberProfileId,
+          branchId: branch?._id || branch,
+          barberName: name,
+        })
+      )}
+
       <View style={styles.statsCard}>
         <View style={styles.statItem}>
           <Text style={styles.statValue}>

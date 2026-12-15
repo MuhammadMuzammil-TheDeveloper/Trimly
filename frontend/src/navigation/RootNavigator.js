@@ -18,6 +18,7 @@ import OwnerTabNavigator from './OwnerTabNavigator';
 
 import useAuthStore from '../store/useAuthStore';
 import useNotificationStore from '../store/useNotificationStore';
+import usePushNotificationHandler from '../hooks/usePushNotificationHandler';
 
 import PaymentScreen from '../screens/Customer/Bookings/PaymentScreen';
 import BookingConfirmationScreen from '../screens/Customer/Bookings/BookingConfirmationScreen';
@@ -39,6 +40,9 @@ const RootNavigator = () => {
   useEffect(() => {
     restoreSession();
   }, [restoreSession]);
+
+  // Handle push taps / foreground pushes (booking, expiry, payment updates)
+  usePushNotificationHandler();
 
   // Fetch unread notifications
   useEffect(() => {

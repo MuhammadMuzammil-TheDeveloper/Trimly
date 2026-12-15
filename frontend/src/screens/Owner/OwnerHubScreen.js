@@ -13,6 +13,7 @@ import {
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
 
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
@@ -144,6 +145,7 @@ const ErrorState = ({ message, onRetry }) => (
 
 const OwnerHubScreen = () => {
   const user = useAuthStore((state) => state.user);
+  const navigation = useNavigation();
 
   const {
     schedule,
@@ -231,6 +233,15 @@ const OwnerHubScreen = () => {
               color={Colors.accent}
             />
           </View>
+
+          <Pressable
+            style={styles.analyticsLink}
+            onPress={() => navigation.navigate('OwnerAnalytics')}
+          >
+            <Ionicons name="stats-chart-outline" size={16} color={Colors.accent} />
+            <Text style={styles.analyticsLinkText}>Salon statistics</Text>
+            <Ionicons name="chevron-forward" size={14} color={Colors.accent} />
+          </Pressable>
         </View>
 
         {/* Today's Schedule */}
@@ -485,6 +496,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     paddingVertical: 8,
     marginTop: 13,
+  },
+  analyticsLink: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: Colors.surfaceDarkSecondary,
+    borderRadius: 20,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginTop: 10,
+  },
+  analyticsLinkText: {
+    color: Colors.accent,
+    fontSize: 13,
+    fontWeight: '600',
   },
   onlineDot: {
     width: 6,

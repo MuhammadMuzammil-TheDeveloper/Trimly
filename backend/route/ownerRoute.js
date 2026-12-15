@@ -19,7 +19,9 @@ import {
   SubstituteBarberBooking,
   RegisterSalon,
   UpdateSalonPolicy,
-  GetOwnerSalons
+  GetOwnerSalons,
+  GetSalonStatistics,
+  GetBarberStatistics,
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
@@ -46,6 +48,7 @@ import {
   setBarberUnavailabilitySchema,
   substituteBookingSchema,
 } from "../validation/owner/barberManagementValidation.js";
+import { ownerStatisticsQuerySchema } from "../validation/statistics/statisticsValidation.js";
 import { listServicesQuerySchema, createServiceSchema, updateServiceSchema, serviceIdParamSchema} from "../validation/owner/ownerServiceValidation.js";
 
 const router = express.Router();
@@ -75,6 +78,10 @@ router.put("/barbers/:barberProfileId/schedule", validateParams(barberProfileIdP
 
 // Barber List With Pagination
 router.get("/barbers", validateQuery(listBarbersQuerySchema), GetBarbersList);
+
+// Statistics (branchId required in query)
+router.get("/statistics", validateQuery(ownerStatisticsQuerySchema), GetSalonStatistics);
+router.get("/barbers/:barberProfileId/statistics", validateParams(barberProfileIdParamSchema), validateQuery(ownerStatisticsQuerySchema), GetBarberStatistics);
 
 // Get Barber Details
 router.get("/barbers/:barberProfileId", validateParams(barberProfileIdParamSchema), GetBarberDetail);

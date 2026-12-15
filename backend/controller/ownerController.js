@@ -1,6 +1,7 @@
 import * as scheduleRequestService from "../services/barber/barberScheduleRequestService.js";
 import * as ownerSetScheduleService from "../services/owner/ownerSetScheduleService.js";
 import * as ownerSalonBarberService from "../services/owner/ownerSalonBarberService.js";
+import * as statisticsService from "../services/statistics/statisticsService.js";
 
 export const ReviewScheduleRequest = async (req, res) => {
   try {
@@ -871,5 +872,57 @@ export const GetOwnerSalons = async (req, res) => {
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },
     });
+  }
+};
+
+// Maps statistics service errors to the standard error envelope
+const sendStatisticsError = (res, error) => {
+  const map = {
+    BRANCH_NOT_FOUND: [404, "BRANCH_NOT_FOUND", "No salon found for this branch"],
+    BARBER_NOT_FOUND: [404, "BARBER_NOT_FOUND", "Barber not found"],
+    UNAUTHORIZED: [403, "FORBIDDEN", "You do not have access to this salon or barber"],
+  };
+  const [status, code, message] = map[error.message] || [
+    500,
+    "SERVER_ERROR",
+    "Internal server error",
+  ];
+  return res.status(status).json({ success: false, error: { code, message } });
+};
+
+export const GetSalonStatistics = async (req, res) => {
+  try {
+    const { branchId, period } = res.locals.validatedQuery;
+    const data = await statisticsService.getSalonStatistics(
+      req.user.id,
+      branchId,
+      period,
+    );
+    return res.status(200).json({
+      success: true,
+      message: "Salon statistics fetched successfully",
+      data,
+    });
+  } catch (error) {
+    return sendStatisticsError(res, error);
+  }
+};
+
+export const GetBarberStatistics = async (req, res) => {
+  try {
+    const { branchId, period } = res.locals.validatedQuery;
+    const data = await statisticsService.getOwnerBarberStatistics(
+      req.user.id,
+      branchId,
+      req.params.barberProfileId,
+      period,
+    );
+    return res.status(200).json({
+      success: true,
+      message: "Barber statistics fetched successfully",
+      data,
+    });
+  } catch (error) {
+    return sendStatisticsError(res, error);
   }
 };

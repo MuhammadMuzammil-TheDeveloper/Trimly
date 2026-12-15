@@ -4,6 +4,7 @@ import * as barberDashboardService from "../services/barber/barberDashboardServi
 import * as barberProfileService from "../services/barber/barberProfileService.js";
 import * as scheduleRequestService from "../services/barber/barberScheduleRequestService.js";
 import * as barberBreakService from "../services/barber/barberBreakService.js";
+import * as statisticsService from "../services/statistics/statisticsService.js";
 
 export const GetSchedule = async (req, res) => {
   try {
@@ -325,5 +326,31 @@ export const GetActiveBreak = async (req, res) => {
     if (error.message === "PROFILE_NOT_FOUND")
       return res.status(404).json({ success: false, message: "Profile not found" });
     return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+export const GetMyStatistics = async (req, res) => {
+  try {
+    const { period } = res.locals.validatedQuery || {};
+    const data = await statisticsService.getBarberStatistics(
+      req.user.id,
+      period,
+    );
+    return res.status(200).json({
+      success: true,
+      message: "Statistics fetched successfully",
+      data,
+    });
+  } catch (error) {
+    if (error.message === "PROFILE_NOT_FOUND") {
+      return res.status(404).json({
+        success: false,
+        error: { code: "PROFILE_NOT_FOUND", message: "Barber profile not found" },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };

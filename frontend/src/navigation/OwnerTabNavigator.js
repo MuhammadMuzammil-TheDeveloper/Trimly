@@ -14,7 +14,8 @@ import OwnerStaffScreen from '../screens/Owner/OwnerStaffScreen';
 // Hub screens
 import OwnerAppointmentsScreen from '../screens/Owner/Hub/OwnerAppointmentsScreen';
 import OwnerAppointmentsDetailsScreen from '../screens/Owner/Hub/OwnerAppointmentsDetailsScreen';
-import OwnerAnalyticsScreen from '../screens/Owner/Hub/OwnerAnalyticsScreen';
+import OwnerAnalyticsContainer from '../screens/Owner/Hub/OwnerAnalyticsContainer';
+import StatisticsScreen from '../screens/shared/statistics/StatisticsScreen';
 import OwnerReviewsScreen from '../screens/Owner/Hub/OwnerReviewsScreen';
 import OwnerWalkInScreen from '../screens/Owner/Hub/OwnerWalkInScreen';
 import OwnerStoreHoursScreen from '../screens/Owner/Hub/OwnerStoreHoursScreen';
@@ -77,7 +78,7 @@ const OwnerTabNavigator = () => (
     {/* Hub navigation */}
     <Stack.Screen name="OwnerAppointments" component={OwnerAppointmentsScreen} />
     <Stack.Screen name="OwnerAppointmentDetails" component={OwnerAppointmentsDetailsScreen} />
-    <Stack.Screen name="OwnerAnalytics" component={OwnerAnalyticsScreen} />
+    <Stack.Screen name="OwnerAnalytics" component={OwnerAnalyticsContainer} />
     <Stack.Screen name="OwnerReviews" component={OwnerReviewsScreen} />
     <Stack.Screen name="OwnerWalkIn" component={OwnerWalkInScreen} />
     <Stack.Screen name="OwnerStoreHours" component={OwnerStoreHoursScreen} />
@@ -87,6 +88,7 @@ const OwnerTabNavigator = () => (
 
     {/* Staff management navigation */}
     <Stack.Screen name="OwnerBarberDetails" component={OwnerBarberDetailsScreen} />
+    <Stack.Screen name="OwnerBarberStatistics" component={StatisticsScreen} />
     <Stack.Screen name="OwnerBarberBookings" component={OwnerBarberBookingsScreen} />
     <Stack.Screen name="OwnerAddBarber" component={AddBarberModal} options={{ presentation: 'modal' }} />
     <Stack.Screen name="OwnerBarberSchedule" component={BarberScheduleModal} options={{ presentation: 'modal' }} />
