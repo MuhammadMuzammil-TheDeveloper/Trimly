@@ -241,7 +241,11 @@ const calculateAvailableSlots = async (
   const now = new Date();
 
   const busyBookings = bookings.filter((booking) => {
-    if (!blockingStatusIds.has(String(booking.statusId))) {
+    // findBookingsForDate populates statusId, so compare its _id (fall back to
+    // the raw value in case a caller passes unpopulated bookings).
+    const bookingStatusId = String(booking.statusId?._id ?? booking.statusId);
+
+    if (!blockingStatusIds.has(bookingStatusId)) {
       return false;
     }
 

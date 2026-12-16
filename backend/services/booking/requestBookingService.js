@@ -3,9 +3,25 @@ import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as serviceRepository from "../../repository/serviceRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
+import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import Status from "../../model/statusModel.js";
 import mongoose from "mongoose";
 import { getIO } from "../../config/socket.js";
+
+const DAYS_OF_WEEK = [
+  "SUNDAY",
+  "MONDAY",
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+  "SATURDAY",
+];
+
+const timeToMinutes = (time) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+};
 
 export const requestBookingWithTimer = async (customerId, payload) => {
   const { barberProfileId, serviceIds, date, startTime } = payload;
@@ -84,6 +100,41 @@ export const requestBookingWithTimer = async (customerId, payload) => {
 
   const bookingDate = new Date(`${date}T00:00:00.000Z`);
   const bookingDateEnd = new Date(bookingDate.getTime() + 24 * 60 * 60 * 1000);
+
+  // Weekly schedule validation (working day, working hours, scheduled break).
+  // Uses the service end (start + total duration, WITHOUT the cleanup buffer),
+  // the same end the available-slots API uses when it offers a slot, so a slot
+  // the customer was shown is never rejected here.
+  const dayOfWeek = DAYS_OF_WEEK[bookingDate.getUTCDay()];
+  const schedule = await barberScheduleRepository.findScheduleByDay(
+    barberProfileId,
+    dayOfWeek,
+  );
+
+  if (!schedule || schedule.isWorkingDay === false) {
+    throw new Error("BARBER_NOT_WORKING_THIS_DAY");
+  }
+
+  const scheduleStartMin = timeToMinutes(schedule.startTime);
+  const scheduleEndMin = timeToMinutes(schedule.endTime);
+  const serviceStartMin = startHour * 60 + startMin;
+  const serviceEndMin = serviceStartMin + totalDuration;
+
+  if (serviceStartMin < scheduleStartMin || serviceEndMin > scheduleEndMin) {
+    throw new Error("OUTSIDE_WORKING_HOURS");
+  }
+
+  if (schedule.breakStart && schedule.breakEnd) {
+    const scheduleBreakStartMin = timeToMinutes(schedule.breakStart);
+    const scheduleBreakEndMin = timeToMinutes(schedule.breakEnd);
+
+    if (
+      serviceStartMin < scheduleBreakEndMin &&
+      serviceEndMin > scheduleBreakStartMin
+    ) {
+      throw new Error("OVERLAPS_BREAK");
+    }
+  }
 
   // Pehle se calculate shuda values
   const bookingStartMin = startHour * 60 + startMin;

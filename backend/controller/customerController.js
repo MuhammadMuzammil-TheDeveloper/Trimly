@@ -14,8 +14,6 @@ import { getSuggestedSlots as getSuggestedSlotsService } from "../services/custo
 
 import { getNearbySalons as getNearbySalonsService } from "../services/customer/nearbySalonService.js";
 
-import { getAvailableSlots as getAvailableSlotsService } from "../services/customer/availableSlotsService.js";
-
 import { checkSlotAvailability as checkSlotAvailabilityService } from "../services/customer/checkSlotAvailabilityService.js";
 import { getBarberAvailabilityStatus as getBarberAvailabilityStatusService } from "../services/customer/barberAvailabilityStatusService.js";
 import { getBarberRating as getBarberRatingService } from "../services/customer/barberRatingService.js";
@@ -43,8 +41,6 @@ import {
 } from "../services/customer/barberService.js";
 
 import { getBarberAvailability } from "../services/customer/availabilityService.js";
-
-import { getAvailableDates as getAvailableDatesService } from "../services/customer/availableDatesService.js";
 
 
 import {

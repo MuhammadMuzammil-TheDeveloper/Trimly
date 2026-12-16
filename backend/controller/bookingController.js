@@ -124,6 +124,37 @@ export const createCustomerBooking = async (req, res) => {
       });
     }
 
+    if (error.message === "BARBER_NOT_WORKING_THIS_DAY") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "BARBER_NOT_WORKING_THIS_DAY",
+          message: "Barber is not working on the selected day.",
+        },
+      });
+    }
+
+    if (error.message === "OUTSIDE_WORKING_HOURS") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "OUTSIDE_WORKING_HOURS",
+          message: "Selected time is outside the barber's working hours.",
+        },
+      });
+    }
+
+    if (error.message === "OVERLAPS_BREAK") {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: "OVERLAPS_BREAK",
+          message:
+            "Selected time overlaps the barber's scheduled break. Please choose another time.",
+        },
+      });
+    }
+
     if (error.message === "SLOT_NOT_AVAILABLE") {
       return res.status(409).json({
         success: false,
