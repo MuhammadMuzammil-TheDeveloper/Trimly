@@ -36,7 +36,7 @@ export const cancelBooking = async (userId, bookingId, payload = {}) => {
     throw createError("Completed booking cannot be cancelled", 409);
 
   if (
-    !["PENDING", "PENDING_BARBER", "PENDING_CUSTOMER", "CONFIRMED"].includes(
+    !["PENDING", "PENDING_BARBER", "PENDING_CUSTOMER", "PENDING_BARBER_APPROVAL", "CONFIRMED"].includes(
       currentStatus,
     )
   ) {

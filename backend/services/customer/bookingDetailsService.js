@@ -153,6 +153,7 @@ export const fetchAvailableDates = async (barberId, serviceIds, days = 30) => {
   return {
     barberId,
     durationMinutes: context.serviceDurationMinutes,
+    bookingFlow: context.flow,
     availableDates,
   };
 };
@@ -169,6 +170,7 @@ export const fetchAvailableSlots = async (barberId, date, serviceIds) => {
     barberId,
     date,
     durationMinutes: context.serviceDurationMinutes,
+    bookingFlow: context.flow,
     availableSlots: day.availableSlots,
     blockedPeriods: day.blockedPeriods ?? [],
   };

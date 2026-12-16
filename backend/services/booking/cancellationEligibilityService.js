@@ -51,7 +51,7 @@ export const checkCancellationEligibility = async (
   } else if (status === "COMPLETED") {
     eligible = false;
     reason = "Completed booking cannot be cancelled";
-  } else if (!["PENDING", "CONFIRMED"].includes(status)) {
+  } else if (!["PENDING", "PENDING_BARBER_APPROVAL", "CONFIRMED"].includes(status)) {
     eligible = false;
     reason = "Booking cannot be cancelled in its current status";
   }

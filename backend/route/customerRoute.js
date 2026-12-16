@@ -45,6 +45,7 @@ import {
   getServicePrice,
   getBarberRating,
   getBarberAvailabilityStatus,
+  createBreakReminder,
   getAvailableDates,
   getAvailableSlots,
   checkSlotAvailability,
@@ -146,6 +147,12 @@ router.get(
   "/barbers/:barberId/availability-status",
   authenticate,
   getBarberAvailabilityStatus,
+);
+
+router.post(
+  "/barbers/:barberId/break-reminder",
+  authenticate,
+  createBreakReminder,
 );
 
 router.get(

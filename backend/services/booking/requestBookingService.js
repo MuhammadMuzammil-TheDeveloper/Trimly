@@ -5,6 +5,13 @@ import * as serviceRepository from "../../repository/serviceRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import Status from "../../model/statusModel.js";
+import * as paymentFlow from "./offPeakBookingService.js";
+import {
+  getBookingFlow,
+  getKarachiNow,
+  leaveWindowsOn,
+  overlapsLeave,
+} from "./bookingFlowService.js";
 import mongoose from "mongoose";
 import { getIO } from "../../config/socket.js";
 import {
@@ -61,6 +68,19 @@ export const requestBookingWithTimer = async (customerId, payload) => {
   const barber =
     await barberProfileRepository.findBarberProfile(barberProfileId);
   if (!barber) throw new Error("BARBER_NOT_FOUND");
+
+  // A barber who is on a break right now takes no requests at all.
+  const now = getKarachiNow();
+  const [runningBreak] = await barberBreakRepository.findActiveBreaksForProfiles(
+    [barber._id],
+    now.date,
+    now.time,
+  );
+  if (runningBreak) {
+    const error = new Error("BARBER_ON_BREAK_NOW");
+    error.details = { endTime: runningBreak.endTime };
+    throw error;
+  }
 
   if (barber.unavailableFrom && barber.unavailableTo) {
     const fromStr = new Date(barber.unavailableFrom).toISOString().slice(0, 10);
@@ -172,6 +192,33 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     throw new Error("BARBER_ON_BREAK");
   }
 
+  const { flow, offPeakDate, leaves } = await getBookingFlow(barber);
+
+  if (
+    overlapsLeave(leaveWindowsOn(leaves, date), serviceStartMin, serviceEndMin)
+  ) {
+    throw new Error("BARBER_ON_LEAVE");
+  }
+
+  const isOffPeak = flow === "OFF_PEAK";
+  if (isOffPeak) {
+    if (barber.isAvailable === false) {
+      throw new Error("BARBER_UNAVAILABLE_ON_DATE");
+    }
+    if (date !== offPeakDate) {
+      const error = new Error("OFF_PEAK_DATE_NOT_ALLOWED");
+      error.details = { date: offPeakDate };
+      throw error;
+    }
+    const startsAt = paymentFlow.getAppointmentTime(date, startTime);
+    if (
+      startsAt.getTime() - Date.now() <=
+      paymentFlow.OFF_PEAK_CUTOFF_MINUTES * 60 * 1000
+    ) {
+      throw new Error("OFF_PEAK_TOO_SOON");
+    }
+  }
+
   const conflicts = await bookingRepository.findOverlappingBookings({
     barberUserId: barber.userId,
     dateStart: bookingDate,
@@ -183,6 +230,56 @@ export const requestBookingWithTimer = async (customerId, payload) => {
   const activeConflict = conflicts.some((c) =>
     isBlockingStatus(c.statusId?.name, c.holdExpiresAt),
   );
+
+  const depositAmount = totalAmount * 0.3;
+
+  if (isOffPeak) {
+    // Paid slots are never queued: the slot is either free or taken.
+    if (activeConflict) throw new Error("SLOT_NOT_AVAILABLE");
+
+    let offPeak;
+    try {
+      offPeak = await paymentFlow.createPaidOffPeakBooking({
+        customerId,
+        barberId: barber.userId,
+        branchId: barber.currentBranchId,
+        bookingDate,
+        startTime,
+        endTime,
+        services: servicesSnapshot,
+        totalAmount,
+        depositAmount,
+        bufferMinutes: BUFFER_MINUTES,
+        exceedsWorkingHours,
+      });
+    } catch (error) {
+      if (error.code === 11000) throw new Error("SLOT_NOT_AVAILABLE");
+      throw error;
+    }
+
+    return {
+      bookingId: offPeak._id,
+      appointmentCode: offPeak.appointmentCode,
+      customerId,
+      barberId: barber.userId,
+      branchId: barber.currentBranchId,
+      services: servicesSnapshot,
+      date,
+      startTime,
+      endTime,
+      totalDuration,
+      blockedDuration: totalBlockedDuration,
+      bufferMinutes: BUFFER_MINUTES,
+      totalAmount,
+      depositAmount,
+      holdExpiresAt: null,
+      exceedsWorkingHours,
+      bookingFlow: "OFF_PEAK",
+      status: "PENDING_BARBER_APPROVAL",
+      message:
+        "Deposit paid. The barber will confirm at least 1 hour before your appointment.",
+    };
+  }
 
   if (activeConflict) {
     const queueService = await import("./queueService.js");
@@ -207,7 +304,6 @@ export const requestBookingWithTimer = async (customerId, payload) => {
   }
 
   const holdExpiresAt = new Date(Date.now() + 2 * 60 * 1000);
-  const depositAmount = totalAmount * 0.3;
 
   let booking;
   try {

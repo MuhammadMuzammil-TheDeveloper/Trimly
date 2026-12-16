@@ -114,23 +114,32 @@ A queued request also returns `201`, but with `queued: true`, `queueId`, `positi
 
 ## 3. Non-working-hours (off-peak) flow
 
-**Status: Pending.** The business rule is defined, the endpoints exist, but the implementation is being repaired and will be documented in detail once it is fixed.
+**Status: Implemented** (2026-12-16, tests: `offPeak.test.js`). Payment is mocked.
 
-Business rule (from `Trimly.md`):
+### 3.1 Which flow applies
 
-- Customers can book advance slots for the next operating day by paying the 30% deposit immediately.
-- The 2-minute and 3-minute timers are bypassed.
-- The barber accepts or rejects before the appointment, no later than 1 hour before the start time.
-- A rejection creates a refund record for the deposit. No response by the 1-hour mark auto-cancels the booking with a refund record (cron).
+The backend decides from the barber's situation **at the moment of booking** (`services/booking/bookingFlowService.js`). The app calls the same `POST /api/bookings` in every case.
 
-Existing endpoints:
+| Situation when booking | Flow |
+| --- | --- |
+| Barber on duty (any date, today or later) | Timer flow (section 2) |
+| Before duty, after duty or on a day off | Off-peak: only the next duty day |
+| Barber on temporary leave right now | Off-peak: the first day with duty time left after the leave |
+| Barber on a break right now | Refused: `BARBER_ON_BREAK_NOW` (section 11) |
 
-| Method | Path | Role |
-| --- | --- | --- |
-| `POST` | `/api/bookings/off-peak` | Customer |
-| `PATCH` | `/api/bookings/:bookingId/off-peak-respond` | Barber (`action: ACCEPT or REJECT`, `reason` required on reject) |
+Temporary leave (`barberLeave`) also removes the slots inside it in both flows (`BARBER_ON_LEAVE`).
 
-The mobile app does not call these endpoints yet. Payment stays mocked.
+### 3.2 Steps
+
+1. In off-peak, `available-dates` returns only the next duty date and both slot APIs carry `bookingFlow: "OFF_PEAK"`. Slots starting within 60 minutes are not offered.
+2. `POST /api/bookings` saves the booking (`PENDING_BARBER_APPROVAL`) and a mock 30% payment together. If the payment cannot be saved, the booking is removed. A taken slot is `SLOT_NOT_AVAILABLE`; there is no queue.
+3. The barber gets an `OFF_PEAK_REQUEST` notification and answers with the normal accept and reject routes (`/off-peak-respond` still works), at least 60 minutes before the start.
+4. Accept: `CONFIRMED`, confirmation notification and 1-hour reminder.
+5. Reject: `REJECTED`, slot released, refund record, customer notified.
+6. No answer 60 minutes before the start: cron cancels, creates a refund record and notifies the customer.
+7. Customer cancels (before or after acceptance): **no refund**. `calculate-refund` returns 0 for off-peak bookings.
+
+Errors: `OFF_PEAK_DATE_NOT_ALLOWED` (`details.date`), `OFF_PEAK_TOO_SOON`, `BARBER_ON_LEAVE`, `BARBER_UNAVAILABLE_ON_DATE`.
 
 ---
 
@@ -291,7 +300,7 @@ The cron job cancels unanswered reschedule requests when `holdExpiresAt` passes 
 
 Rules:
 
-- Cancellable statuses in the cancel endpoint: `PENDING`, `PENDING_BARBER`, `PENDING_CUSTOMER`, `CONFIRMED`.
+- Cancellable statuses in the cancel endpoint: `PENDING`, `PENDING_BARBER`, `PENDING_CUSTOMER`, `PENDING_BARBER_APPROVAL`, `CONFIRMED`. A customer cancelling an off-peak booking gets no refund.
 - Not cancellable once the appointment start time has passed.
 - Within 60 minutes of the start, the stored reason is prefixed with `LATE_CANCEL:`.
 - Cancelling sets the status to `CANCELLED`, stores the reason and deactivates the booking. This service does **not** create a refund record.
@@ -331,7 +340,8 @@ Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and dis
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/api/bookings` | Request a booking (working hours) or join the queue. |
-| `POST` | `/api/bookings/off-peak` | Off-peak booking (**Pending**). |
+| `POST` | `/api/bookings/off-peak` | Same handler as `POST /api/bookings`. |
+| `POST` | `/api/customer/barbers/:barberId/break-reminder` | Notify me when the running break ends. |
 | `GET` | `/api/bookings` | List my bookings. |
 | `GET` | `/api/bookings/upcoming` | Upcoming bookings. |
 | `GET` | `/api/bookings/past` | Past bookings. |
@@ -375,7 +385,7 @@ Barber errors: `BOOKING_NOT_FOUND` (404), `INVALID_STATE` (400), `TIMER_EXPIRED`
 | --- | --- |
 | Slot consolidation (sections 4.2 to 4.5) | Implemented. Tests: `slotConsolidation.test.js`, `availableSlotsBlocking.test.js`, `requestBookingSchedule.test.js`. |
 | Break phase (section 11) | Implemented (2026-12-16): booking checks, later-today breaks, cancel and today's list, duty checks, buffer rule, unavailable slots, owner policy validation and update fix, socket events, queue promotion check. Tests: `barberBreak.test.js`, `ownerBreakPolicy.test.js`. |
-| Off-peak repair (section 3) | Pending. Payment remains mocked. |
+| Off-peak repair (section 3) | Implemented (2026-12-16). Tests: `offPeak.test.js`. |
 | Queue rework (section 5.2) | Planned, not yet scheduled. |
 | Barber dashboard hourly timeline slots | Unchanged for now (separate logic in `barberDashboardService.js`). |
 
@@ -389,8 +399,8 @@ Every phase follows the same steps: read the code and report gaps, agree the rul
 | 2 | Weekly schedule validation on booking creation | Done |
 | 3 | Slot consolidation, closing-time overshoot, shared config | Done |
 | 4 | Barber breaks | Done |
-| 5 | Off-peak flow (broken payment record, no barber notification, no validation, reject path) | Next |
-| 6 | Queue (held-slot visibility, promotion delay, fairness, `QUEUE_FULL` mapping, wrong socket room, flag for promoted bookings) | Pending |
+| 5 | Off-peak flow, break-now refusal, break reminder, temporary leave check | Done |
+| 6 | Queue (held-slot visibility, promotion delay, fairness, `QUEUE_FULL` mapping, wrong socket room, flag for promoted bookings, leave check) | Next |
 | 7 | Barber reschedule (shared conflict rules, timers, refunds on reject) | Pending |
 | 8 | Cancellation and refunds (rules from `Trimly.md`, refund records, edge cases) | Pending |
 | 9 | Payment and confirmation (mock JazzCash, deposit, hold expiry, accept / reject / no-show / complete transitions) | Pending |
@@ -459,6 +469,13 @@ Other routes:
 | Queue promotion (cron) | Not promoted when the service overlaps a break. The customer is not informed yet (queue phase). |
 | Barber dashboard timeline | Shows breaks as `ON_BREAK` (unchanged). |
 
+### 11.3a While a break is running
+
+- Every new booking for that barber, for any slot or date, is refused with `BARBER_ON_BREAK_NOW` (409): "Barber is on break. Please book after HH:MM." Queued customers are not promoted meanwhile.
+- A break booked for later changes nothing until it starts; only its own slots are unavailable.
+- In the app the barber is still listed, marked "on break", and cannot be opened.
+- `POST /api/customer/barbers/:barberId/break-reminder` saves one `BREAK_OVER` notification per customer and break, sent when the break ends (at once when ended early). Response `201`: `{ endTime, alreadySet }`. Error `NOT_ON_BREAK` (409). For this type the notification's `bookingId` holds the break id and `data.barberProfileId` identifies the barber.
+
 ### 11.4 Real-time events (Socket.IO)
 
 Both events are broadcast to every connected, authenticated client; the app filters by `barberProfileId` or `branchId`. `break-started` is also sent when a later break is booked (check `startTime`).
@@ -478,7 +495,8 @@ A break that simply runs out sends no event; the app already knows `endTime` and
 
 - Breaks can only be booked for today.
 - Existing bookings are never moved or cancelled by a break; the break is refused instead.
-- Barber reschedule does not check breaks yet (reschedule phase).
+- Barber reschedule does not check breaks or temporary leave yet (reschedule phase).
+- Queue promotion does not check temporary leave, and the timer flow does not refuse a start time that has already passed today (queue phase).
 - The weekly scheduled break is on hold pending a team decision. It is unchanged: its slots are still hidden, the buffer still counts against it, and it does not use the daily limit.
 - The socket events are broadcast to everyone for now.
 
@@ -501,6 +519,11 @@ Tested once, after all backend phases are done.
 | 7 | Take breaks until the daily limit is used up. | The next break is refused. |
 | 8 | Next day, open the break screen again. | The full limit is available; unused minutes do not carry over. |
 | 9 | Try a break on a day off or after duty hours. | Refused. |
+| 10 | After duty hours, open a barber. | Only the next duty date is offered. |
+| 11 | Book that slot. | Booking is paid at once and waits for the barber; the barber can accept or reject it. |
+| 12 | Cancel that booking as the customer. | Cancelled, no refund. |
+| 13 | Barber takes a temporary leave for two hours. | Those slots disappear. |
+| 14 | While a break runs, try to book that barber. | Refused with "book after HH:MM". |
 
 Booking a later break, cancelling, ending early and the greyed break slots need the work in 12.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
 
@@ -513,7 +536,8 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | The 10-minute chip is always rejected (minimum is 15). | `components/Barber/BreakModal.js` | Remove the chip. |
 | No way to enter a custom duration such as 33 minutes. | `BreakModal.js` | Add a numeric input (15 to 60). |
 | Booking errors show a generic text because the app reads `data.message`. | `BookingReviewScreen.js`, `BookingDetailsScreen.js` | Read `data.error.message` first, then `data.message`. |
-| Every 409 shows "no longer available", hiding reasons such as a break overlap. | `BookingReviewScreen.js` | Show the server message. |
+| Every 409 shows "no longer available", hiding reasons such as a break or leave. | `BookingReviewScreen.js` | Show the server message. |
+| The booking screen does not say that an off-peak deposit is paid immediately and not refunded on cancel. | `BookingReviewScreen.js` | Show this before the customer confirms when `bookingFlow` is `OFF_PEAK`. |
 
 ### 12.3 New work in the app
 
@@ -530,3 +554,7 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | Loading indicator while available dates and slots load. Check the existing one covers both. | Ready |
 | Closing-time tooltip for slots with `endsAfterClosing: true`. | Ready |
 | Warning on the barber request screen when `exceedsWorkingHours` is true. | Ready |
+| Barber card: "On break (reason), back at HH:MM" from `currentBreak`; do not open the barber while it is set. | Ready |
+| "Set a reminder" button on that card (`break-reminder`). | Ready |
+| Handle notification types `OFF_PEAK_REQUEST`, `OFF_PEAK_REJECTED`, `OFF_PEAK_CANCELLED`, `BREAK_OVER` on tap. `BREAK_OVER` must not open a booking. | Ready |
+| Handle `OFF_PEAK_DATE_NOT_ALLOWED`, `OFF_PEAK_TOO_SOON`, `BARBER_ON_LEAVE`, `BARBER_ON_BREAK_NOW`. | Ready |

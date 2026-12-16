@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import mongoose from "mongoose";
+import "../onDutyClock.js";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 import BarberProfile from "../../model/barberProfileModel.js";

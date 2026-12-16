@@ -41,6 +41,7 @@ import {
 } from "../services/customer/barberService.js";
 
 import { getBarberAvailability } from "../services/customer/availabilityService.js";
+import { setBreakReminder } from "../services/customer/breakReminderService.js";
 
 
 import {
@@ -660,6 +661,32 @@ export const getBarberAvailabilityStatus = async (req, res) => {
   }
 };
 
+
+export const createBreakReminder = async (req, res) => {
+  try {
+    const data = await setBreakReminder(req.user.id, req.params.barberId);
+
+    return res.status(201).json({
+      success: true,
+      message: "We will notify you when the barber is back",
+      data,
+    });
+  } catch (error) {
+    if (["BARBER_NOT_FOUND", "NOT_ON_BREAK"].includes(error.message)) {
+      return res.status(error.statusCode).json({
+        success: false,
+        error: {
+          code: error.message,
+          message:
+            error.message === "NOT_ON_BREAK"
+              ? "The barber is not on a break right now"
+              : "Barber not found",
+        },
+      });
+    }
+    return handleError(res, error, "createBreakReminder");
+  }
+};
 
 export const getAvailableDates = async (req, res) => {
   try {

@@ -10,6 +10,8 @@ import * as bookingRepository from "../repository/bookingRepository.js";
 import * as barberProfileRepository from "../repository/barberProfileRepository.js";
 import * as barberBreakRepository from "../repository/barberBreakRepository.js";
 import { BUFFER_MINUTES } from "../config/bookingRules.js";
+import { getKarachiNow } from "../services/booking/bookingFlowService.js";
+import { notifyOffPeakCancelled } from "../services/notification/notificationService.js";
 
 export const startCronJobs = () => {
   cron.schedule("* * * * *", async () => {
@@ -99,6 +101,7 @@ export const startCronJobs = () => {
               statusId: getStatusId("PENDING", "REFUND"),
             });
           }
+          await notifyOffPeakCancelled(b);
         }
       }
 
@@ -240,6 +243,15 @@ export const startCronJobs = () => {
             const [h, m] = t.split(":").map(Number);
             return h * 60 + m;
           };
+          // A barber who is on a break right now gets no new requests.
+          const clock = getKarachiNow();
+          const running = await barberBreakRepository.findActiveBreaksForProfiles(
+            [barberProfile._id],
+            clock.date,
+            clock.time,
+          );
+          if (running.length > 0) continue;
+
           const dayBreaks = await barberBreakRepository.findBreaksByDate(
             barberProfile._id,
             slotDateStr,

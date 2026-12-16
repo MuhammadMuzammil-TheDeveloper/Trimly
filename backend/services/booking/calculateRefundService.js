@@ -51,7 +51,9 @@ export const calculateRefund = async (
     throw createError("Invalid booking deposit amount", 500);
   }
 
-  const refundPercentage = eligibility.eligible ? 100 : 0;
+  // An off-peak deposit is kept when the customer is the one who cancels.
+  const refundPercentage =
+    eligibility.eligible && !booking.isOffPeakBooking ? 100 : 0;
 
   const refundAmount = Number(
     (
@@ -70,7 +72,10 @@ export const calculateRefund = async (
     refundPercentage,
     estimatedRefundAmount: refundAmount,
     currency: "PKR",
-    reason: eligibility.reason,
+    reason:
+      eligibility.eligible && booking.isOffPeakBooking
+        ? "The deposit of an off-peak booking is not refunded when you cancel"
+        : eligibility.reason,
     message: eligibility.eligible
       ? "Estimated refund calculated successfully"
       : "Booking is not eligible for cancellation",

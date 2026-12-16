@@ -1,6 +1,8 @@
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
+import * as notificationRepository from "../../repository/notificationRepository.js";
+import { processDueNotifications } from "../notification/notificationService.js";
 import * as branchRepository from "../../repository/branchRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as barberLeaveRepository from "../../repository/barberLeaveRepository.js";
@@ -309,6 +311,14 @@ export const endBreak = async (barberUserId) => {
       karachi.time,
       usedMinutes,
     );
+  }
+
+  // Customers who asked to be told get the reminder right away.
+  try {
+    await notificationRepository.releaseBreakReminders(active._id);
+    await processDueNotifications();
+  } catch (error) {
+    console.error("Break reminder error:", error.message);
   }
 
   const branchId = profile.currentBranchId?._id ?? profile.currentBranchId;

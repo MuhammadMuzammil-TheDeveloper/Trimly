@@ -804,3 +804,27 @@ export const findBookingByIdAndBranch = async (bookingId, branchId) => {
     deletedAt: null,
   }).lean();
 };
+export const findOffPeakBookingForBarber = async (bookingId, barberUserId) => {
+  return Booking.findOne({
+    _id: bookingId,
+    barberId: barberUserId,
+    isOffPeakBooking: true,
+    deletedAt: null,
+  })
+    .populate("statusId", "name type")
+    .lean();
+};
+
+// Status change that only happens if nobody else changed the booking meanwhile.
+export const updateBookingIfStatus = async (bookingId, fromStatusId, update) => {
+  return Booking.findOneAndUpdate(
+    { _id: bookingId, statusId: fromStatusId, deletedAt: null },
+    { $set: update },
+    { returnDocument: "after" },
+  );
+};
+
+// Only for undoing a booking whose payment record could not be saved.
+export const removeUnpaidBooking = async (bookingId) => {
+  return Booking.deleteOne({ _id: bookingId });
+};
