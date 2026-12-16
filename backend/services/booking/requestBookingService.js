@@ -7,6 +7,11 @@ import * as barberScheduleRepository from "../../repository/barberScheduleReposi
 import Status from "../../model/statusModel.js";
 import mongoose from "mongoose";
 import { getIO } from "../../config/socket.js";
+import {
+  BUFFER_MINUTES,
+  MAX_CLOSING_OVERSHOOT_MINUTES,
+  isBlockingStatus,
+} from "../../config/bookingRules.js";
 
 const DAYS_OF_WEEK = [
   "SUNDAY",
@@ -87,8 +92,7 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     };
   });
 
-  // Sir's 15-min buffer (cleanup/next-customer prep time)
-  const BUFFER_MINUTES = 15;
+  // 15-min buffer (cleanup/next-customer prep time), see config/bookingRules.js
   const totalBlockedDuration = totalDuration + BUFFER_MINUTES;
 
   const [startHour, startMin] = startTime.split(":").map(Number);
@@ -105,6 +109,9 @@ export const requestBookingWithTimer = async (customerId, payload) => {
   // Uses the service end (start + total duration, WITHOUT the cleanup buffer),
   // the same end the available-slots API uses when it offers a slot, so a slot
   // the customer was shown is never rejected here.
+  // A booking may start before closing time and run past it, by at most
+  // MAX_CLOSING_OVERSHOOT_MINUTES. Such a booking is flagged so the barber is
+  // warned and can reject it.
   const dayOfWeek = DAYS_OF_WEEK[bookingDate.getUTCDay()];
   const schedule = await barberScheduleRepository.findScheduleByDay(
     barberProfileId,
@@ -120,9 +127,15 @@ export const requestBookingWithTimer = async (customerId, payload) => {
   const serviceStartMin = startHour * 60 + startMin;
   const serviceEndMin = serviceStartMin + totalDuration;
 
-  if (serviceStartMin < scheduleStartMin || serviceEndMin > scheduleEndMin) {
+  if (
+    serviceStartMin < scheduleStartMin ||
+    serviceStartMin >= scheduleEndMin ||
+    serviceEndMin - scheduleEndMin > MAX_CLOSING_OVERSHOOT_MINUTES
+  ) {
     throw new Error("OUTSIDE_WORKING_HOURS");
   }
+
+  const exceedsWorkingHours = serviceEndMin > scheduleEndMin;
 
   if (schedule.breakStart && schedule.breakEnd) {
     const scheduleBreakStartMin = timeToMinutes(schedule.breakStart);
@@ -166,28 +179,9 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     endTime,
   });
 
-  const activeConflict = conflicts.some((c) => {
-    const statusName = c.statusId?.name;
-    if (
-      [
-        "CONFIRMED",
-        "IN_PROGRESS",
-        "COMPLETED",
-        "PENDING_CUSTOMER_RESCHEDULE",
-        "PENDING_BARBER_APPROVAL",
-      ].includes(statusName)
-    ) {
-      return true;
-    }
-    if (
-      ["PENDING_BARBER", "PENDING_CUSTOMER"].includes(statusName) &&
-      c.holdExpiresAt &&
-      new Date(c.holdExpiresAt) > new Date()
-    ) {
-      return true;
-    }
-    return false;
-  });
+  const activeConflict = conflicts.some((c) =>
+    isBlockingStatus(c.statusId?.name, c.holdExpiresAt),
+  );
 
   if (activeConflict) {
     const queueService = await import("./queueService.js");
@@ -229,6 +223,7 @@ export const requestBookingWithTimer = async (customerId, payload) => {
       depositAmount,
       bufferMinutes: BUFFER_MINUTES,
       isOffPeakBooking: false,
+      exceedsWorkingHours,
       holdExpiresAt,
       isActive: true,
     });
@@ -273,6 +268,7 @@ export const requestBookingWithTimer = async (customerId, payload) => {
         totalAmount,
         depositAmount,
         holdExpiresAt: booking.holdExpiresAt,
+        exceedsWorkingHours,
         status: "PENDING_BARBER",
       });
   } catch (socketError) {
@@ -294,6 +290,7 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     totalAmount,
     depositAmount,
     holdExpiresAt,
+    exceedsWorkingHours,
     status: "PENDING_BARBER",
     message: "Booking requested. Barber has 2 minutes to accept.",
   };

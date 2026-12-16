@@ -71,6 +71,7 @@ export const getBarberBookingRequestDetailsService = async (
     totalAmount: booking.totalAmount,
     depositAmount: booking.depositAmount,
     holdExpiresAt: booking.holdExpiresAt,
+    exceedsWorkingHours: Boolean(booking.exceedsWorkingHours),
 
     status: booking.statusId?.name || "UNKNOWN",
   };

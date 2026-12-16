@@ -93,6 +93,8 @@ describe("requestBookingWithTimer - weekly schedule validation", () => {
 
     expect(result.status).toBe("PENDING_BARBER");
     expect(result.endTime).toBe("13:15");
+    // The service itself ends at closing time, so it is not flagged.
+    expect(result.exceedsWorkingHours).toBe(false);
   });
 
   it("rejects a booking that starts before opening time", async () => {
@@ -102,11 +104,47 @@ describe("requestBookingWithTimer - weekly schedule validation", () => {
     expect(await Booking.countDocuments({})).toBe(0);
   });
 
-  it("rejects a booking whose service would end after closing time", async () => {
+  it("accepts a booking that runs past closing time and flags it for the barber", async () => {
     await seed();
 
-    // 12:45 + 30 min = 13:15 > 13:00
-    await expect(book("12:45")).rejects.toThrow("OUTSIDE_WORKING_HOURS");
+    // 12:45 + 30 min = 13:15, 15 min past closing (limit is 60 min)
+    const result = await book("12:45");
+
+    expect(result.status).toBe("PENDING_BARBER");
+    expect(result.exceedsWorkingHours).toBe(true);
+
+    const stored = await Booking.findById(result.bookingId).lean();
+    expect(stored.exceedsWorkingHours).toBe(true);
+  });
+
+  it("rejects a booking that runs more than 60 minutes past closing time", async () => {
+    await seed();
+    const longService = await Service.create({
+      branchId: service.branchId,
+      categoryId: id(),
+      name: "Long treatment",
+      price: 2000,
+      durationMinutes: 90,
+      isActive: true,
+    });
+
+    // 12:45 + 90 min = 14:15, 75 min past closing
+    await expect(
+      requestBookingWithTimer(customerId, {
+        barberProfileId: String(barber._id),
+        serviceIds: [String(longService._id)],
+        date: targetDate,
+        startTime: "12:45",
+      }),
+    ).rejects.toThrow("OUTSIDE_WORKING_HOURS");
+    expect(await Booking.countDocuments({})).toBe(0);
+  });
+
+  it("rejects a booking that starts at or after closing time", async () => {
+    await seed();
+
+    await expect(book("13:00")).rejects.toThrow("OUTSIDE_WORKING_HOURS");
+    await expect(book("13:30")).rejects.toThrow("OUTSIDE_WORKING_HOURS");
     expect(await Booking.countDocuments({})).toBe(0);
   });
 

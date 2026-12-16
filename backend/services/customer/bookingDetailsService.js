@@ -1,26 +1,17 @@
-
 import mongoose from "mongoose";
 
-import {
-  findBarbersByBranchId,
-  findBarberProfileForAvailability,
-} from "../../repository/barberProfileRepository.js";
+import { findBarbersByBranchId } from "../../repository/barberProfileRepository.js";
 
 import {
-  findScheduleByDay,
-} from "../../repository/barberScheduleRepository.js";
-
-import {
-  findBookingsForDate,
-  findBookingStatuses,
-} from "../../repository/bookingRepository.js";
-
-import {
-  findServicesByIds,
-} from "../../repository/serviceRepository.js";
+  loadAvailabilityContext,
+  computeDayAvailability,
+  validateAvailabilityDate,
+} from "./availabilityService.js";
 
 const TIME_ZONE = "Asia/Karachi";
-const SLOT_STEP = 30;
+
+// Days checked at the same time by available-dates (keeps database load bounded).
+const DATE_BATCH_SIZE = 10;
 
 const fail = (message, statusCode = 400) => {
   const error = new Error(message);
@@ -28,20 +19,7 @@ const fail = (message, statusCode = 400) => {
   throw error;
 };
 
-const isValidId = (id) =>
-  mongoose.isObjectIdOrHexString(id);
-
-const toMinutes = (time) => {
-  const [hour, minute] = time.split(":").map(Number);
-  return hour * 60 + minute;
-};
-
-const toTime = (value) => {
-  const hour = Math.floor(value / 60);
-  const minute = value % 60;
-
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-};
+const isValidId = (id) => mongoose.isObjectIdOrHexString(id);
 
 const getToday = () => {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -51,24 +29,9 @@ const getToday = () => {
     day: "2-digit",
   }).formatToParts(new Date());
 
-  const get = (type) =>
-    parts.find((part) => part.type === type).value;
+  const get = (type) => parts.find((part) => part.type === type).value;
 
   return `${get("year")}-${get("month")}-${get("day")}`;
-};
-
-const getCurrentTime = () => {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: TIME_ZONE,
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date());
-
-  const get = (type) =>
-    Number(parts.find((part) => part.type === type).value);
-
-  return get("hour") * 60 + get("minute");
 };
 
 const addDays = (dateString, count) => {
@@ -77,44 +40,8 @@ const addDays = (dateString, count) => {
   return date.toISOString().slice(0, 10);
 };
 
-const getDayOfWeek = (dateString) => {
-  const date = new Date(`${dateString}T00:00:00.000Z`);
-
-  const days = [
-    "SUNDAY",
-    "MONDAY",
-    "TUESDAY",
-    "WEDNESDAY",
-    "THURSDAY",
-    "FRIDAY",
-    "SATURDAY",
-  ];
-
-  return days[date.getUTCDay()];
-};
-
-const validateDate = (date) => {
-  if (
-    typeof date !== "string" ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(date)
-  ) {
-    fail("Date must be YYYY-MM-DD");
-  }
-
-  const parsed = new Date(`${date}T00:00:00.000Z`);
-
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.toISOString().slice(0, 10) !== date
-  ) {
-    fail("Invalid date");
-  }
-
-  if (date < getToday()) {
-    fail("Past dates are not allowed");
-  }
-};
-
+// Accepts an array, a comma-separated string, or a mix. Duplicates and empty
+// entries are ignored.
 const parseServiceIds = (value) => {
   const ids = (Array.isArray(value) ? value : [value])
     .flatMap((item) => String(item || "").split(","))
@@ -134,175 +61,6 @@ const parseServiceIds = (value) => {
   return uniqueIds;
 };
 
-const prepareBarber = async (barberId, serviceIds) => {
-  if (!isValidId(barberId)) {
-    fail("Invalid barber profile ID");
-  }
-
-  const barber = await findBarberProfileForAvailability(
-    barberId,
-  );
-
-  if (!barber) {
-    fail("Barber not found", 404);
-  }
-
-  if (!barber.currentBranchId) {
-    fail("Barber is not assigned to a salon", 400);
-  }
-
-  const ids = parseServiceIds(serviceIds);
-
-  const services = await findServicesByIds(
-    ids,
-    barber.currentBranchId,
-  );
-
-  if (services.length !== ids.length) {
-    fail("One or more services are invalid for this salon");
-  }
-
-  const durationMinutes = services.reduce(
-    (total, service) => total + service.durationMinutes,
-    0,
-  );
-
-  if (durationMinutes <= 0) {
-    fail("Invalid service duration");
-  }
-
-  return {
-    barber,
-    durationMinutes,
-  };
-};
-
-const getBlockingStatusIds = async () => {
-  const statuses = await findBookingStatuses();
-
-  const blockingNames = new Set([
-    "PENDING",
-    "ACCEPTED",
-    "PENDING_BARBER",
-    "PENDING_CUSTOMER",
-    "PENDING_CUSTOMER_RESCHEDULE",
-    "PENDING_BARBER_APPROVAL",
-    "CONFIRMED",
-    "IN_PROGRESS",
-  ]);
-
-  return new Set(
-    statuses
-      .filter((status) => blockingNames.has(status.name))
-      .map((status) => String(status._id)),
-  );
-};
-
-const calculateAvailableSlots = async (
-  barber,
-  date,
-  durationMinutes,
-  blockingStatusIds,
-) => {
-  if (!barber.isAvailable) {
-    return [];
-  }
-
-  const schedule = await findScheduleByDay(
-    barber._id,
-    getDayOfWeek(date),
-  );
-
-  if (!schedule || !schedule.isWorkingDay) {
-    return [];
-  }
-
-  const dayStart = toMinutes(schedule.startTime);
-  const dayEnd = toMinutes(schedule.endTime);
-
-  const breakStart = schedule.breakStart
-    ? toMinutes(schedule.breakStart)
-    : null;
-
-  const breakEnd = schedule.breakEnd
-    ? toMinutes(schedule.breakEnd)
-    : null;
-
-  const dateStart = new Date(`${date}T00:00:00.000Z`);
-  const dateEnd = new Date(dateStart);
-  dateEnd.setUTCDate(dateEnd.getUTCDate() + 1);
-
-  const bookings = await findBookingsForDate(
-    barber.userId,
-    dateStart,
-    dateEnd,
-  );
-
-  const now = new Date();
-
-  const busyBookings = bookings.filter((booking) => {
-    // findBookingsForDate populates statusId, so compare its _id (fall back to
-    // the raw value in case a caller passes unpopulated bookings).
-    const bookingStatusId = String(booking.statusId?._id ?? booking.statusId);
-
-    if (!blockingStatusIds.has(bookingStatusId)) {
-      return false;
-    }
-
-    // Expired temporary booking hold
-    if (
-      booking.holdExpiresAt &&
-      new Date(booking.holdExpiresAt) <= now
-    ) {
-      return false;
-    }
-
-    return true;
-  });
-
-  const slots = [];
-
-  for (
-    let start = dayStart;
-    start + durationMinutes <= dayEnd;
-    start += SLOT_STEP
-  ) {
-    const end = start + durationMinutes;
-
-    if (date === getToday() && start <= getCurrentTime()) {
-      continue;
-    }
-
-    if (
-      breakStart !== null &&
-      breakEnd !== null &&
-      start < breakEnd &&
-      end > breakStart
-    ) {
-      continue;
-    }
-
-    const isBooked = busyBookings.some((booking) => {
-      const bookedStart = toMinutes(booking.startTime);
-      const bookedEnd = toMinutes(booking.endTime);
-
-      return start < bookedEnd && end > bookedStart;
-    });
-
-    if (isBooked) {
-      continue;
-    }
-
-    slots.push({
-      startTime: toTime(start),
-      endTime: toTime(end),
-      isAvailable: true,
-    });
-  }
-
-  return slots;
-};
-
 // API 1
 export const fetchSalonBarbers = async (branchId) => {
   if (!isValidId(branchId)) {
@@ -312,76 +70,67 @@ export const fetchSalonBarbers = async (branchId) => {
   return await findBarbersByBranchId(branchId);
 };
 
-// API 2
-export const fetchAvailableDates = async (
-  barberId,
-  serviceIds,
-  days = 30,
-) => {
+// API 2: dates that have at least one free slot.
+// Slot rules live in availabilityService; this only loops over the days.
+export const fetchAvailableDates = async (barberId, serviceIds, days = 30) => {
   const count = Number(days);
 
   if (!Number.isInteger(count) || count < 1 || count > 90) {
     fail("days must be between 1 and 90");
   }
 
-  const { barber, durationMinutes } = await prepareBarber(
-    barberId,
-    serviceIds,
-  );
+  const ids = parseServiceIds(serviceIds);
 
-  const blockingStatusIds = await getBlockingStatusIds();
+  // Barber and services are the same for every day, so load them once.
+  const context = await loadAvailabilityContext(barberId, ids);
 
   const today = getToday();
+  const dates = Array.from({ length: count }, (_, index) =>
+    addDays(today, index),
+  );
+
   const availableDates = [];
 
-  for (let i = 0; i < count; i++) {
-    const date = addDays(today, i);
+  for (let i = 0; i < dates.length; i += DATE_BATCH_SIZE) {
+    const batch = dates.slice(i, i + DATE_BATCH_SIZE);
 
-    const slots = await calculateAvailableSlots(
-      barber,
-      date,
-      durationMinutes,
-      blockingStatusIds,
+    const results = await Promise.all(
+      batch.map(async (date) => {
+        try {
+          const day = await computeDayAvailability(context, date);
+          return day.isAvailable ? date : null;
+        } catch (error) {
+          // One day with broken schedule data must not hide all other days.
+          console.error(
+            `available-dates: skipped ${date} for barber ${barberId}: ${error.message}`,
+          );
+          return null;
+        }
+      }),
     );
 
-    if (slots.length > 0) {
-      availableDates.push(date);
-    }
+    availableDates.push(...results.filter(Boolean));
   }
 
   return {
     barberId,
-    durationMinutes,
+    durationMinutes: context.serviceDurationMinutes,
     availableDates,
   };
 };
 
-// API 3
-export const fetchAvailableSlots = async (
-  barberId,
-  date,
-  serviceIds,
-) => {
-  validateDate(date);
+// API 3: free slots of one date.
+export const fetchAvailableSlots = async (barberId, date, serviceIds) => {
+  validateAvailabilityDate(date);
 
-  const { barber, durationMinutes } = await prepareBarber(
-    barberId,
-    serviceIds,
-  );
-
-  const blockingStatusIds = await getBlockingStatusIds();
-
-  const availableSlots = await calculateAvailableSlots(
-    barber,
-    date,
-    durationMinutes,
-    blockingStatusIds,
-  );
+  const ids = parseServiceIds(serviceIds);
+  const context = await loadAvailabilityContext(barberId, ids);
+  const day = await computeDayAvailability(context, date);
 
   return {
     barberId,
     date,
-    durationMinutes,
-    availableSlots,
+    durationMinutes: context.serviceDurationMinutes,
+    availableSlots: day.availableSlots,
   };
 };

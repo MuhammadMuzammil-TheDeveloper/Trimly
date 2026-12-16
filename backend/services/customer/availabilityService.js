@@ -4,19 +4,15 @@ import * as serviceRepository from "../../repository/serviceRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
+import {
+  BUFFER_MINUTES,
+  SLOT_GRID_MINUTES,
+  GAP_SNAP_THRESHOLD_MINUTES,
+  MAX_CLOSING_OVERSHOOT_MINUTES,
+  isBlockingStatus,
+} from "../../config/bookingRules.js";
 
-const BUFFER_MINUTES = 15;
-const SLOT_INTERVAL_MINUTES = 15;
-
-const BLOCKING_STATUSES = [
-  "CONFIRMED",
-  "IN_PROGRESS",
-  "COMPLETED",
-  "PENDING_CUSTOMER_RESCHEDULE",
-  "PENDING_BARBER_APPROVAL",
-];
-
-const HOLD_STATUSES = ["PENDING_BARBER", "PENDING_CUSTOMER"];
+const MINUTES_PER_DAY = 24 * 60;
 
 const createError = (message, statusCode = 400) => {
   const error = new Error(message);
@@ -84,28 +80,7 @@ const normalizeServiceIds = (query) => {
   return [];
 };
 
-const isBookingBlocking = (booking, nowDate) => {
-  const statusName = booking.statusId?.name;
-
-  if (BLOCKING_STATUSES.includes(statusName)) {
-    return true;
-  }
-
-  if (
-    HOLD_STATUSES.includes(statusName) &&
-    booking.holdExpiresAt &&
-    new Date(booking.holdExpiresAt) > nowDate
-  ) {
-    return true;
-  }
-
-  return false;
-};
-
-export const getBarberAvailability = async (barberId, query = {}) => {
-  const { date } = query;
-  const serviceIds = normalizeServiceIds(query);
-
+const assertValidIds = (barberId, serviceIds) => {
   if (!mongoose.isValidObjectId(barberId)) {
     throw createError("Invalid barber profile ID");
   }
@@ -117,7 +92,10 @@ export const getBarberAvailability = async (barberId, query = {}) => {
   ) {
     throw createError("Valid serviceId or serviceIds are required");
   }
+};
 
+// Validates a YYYY-MM-DD date that is not in the past (Asia/Karachi).
+export const validateAvailabilityDate = (date) => {
   if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw createError("Date must be in YYYY-MM-DD format");
   }
@@ -131,11 +109,17 @@ export const getBarberAvailability = async (barberId, query = {}) => {
     throw createError("Invalid date");
   }
 
-  const now = getKarachiNow();
-
-  if (date < now.date) {
+  if (date < getKarachiNow().date) {
     throw createError("Cannot check availability for past dates");
   }
+
+  return selectedDate;
+};
+
+// Loads everything that does not depend on the date (barber, services, duration).
+// Load it once and reuse it for every day that is checked.
+export const loadAvailabilityContext = async (barberId, serviceIds) => {
+  assertValidIds(barberId, serviceIds);
 
   const barber = await barberProfileRepository.findBarberProfile(barberId);
 
@@ -148,6 +132,48 @@ export const getBarberAvailability = async (barberId, query = {}) => {
   if (!branchId) {
     throw createError("Barber is not assigned to a salon", 400);
   }
+
+  const services = await serviceRepository.findServicesByIds(
+    serviceIds,
+    branchId,
+  );
+
+  if (services.length !== serviceIds.length) {
+    throw createError("One or more services are invalid for this salon", 404);
+  }
+
+  const serviceDurationMinutes = services.reduce(
+    (sum, s) => sum + s.durationMinutes,
+    0,
+  );
+
+  if (!Number.isInteger(serviceDurationMinutes) || serviceDurationMinutes < 5) {
+    throw createError("Invalid service duration", 500);
+  }
+
+  return {
+    barberId,
+    barber,
+    branchId,
+    services,
+    serviceDurationMinutes,
+    totalBlockedDuration: serviceDurationMinutes + BUFFER_MINUTES,
+  };
+};
+
+// Calculates the slots of one day from a context loaded by loadAvailabilityContext.
+export const computeDayAvailability = async (context, date) => {
+  const {
+    barberId,
+    barber,
+    branchId,
+    services,
+    serviceDurationMinutes,
+    totalBlockedDuration,
+  } = context;
+
+  const selectedDate = new Date(`${date}T00:00:00.000Z`);
+  const now = getKarachiNow();
 
   if (barber.isAvailable === false) {
     return {
@@ -182,26 +208,6 @@ export const getBarberAvailability = async (barberId, query = {}) => {
       };
     }
   }
-
-  const services = await serviceRepository.findServicesByIds(
-    serviceIds,
-    branchId,
-  );
-
-  if (services.length !== serviceIds.length) {
-    throw createError("One or more services are invalid for this salon", 404);
-  }
-
-  const serviceDurationMinutes = services.reduce(
-    (sum, s) => sum + s.durationMinutes,
-    0,
-  );
-
-  if (!Number.isInteger(serviceDurationMinutes) || serviceDurationMinutes < 5) {
-    throw createError("Invalid service duration", 500);
-  }
-
-  const totalBlockedDuration = serviceDurationMinutes + BUFFER_MINUTES;
 
   const dayOfWeek = getDayOfWeek(date);
 
@@ -257,35 +263,46 @@ export const getBarberAvailability = async (barberId, query = {}) => {
 
   const nowDate = new Date();
   const activeBookings = rawBookings.filter((b) =>
-    isBookingBlocking(b, nowDate),
+    isBlockingStatus(b.statusId?.name, b.holdExpiresAt, nowDate),
   );
 
-  // Build candidate start times: regular 15-min grid + exact end times of active bookings (e.g. 10:03)
+  // Candidate start times: the regular grid from opening time...
   const candidateStarts = new Set();
 
-  for (
-    let start = workStart;
-    start + totalBlockedDuration <= workEnd;
-    start += SLOT_INTERVAL_MINUTES
-  ) {
+  for (let start = workStart; start < workEnd; start += SLOT_GRID_MINUTES) {
     candidateStarts.add(start);
   }
 
-  for (const booking of activeBookings) {
-    const bookingEnd = toMinutes(booking.endTime);
-    if (
-      bookingEnd >= workStart &&
-      bookingEnd + totalBlockedDuration <= workEnd
-    ) {
-      candidateStarts.add(bookingEnd);
+  // ...plus the exact end of a booking or break, but only when waiting for the
+  // next grid slot would waste more than GAP_SNAP_THRESHOLD_MINUTES.
+  const addGapStart = (endMinutes) => {
+    if (endMinutes <= workStart || endMinutes >= workEnd) {
+      return;
     }
+
+    const offsetFromGrid = (endMinutes - workStart) % SLOT_GRID_MINUTES;
+
+    if (offsetFromGrid === 0) {
+      return;
+    }
+
+    const minutesToNextGridSlot = SLOT_GRID_MINUTES - offsetFromGrid;
+
+    if (minutesToNextGridSlot > GAP_SNAP_THRESHOLD_MINUTES) {
+      candidateStarts.add(endMinutes);
+    }
+  };
+
+  for (const booking of activeBookings) {
+    addGapStart(toMinutes(booking.endTime));
+  }
+
+  if (hasBreak) {
+    addGapStart(breakEnd);
   }
 
   for (const brk of rawBreaks) {
-    const breakEnd = toMinutes(brk.endTime);
-    if (breakEnd >= workStart && breakEnd + totalBlockedDuration <= workEnd) {
-      candidateStarts.add(breakEnd);
-    }
+    addGapStart(toMinutes(brk.endTime));
   }
 
   const sortedStarts = Array.from(candidateStarts).sort((a, b) => a - b);
@@ -296,6 +313,15 @@ export const getBarberAvailability = async (barberId, query = {}) => {
     const serviceEnd = start + serviceDurationMinutes;
 
     if (date === now.date && start <= now.minutes) {
+      continue;
+    }
+
+    // A slot may run past closing time, but only up to the allowed overshoot,
+    // and never past midnight (a booking cannot span two days).
+    if (
+      serviceEnd - workEnd > MAX_CLOSING_OVERSHOOT_MINUTES ||
+      blockedEnd > MINUTES_PER_DAY
+    ) {
       continue;
     }
 
@@ -313,19 +339,22 @@ export const getBarberAvailability = async (barberId, query = {}) => {
       continue;
     }
 
-    // NEW: Check against Dynamic Breaks
-  const hasBreakConflict = rawBreaks.some((brk) => {
-    const brkStart = toMinutes(brk.startTime);
-    const brkEnd = toMinutes(brk.endTime);
-    return start < brkEnd && blockedEnd > brkStart;
-  });
+    const hasBreakConflict = rawBreaks.some((brk) => {
+      const brkStart = toMinutes(brk.startTime);
+      const brkEnd = toMinutes(brk.endTime);
+      return start < brkEnd && blockedEnd > brkStart;
+    });
 
-  if (hasBreakConflict) continue; // Skip slot if it falls during break
+    if (hasBreakConflict) {
+      continue;
+    }
 
     availableSlots.push({
       startTime: toTime(start),
       endTime: toTime(serviceEnd),
       blockedUntil: toTime(blockedEnd),
+      endsAfterClosing: serviceEnd > workEnd,
+      isAvailable: true,
     });
   }
 
@@ -356,4 +385,16 @@ export const getBarberAvailability = async (barberId, query = {}) => {
     totalAvailableSlots: availableSlots.length,
     availableSlots,
   };
+};
+
+export const getBarberAvailability = async (barberId, query = {}) => {
+  const { date } = query;
+  const serviceIds = normalizeServiceIds(query);
+
+  assertValidIds(barberId, serviceIds);
+  validateAvailabilityDate(date);
+
+  const context = await loadAvailabilityContext(barberId, serviceIds);
+
+  return computeDayAvailability(context, date);
 };
