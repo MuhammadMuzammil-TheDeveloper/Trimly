@@ -374,7 +374,7 @@ Barber errors: `BOOKING_NOT_FOUND` (404), `INVALID_STATE` (400), `TIMER_EXPIRED`
 | Item | State |
 | --- | --- |
 | Slot consolidation (sections 4.2 to 4.5) | Implemented. Tests: `slotConsolidation.test.js`, `availableSlotsBlocking.test.js`, `requestBookingSchedule.test.js`. |
-| Break phase (section 11) | Implemented (2026-12-16): conflict check with bookings, salon policy, `blockedPeriods`, status and barbers list, socket events, end-break, queue promotion check. Tests: `barberBreak.test.js`. |
+| Break phase (section 11) | Implemented (2026-12-16): booking checks, later-today breaks, cancel and today's list, duty checks, buffer rule, unavailable slots, owner policy validation and update fix, socket events, queue promotion check. Tests: `barberBreak.test.js`, `ownerBreakPolicy.test.js`. |
 | Off-peak repair (section 3) | Pending. Payment remains mocked. |
 | Queue rework (section 5.2) | Planned, not yet scheduled. |
 | Barber dashboard hourly timeline slots | Unchanged for now (separate logic in `barberDashboardService.js`). |
@@ -407,7 +407,7 @@ Testing steps, known app bugs and break-related work are in section 12. The list
 - Show a warning on the barber's request screen when `exceedsWorkingHours` is true (in `booking:new-request` and in the booking-request details): "This booking extends beyond your working hours today. You may reject it if you prefer."
 - Handle the new error codes from `POST /api/bookings`: `BARBER_NOT_WORKING_THIS_DAY`, `OUTSIDE_WORKING_HOURS`, `OVERLAPS_BREAK`. These use the `{ success, error: { code, message } }` envelope.
 - Always check `data.queued` in the booking response before showing a confirmation.
-- Breaks (section 11): show "Barber on break (reason) until HH:MM" from `blockedPeriods` in the `available-slots` response; show an "On break" badge from `currentBreak` in the salon barbers list and from `status: "ON_BREAK"` (`reason`, `endsAt`) of `availability-status`; listen to the socket events `barber:break-started` and `barber:break-ended`; on the barber side add an "End break" button (`DELETE /api/barber/break/active`) and handle the new error `BREAK_CONFLICTS_WITH_BOOKING` (409, `error.details` has the booking's start and end).
+- Breaks (section 11): render `isAvailable: false` slots greyed with their `message`; show an "On break" badge from `currentBreak` and from `availability-status`; reload on `barber:break-started` and `barber:break-ended`.
 
 ---
 
@@ -461,12 +461,12 @@ Other routes:
 
 ### 11.4 Real-time events (Socket.IO)
 
-Both events are broadcast to every connected, authenticated client; the app filters by `barberProfileId` or `branchId`.
+Both events are broadcast to every connected, authenticated client; the app filters by `barberProfileId` or `branchId`. `break-started` is also sent when a later break is booked (check `startTime`).
 
 | Event | Payload |
 | --- | --- |
 | `barber:break-started` | `breakId`, `barberProfileId`, `barberUserId`, `branchId`, `startTime`, `endTime`, `reason` |
-| `barber:break-ended` | `breakId`, `barberProfileId`, `barberUserId`, `branchId` (only for an early end) |
+| `barber:break-ended` | `breakId`, `barberProfileId`, `barberUserId`, `branchId` (early end or cancellation) |
 
 A break that simply runs out sends no event; the app already knows `endTime` and should switch back by itself. A failed broadcast never fails the break. Socket delivery itself is not covered by the automated tests.
 
@@ -499,8 +499,12 @@ Tested once, after all backend phases are done.
 | 5 | Try a break that would cover a confirmed booking or a pending request. | Refused with a booking-conflict message. |
 | 6 | Try a break while a service is not completed, then complete it and retry. | Refused, then allowed. |
 | 7 | Take breaks until the daily limit is used up. | The next break is refused. |
+| 8 | Next day, open the break screen again. | The full limit is available; unused minutes do not carry over. |
+| 9 | Try a break on a day off or after duty hours. | Refused. |
 
-Booking a later break, cancelling and ending early need the buttons in 12.3 first.
+Booking a later break, cancelling, ending early and the greyed break slots need the work in 12.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
+
+The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.test.js`.
 
 ### 12.2 Booking bugs found in the app, with fixes
 
@@ -522,3 +526,7 @@ Booking a later break, cancelling and ending early need the buttons in 12.3 firs
 | Barber: pick a start time when taking a break (`startTime`). | Ready |
 | Barber: list today's breaks with remaining minutes, and cancel an upcoming one. | Ready |
 | Owner: screen to change the break limit (`PUT /api/owner/salon/:branchId/policy`). | Ready |
+| Show the server message for break errors: `BREAK_CONFLICTS_WITH_BOOKING`, `ACTIVE_BOOKING_EXISTS`, `BREAK_LIMIT_EXCEEDED`, `BREAK_OVERLAP`, `BREAK_IN_PAST`, `NOT_WORKING_TODAY`, `OUTSIDE_WORKING_HOURS`, `BARBER_UNAVAILABLE`. | Ready |
+| Loading indicator while available dates and slots load. Check the existing one covers both. | Ready |
+| Closing-time tooltip for slots with `endsAfterClosing: true`. | Ready |
+| Warning on the barber request screen when `exceedsWorkingHours` is true. | Ready |
