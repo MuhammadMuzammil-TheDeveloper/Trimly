@@ -40,6 +40,7 @@ export const checkSlotAvailability = async (
     availability.availableSlots ?? []
   ).find(
     (slot) =>
+      slot.isAvailable !== false &&
       toMinutes(slot.startTime) === toMinutes(startTime)
   );
 

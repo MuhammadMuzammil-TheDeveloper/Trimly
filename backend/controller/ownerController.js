@@ -811,6 +811,16 @@ export const RegisterSalon = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message === "INVALID_BREAK_POLICY") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "INVALID_BREAK_POLICY",
+          message:
+            "Minimum break cannot be more than 60 minutes or more than the daily limit",
+        },
+      });
+    }
     return res.status(500).json({
       success: false,
       error: {
@@ -838,6 +848,16 @@ export const UpdateSalonPolicy = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message === "INVALID_BREAK_POLICY") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "INVALID_BREAK_POLICY",
+          message:
+            "Minimum break cannot be more than 60 minutes or more than the daily limit",
+        },
+      });
+    }
     if (error.message === "BRANCH_NOT_FOUND") {
       return res.status(404).json({
         success: false,

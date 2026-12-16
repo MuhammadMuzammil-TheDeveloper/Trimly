@@ -339,24 +339,56 @@ export const computeDayAvailability = async (context, date) => {
       continue;
     }
 
-    const hasBreakConflict = rawBreaks.some((brk) => {
-      const brkStart = toMinutes(brk.startTime);
-      const brkEnd = toMinutes(brk.endTime);
-      return start < brkEnd && blockedEnd > brkStart;
-    });
-
-    if (hasBreakConflict) {
-      continue;
-    }
+    // A barber's break blocks the service itself; only the cleanup buffer may
+    // run into it. The slot is still listed, flagged with the reason.
+    const brk = rawBreaks.find(
+      (b) => start < toMinutes(b.endTime) && serviceEnd > toMinutes(b.startTime),
+    );
 
     availableSlots.push({
       startTime: toTime(start),
       endTime: toTime(serviceEnd),
       blockedUntil: toTime(blockedEnd),
       endsAfterClosing: serviceEnd > workEnd,
-      isAvailable: true,
+      isAvailable: !brk,
+      ...(brk && {
+        unavailableReason: "BARBER_ON_BREAK",
+        message:
+          start >= toMinutes(brk.startTime)
+            ? `Barber is on break (${brk.reason}) until ${brk.endTime}.`
+            : `Your service takes ${serviceDurationMinutes} min and the barber's break starts at ${brk.startTime}. Reduce services or pick another slot.`,
+        break: {
+          startTime: brk.startTime,
+          endTime: brk.endTime,
+          reason: brk.reason,
+        },
+      }),
     });
   }
+
+  const bookableCount = availableSlots.filter((slot) => slot.isAvailable).length;
+
+  // Periods the barber is away, so the app can show "On break (reason)".
+  const blockedPeriods = [
+    ...(hasBreak
+      ? [
+          {
+            type: "BREAK",
+            kind: "SCHEDULED",
+            startTime: schedule.breakStart,
+            endTime: schedule.breakEnd,
+            reason: "Scheduled break",
+          },
+        ]
+      : []),
+    ...rawBreaks.map((brk) => ({
+      type: "BREAK",
+      kind: "BARBER_BREAK",
+      startTime: brk.startTime,
+      endTime: brk.endTime,
+      reason: brk.reason,
+    })),
+  ].sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime));
 
   return {
     barberId,
@@ -381,9 +413,10 @@ export const computeDayAvailability = async (context, date) => {
           endTime: schedule.breakEnd,
         }
       : null,
-    isAvailable: availableSlots.length > 0,
-    totalAvailableSlots: availableSlots.length,
+    isAvailable: bookableCount > 0,
+    totalAvailableSlots: bookableCount,
     availableSlots,
+    blockedPeriods,
   };
 };
 

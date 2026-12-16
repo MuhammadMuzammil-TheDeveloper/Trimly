@@ -81,9 +81,9 @@ In this order:
    - No schedule row for that weekday, or `isWorkingDay === false` -> `BARBER_NOT_WORKING_THIS_DAY`.
    - Service start outside the working hours, or too far past closing (see below) -> `OUTSIDE_WORKING_HOURS`.
    - Service window overlaps the scheduled break -> `OVERLAPS_BREAK`.
-   - The service end (start + duration, **without** the buffer) is used for these three checks. The slots API is stricter (it uses the buffer-inclusive end for breaks), so a slot it offers is never rejected here.
+   - The service end (start + duration, **without** the buffer) is used for these three checks.
    - **Closing-time rule (updated):** a booking may start before closing and run past it by up to 60 minutes. It is rejected with `OUTSIDE_WORKING_HOURS` only when it starts before opening, starts at or after closing, or ends more than 60 minutes after closing. A booking whose service ends after closing is stored with `exceedsWorkingHours: true` (section 4.4).
-6. The service window overlaps one of the barber's dynamic breaks for the day (`BARBER_ON_BREAK`).
+6. The service (start to start + duration, without the buffer) overlaps one of the barber's dynamic breaks for the day (`BARBER_ON_BREAK`). The buffer may run into a break.
 7. Conflict check against existing bookings using the blocking list above. On conflict the customer is **added to the queue** instead of failing (section 5).
 8. The booking is created as `PENDING_BARBER` with a 2-minute `holdExpiresAt`. A duplicate-key error at this step also sends the customer to the queue.
 
@@ -162,7 +162,7 @@ Behaviour changes visible to clients: slots now follow the 30-minute grid and th
 
 1. **Grid:** a regular 30-minute grid from the opening time (09:00, 09:30, 10:00, ...).
 2. **Slot window:** a slot blocks `start .. start + duration + 15 min buffer`. The visible `endTime` is `start + duration`; `blockedUntil` is `start + duration + buffer`.
-3. **Blocked by:** existing bookings (blocking statuses above), the owner's leave dates, the weekly break, dynamic breaks, and (for today) any start time that has already passed.
+3. **Hidden:** slots that overlap an existing booking (blocking statuses above), the owner's leave dates or the weekly break, and (for today) start times that have passed. **Listed as unavailable:** slots whose service overlaps a dynamic break (section 11.3).
 4. **Gap rule (10 minutes):** after a booking or break ends at time `T`:
    - If the distance from `T` to the next grid point is **10 minutes or less**, only the grid slot is shown (booking ends 3:55 -> next slot 4:00).
    - If it is **more than 10 minutes**, an extra slot starting exactly at `T` is shown in addition to the grid slot (booking ends 3:35 -> slots 3:35 and 4:00). If a customer takes the 3:35 slot, the 4:00 slot disappears naturally because it now overlaps.
@@ -359,8 +359,11 @@ Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and dis
 | `PATCH` | `/api/bookings/:bookingId/start` | Start the service (`customerPresent: true`). |
 | `PATCH` | `/api/bookings/:bookingId/complete` | Complete the service. |
 | `PATCH` | `/api/bookings/:bookingId/no-show` | Mark no-show. |
-| `POST` | `/api/barber/break` | Start a break now (`durationMinutes`, `reason`). See section 11. |
+| `POST` | `/api/barber/break` | Take a break now or book one for later today. See section 11. |
+| `GET` | `/api/barber/break/today` | Today's breaks and daily limit usage. |
+| `DELETE` | `/api/barber/break/:breakId` | Cancel an upcoming break (a running one is ended). |
 | `GET` | `/api/barber/break/active` | The break in progress, or `null`. |
+| `DELETE` | `/api/barber/break/active` | End the running break now. |
 
 Barber errors: `BOOKING_NOT_FOUND` (404), `INVALID_STATE` (400), `TIMER_EXPIRED` (400, the booking is moved to `EXPIRED`), `CUSTOMER_NOT_PRESENT` (400).
 
@@ -371,12 +374,32 @@ Barber errors: `BOOKING_NOT_FOUND` (404), `INVALID_STATE` (400), `TIMER_EXPIRED`
 | Item | State |
 | --- | --- |
 | Slot consolidation (sections 4.2 to 4.5) | Implemented. Tests: `slotConsolidation.test.js`, `availableSlotsBlocking.test.js`, `requestBookingSchedule.test.js`. |
-| Break handling changes requested by the frontend | Verified, gaps listed in section 11. Fixes Pending. |
+| Break phase (section 11) | Implemented (2026-12-16): conflict check with bookings, salon policy, `blockedPeriods`, status and barbers list, socket events, end-break, queue promotion check. Tests: `barberBreak.test.js`. |
 | Off-peak repair (section 3) | Pending. Payment remains mocked. |
 | Queue rework (section 5.2) | Planned, not yet scheduled. |
 | Barber dashboard hourly timeline slots | Unchanged for now (separate logic in `barberDashboardService.js`). |
 
+### Phase plan for the rest of the booking module
+
+Every phase follows the same steps: read the code and report gaps, agree the rules, fix, add tests, update this document, and collect the frontend changes in "Frontend impact" below. The frontend is tested once at the end.
+
+| # | Phase | State |
+| --- | --- | --- |
+| 1 | Booked slots block correctly (`statusId` populate bug) | Done |
+| 2 | Weekly schedule validation on booking creation | Done |
+| 3 | Slot consolidation, closing-time overshoot, shared config | Done |
+| 4 | Barber breaks | Done |
+| 5 | Off-peak flow (broken payment record, no barber notification, no validation, reject path) | Next |
+| 6 | Queue (held-slot visibility, promotion delay, fairness, `QUEUE_FULL` mapping, wrong socket room, flag for promoted bookings) | Pending |
+| 7 | Barber reschedule (shared conflict rules, timers, refunds on reject) | Pending |
+| 8 | Cancellation and refunds (rules from `Trimly.md`, refund records, edge cases) | Pending |
+| 9 | Payment and confirmation (mock JazzCash, deposit, hold expiry, accept / reject / no-show / complete transitions) | Pending |
+| 10 | Notifications for booking events (socket, push, in-app, WhatsApp) | Pending |
+| 11 | Full-lifecycle automated tests and final frontend checklist for Zain | Pending |
+
 ### Frontend impact (draft, finalised when the backend work is done)
+
+Testing steps, known app bugs and break-related work are in section 12. The list below is the general contract.
 
 - Do not assume a fixed slot count or fixed slot times. Render whatever `availableSlots` returns. Times can be off-grid (for example 10:35) when a booking ends in the middle of a half hour.
 - Show a loading indicator while `available-dates` and `available-slots` are loading (the date list loads once, each date tap loads its slots).
@@ -384,72 +407,118 @@ Barber errors: `BOOKING_NOT_FOUND` (404), `INVALID_STATE` (400), `TIMER_EXPIRED`
 - Show a warning on the barber's request screen when `exceedsWorkingHours` is true (in `booking:new-request` and in the booking-request details): "This booking extends beyond your working hours today. You may reject it if you prefer."
 - Handle the new error codes from `POST /api/bookings`: `BARBER_NOT_WORKING_THIS_DAY`, `OUTSIDE_WORKING_HOURS`, `OVERLAPS_BREAK`. These use the `{ success, error: { code, message } }` envelope.
 - Always check `data.queued` in the booking response before showing a confirmation.
+- Breaks (section 11): show "Barber on break (reason) until HH:MM" from `blockedPeriods` in the `available-slots` response; show an "On break" badge from `currentBreak` in the salon barbers list and from `status: "ON_BREAK"` (`reason`, `endsAt`) of `availability-status`; listen to the socket events `barber:break-started` and `barber:break-ended`; on the barber side add an "End break" button (`DELETE /api/barber/break/active`) and handle the new error `BREAK_CONFLICTS_WITH_BOOKING` (409, `error.details` has the booking's start and end).
 
 ---
 
 ## 11. Barber breaks
 
-This section was produced by reading the code (2026-12). No behaviour was changed. Section 11.4 lists what is missing.
+Implemented on 2026-12-16 (tests: `tests/unit/barberBreak.test.js`).
 
-### 11.1 Two kinds of breaks (Implemented)
+### 11.1 Two kinds of breaks
 
 | Kind | Where it is stored | Who sets it | Scope |
 | --- | --- | --- | --- |
 | Weekly scheduled break | `barberSchedule.breakStart` / `breakEnd` | Owner or approved schedule request | Repeats every week on that weekday. |
-| Dynamic break | `barberBreak` collection (`barberProfileId`, `breakDate`, `startTime`, `endTime`, `durationMinutes`, `reason`) | The barber, from the app | One day. Always starts at the moment the barber taps "Take break". |
+| Dynamic break | `barberBreak` collection (`barberProfileId`, `breakDate`, `startTime`, `endTime`, `durationMinutes`, `reason`) | The barber, from the app | One day (today). Starts now or at a later time. |
 
-### 11.2 Taking a break (Implemented)
+There is no stored "status". "On break" is derived from the clock; a break ends by itself when its end time passes, or earlier through the end-break endpoint.
 
-`POST /api/barber/break` with `{ "durationMinutes": 15..60, "reason": "3..100 characters" }`.
+### 11.2 Taking a break (`POST /api/barber/break`)
 
-1. Validation (Joi): `durationMinutes` is an integer of at least 15, `reason` is required.
-2. The barber profile must exist (`PROFILE_NOT_FOUND`).
-3. The service additionally requires the duration to be between 5 and 60 minutes (`INVALID_DURATION`). Together with the Joi rule the effective range is 15 to 60 minutes.
-4. Daily budget: breaks already taken today plus the new one must not exceed `barberProfile.dailyBreakMinutes` (default 60) -> `BREAK_LIMIT_EXCEEDED`.
-5. Already inside a break -> `ALREADY_ON_BREAK`.
-6. The barber has a `CONFIRMED` or `IN_PROGRESS` booking running right now -> `ACTIVE_BOOKING_EXISTS`.
-7. The break would pass midnight -> `BREAK_PAST_MIDNIGHT`.
-8. A break record is saved: start = current Karachi time, end = start + duration, date = today. Response `201` with `_id`, `startTime`, `endTime`, `durationMinutes`, `reason`, `message`.
+Salon policy (`PUT /api/owner/salon/:branchId/policy`): the daily limit has no upper bound. `minBreakDuration` may not exceed 60 (the longest single break) or the daily limit; otherwise the create or update is refused with `INVALID_BREAK_POLICY` (400). The update endpoint always failed before 2026-12-16 because its repository function was missing.
 
-`GET /api/barber/break/active` returns the break covering the current time (`startTime <= now < endTime`) or `null`.
+Body: `{ "durationMinutes": 15..60, "reason": "3..100 characters", "startTime": "HH:MM" (optional) }`. Without `startTime` the break starts now. Checks, in order:
 
-There is no stored "status" field. "On break" is derived from the clock; the break ends by itself when its end time passes.
+1. Barber profile exists (`PROFILE_NOT_FOUND`).
+2. Duration is between the salon's `policy.minBreakDuration` (default 15) and 60 (`INVALID_DURATION`).
+3. `startTime` is not in the past (`BREAK_IN_PAST`).
+4. Daily limit: all of today's breaks, including upcoming ones, plus this one must not exceed `policy.maxBreakMinutesPerDay` (fallback: the barber's `dailyBreakMinutes`, default 60) (`BREAK_LIMIT_EXCEEDED`). Minutes are reserved when the break is booked.
+5. The break ends before midnight (`BREAK_PAST_MIDNIGHT`).
+6. No overlap with another break (`ALREADY_ON_BREAK` when one is running and the new one starts now, otherwise `BREAK_OVERLAP`).
+7. The barber is available and not on leave (`BARBER_UNAVAILABLE`), today is a working day (`NOT_WORKING_TODAY`) and the break is inside duty hours (`OUTSIDE_WORKING_HOURS`).
+8. A break from now needs every started booking to be finished: an `IN_PROGRESS` booking, a `CONFIRMED` booking whose start time has passed, or a running request refuses it (`ACTIVE_BOOKING_EXISTS`). The barber completes or marks no-show first. `COMPLETED` bookings never block, even while their buffer is running.
+9. The break does not overlap the service time of a blocking booking (`BREAK_CONFLICTS_WITH_BOOKING`, 409). The buffer is ignored: a break may start the moment a service ends.
 
-### 11.3 What a break affects today (Implemented)
+Other routes:
+
+- `GET /api/barber/break/active`: the running break or `null`.
+- `GET /api/barber/break/today`: `{ limitMinutes, usedMinutes, breaks: [{ _id, startTime, endTime, durationMinutes, reason, status: "ACTIVE" | "UPCOMING" | "ENDED" }] }`.
+- `DELETE /api/barber/break/active`: ends the running break; only the minutes used stay counted.
+- `DELETE /api/barber/break/:breakId`: cancels an upcoming break and returns all its minutes (`BREAK_NOT_FOUND`, `BREAK_ALREADY_ENDED`).
+
+### 11.3 What a break affects
 
 | Area | Behaviour |
 | --- | --- |
-| Customer slots (`available-slots`, `available-dates`) | Slots whose blocked window (service + buffer) overlaps the break are hidden. No reason is returned; the slot is simply missing. |
-| Booking creation (`POST /api/bookings`) | A request overlapping a break is rejected with `BARBER_ON_BREAK` (400). |
-| Barber dashboard timeline | The break appears as an event with `status: "ON_BREAK"`, `reason` and `endTime`. |
-| Gap rule | The end of a break can create an extra slot at the exact end time (section 4.2). |
+| `available-slots`, `availability` | A slot whose service overlaps a dynamic break is listed with `isAvailable: false`, `unavailableReason: "BARBER_ON_BREAK"`, a ready `message` and `break: { startTime, endTime, reason }`. A service ending exactly at the break start is bookable. `blockedPeriods` lists all breaks. |
+| `available-dates`, `check-slot`, `suggested-slots` | Count or offer bookable slots only. |
+| `availability-status` | `ON_BREAK` with `reason` and `endsAt` while a break is running. |
+| Salon barbers list | `currentBreak` for a running break, otherwise `null`. |
+| `POST /api/bookings` | Rejected with `BARBER_ON_BREAK` when the service overlaps a break. |
+| Queue promotion (cron) | Not promoted when the service overlaps a break. The customer is not informed yet (queue phase). |
+| Barber dashboard timeline | Shows breaks as `ON_BREAK` (unchanged). |
 
-### 11.4 Verified gaps (not implemented)
+### 11.4 Real-time events (Socket.IO)
 
-Customer-facing (the request from the frontend):
+Both events are broadcast to every connected, authenticated client; the app filters by `barberProfileId` or `branchId`.
 
-1. **Customers cannot see that a barber is on break.** Slots are only hidden. Nothing tells the customer "Barber on break until HH:MM (reason)" at that time.
-2. **`GET /api/customer/barbers/:barberId/availability-status` ignores dynamic breaks.** It reports `ON_BREAK` only for the weekly scheduled break. A barber who just tapped "Take break" shows as `AVAILABLE` or `BUSY`. It also returns no reason or end time. The mobile app does not call this endpoint at all.
-3. **The salon barbers list (`GET /api/customer/salons/:branchId/barbers`) has no status.** It returns profile data and `isAvailable` only, and it excludes barbers whose `isAvailable` is false instead of marking them.
-4. **No real-time update.** Starting or ending a break emits no socket event and sends no notification, so an open customer screen stays stale until it reloads.
+| Event | Payload |
+| --- | --- |
+| `barber:break-started` | `breakId`, `barberProfileId`, `barberUserId`, `branchId`, `startTime`, `endTime`, `reason` |
+| `barber:break-ended` | `breakId`, `barberProfileId`, `barberUserId`, `branchId` (only for an early end) |
 
-Barber and business rules:
+A break that simply runs out sends no event; the app already knows `endTime` and should switch back by itself. A failed broadcast never fails the break. Socket delivery itself is not covered by the automated tests.
 
-5. **Branch break policy is ignored.** `branch.policy.maxBreakMinutesPerDay` and `minBreakDuration` (set by the owner) are never read. The daily budget comes from `barberProfile.dailyBreakMinutes` (default 60).
-6. **Existing future bookings are not checked.** Only a booking running right now blocks a break. A break can overlap a later `CONFIRMED` booking or a booking waiting for the barber, with no warning, no reschedule and no notification.
-7. **Queue promotion ignores dynamic breaks.** The cron job that promotes queued customers checks owner leave and conflicts, but not breaks, so a promoted booking can land inside a break.
-8. **A break cannot be ended early or cancelled**, and cannot be scheduled for later. There are only the two routes in section 9.
-9. **Time-zone dependence.** The "active booking" check (`findCurrentBooking`) reads the server's local clock (`getHours`, `setHours`) while everything else uses Asia/Karachi. On a server that is not set to Pakistan time, the check looks at the wrong hour.
-10. **Inconsistent messages and limits.** Joi allows 15 to 60 minutes while the error text says "between 5 and 60 minutes". `reason` is limited to 100 characters in Joi only.
-11. **No automated tests** cover the break endpoint itself. Only the effect on slots is tested (`slotConsolidation.test.js`).
+### 11.5 Also fixed
 
-### 11.5 Suggested direction (**Proposed**, not decided)
+`findCurrentBooking` now reads today's date and time in Asia/Karachi instead of the server's clock.
 
-- Return the day's blocked periods next to the slots, for example `blockedPeriods: [{ type: "BREAK", startTime, endTime, reason }]`, so the app can show "Barber on break (reason)" at that exact time instead of an empty gap.
-- Make `availability-status` consider dynamic breaks and return `status: "ON_BREAK"`, `reason` and `endsAt`; add the same status to the salon barbers list.
-- Emit a socket event when a break starts or ends so open customer screens update.
-- Read the owner's branch policy for minimum duration and daily limit.
-- Before accepting a break, check overlapping future bookings and either block it or notify the affected customers.
-- Make queue promotion skip slots inside a break.
-- Fix `findCurrentBooking` to use Karachi time.
-- Add an end-break endpoint and tests for the whole flow.
+### 11.6 Known limits
+
+- Breaks can only be booked for today.
+- Existing bookings are never moved or cancelled by a break; the break is refused instead.
+- Barber reschedule does not check breaks yet (reschedule phase).
+- The weekly scheduled break is on hold pending a team decision. It is unchanged: its slots are still hidden, the buffer still counts against it, and it does not use the daily limit.
+- The socket events are broadcast to everyone for now.
+
+---
+
+## 12. Frontend checklist for Zain (updated after every phase)
+
+Tested once, after all backend phases are done.
+
+### 12.1 How to test on the app
+
+| # | Steps | Expected |
+| --- | --- | --- |
+| 1 | As a customer, book a slot, then open the same barber, date and services again. | The booked time is no longer offered. |
+| 2 | Pick a long service near closing time. | Slots may end up to 60 minutes after closing, never more. |
+| 3 | Barber dashboard: "Take a break", 20 minutes, with a reason. | Break starts now and appears on today's timeline. |
+| 4 | While that break runs, open the barber's slots as a customer. | Times overlapping the break cannot be booked. |
+| 5 | Try a break that would cover a confirmed booking or a pending request. | Refused with a booking-conflict message. |
+| 6 | Try a break while a service is not completed, then complete it and retry. | Refused, then allowed. |
+| 7 | Take breaks until the daily limit is used up. | The next break is refused. |
+
+Booking a later break, cancelling and ending early need the buttons in 12.3 first.
+
+### 12.2 Booking bugs found in the app, with fixes
+
+| Bug | Where | Fix |
+| --- | --- | --- |
+| The 10-minute chip is always rejected (minimum is 15). | `components/Barber/BreakModal.js` | Remove the chip. |
+| No way to enter a custom duration such as 33 minutes. | `BreakModal.js` | Add a numeric input (15 to 60). |
+| Booking errors show a generic text because the app reads `data.message`. | `BookingReviewScreen.js`, `BookingDetailsScreen.js` | Read `data.error.message` first, then `data.message`. |
+| Every 409 shows "no longer available", hiding reasons such as a break overlap. | `BookingReviewScreen.js` | Show the server message. |
+
+### 12.3 New work in the app
+
+| Item | Depends on backend |
+| --- | --- |
+| "End break" button (`DELETE /api/barber/break/active`). | Ready |
+| "On break" badge from `currentBreak` in the barber list. | Ready |
+| Listen to `barber:break-started` / `barber:break-ended` and reload slots. | Ready |
+| Show slots with `isAvailable: false` greyed, with their `message`. `BookingDetailsScreen.js` currently removes them. | Ready |
+| Barber: pick a start time when taking a break (`startTime`). | Ready |
+| Barber: list today's breaks with remaining minutes, and cancel an upcoming one. | Ready |
+| Owner: screen to change the break limit (`PUT /api/owner/salon/:branchId/policy`). | Ready |

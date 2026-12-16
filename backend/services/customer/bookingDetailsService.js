@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 
 import { findBarbersByBranchId } from "../../repository/barberProfileRepository.js";
+import { findActiveBreaksForProfiles } from "../../repository/barberBreakRepository.js";
 
 import {
   loadAvailabilityContext,
@@ -67,7 +68,44 @@ export const fetchSalonBarbers = async (branchId) => {
     fail("Invalid branch ID");
   }
 
-  return await findBarbersByBranchId(branchId);
+  const barbers = await findBarbersByBranchId(branchId);
+
+  if (barbers.length === 0) {
+    return barbers;
+  }
+
+  // Tell the app which barbers are on a break right now (one query for all).
+  const now = new Date();
+  const currentTime = new Intl.DateTimeFormat("en-GB", {
+    timeZone: TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(now);
+
+  const activeBreaks = await findActiveBreaksForProfiles(
+    barbers.map((barber) => barber._id),
+    getToday(),
+    currentTime,
+  );
+  const breakByBarber = new Map(
+    activeBreaks.map((brk) => [String(brk.barberProfileId), brk]),
+  );
+
+  return barbers.map((barber) => {
+    const activeBreak = breakByBarber.get(String(barber._id));
+
+    return {
+      ...barber.toJSON(),
+      currentBreak: activeBreak
+        ? {
+            startTime: activeBreak.startTime,
+            endTime: activeBreak.endTime,
+            reason: activeBreak.reason,
+          }
+        : null,
+    };
+  });
 };
 
 // API 2: dates that have at least one free slot.
@@ -132,5 +170,6 @@ export const fetchAvailableSlots = async (barberId, date, serviceIds) => {
     date,
     durationMinutes: context.serviceDurationMinutes,
     availableSlots: day.availableSlots,
+    blockedPeriods: day.blockedPeriods ?? [],
   };
 };

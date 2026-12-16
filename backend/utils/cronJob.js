@@ -8,6 +8,8 @@ import * as queueRepository from "../repository/bookingQueueRepository.js";
 import * as serviceRepository from "../repository/serviceRepository.js";
 import * as bookingRepository from "../repository/bookingRepository.js";
 import * as barberProfileRepository from "../repository/barberProfileRepository.js";
+import * as barberBreakRepository from "../repository/barberBreakRepository.js";
+import { BUFFER_MINUTES } from "../config/bookingRules.js";
 
 export const startCronJobs = () => {
   cron.schedule("* * * * *", async () => {
@@ -230,6 +232,26 @@ export const startCronJobs = () => {
         });
 
         if (activeConflict) continue; // Slot still held, don't promote
+
+        // A break the barber started covers this slot: keep the customer
+        // waiting and try again next cycle (the entry expires once the slot time passes).
+        if (barberProfile) {
+          const toMin = (t) => {
+            const [h, m] = t.split(":").map(Number);
+            return h * 60 + m;
+          };
+          const dayBreaks = await barberBreakRepository.findBreaksByDate(
+            barberProfile._id,
+            slotDateStr,
+          );
+          const overlapsBreak = dayBreaks.some(
+            (brk) =>
+              toMin(slot.startTime) < toMin(brk.endTime) &&
+              // slot.endTime includes the buffer, which may run into a break
+              toMin(slot.endTime) - BUFFER_MINUTES > toMin(brk.startTime),
+          );
+          if (overlapsBreak) continue;
+        }
 
         // Slot is free — promote first in line
         const nextInLine = slot.entries[0];

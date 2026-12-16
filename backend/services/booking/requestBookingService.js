@@ -150,8 +150,9 @@ export const requestBookingWithTimer = async (customerId, payload) => {
   }
 
   // Pehle se calculate shuda values
+  // Service end without the buffer: cleanup time may run into a break.
   const bookingStartMin = startHour * 60 + startMin;
-  const bookingEndMin = endTotalMin;
+  const bookingEndMin = serviceEndMin;
 
   const dayBreaks = await barberBreakRepository.findBreaksByDate(
     barber._id,

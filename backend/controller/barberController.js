@@ -282,6 +282,14 @@ export const GetScheduleRequests = async (req, res) => {
   }
 };
 
+// Keeps the old top-level "message" for the current app and adds the standard error envelope.
+const breakError = (res, status, code, message, details) =>
+  res.status(status).json({
+    success: false,
+    message,
+    error: { code, message, ...(details ? { details } : {}) },
+  });
+
 export const TakeBreak = async (req, res) => {
   try {
     const result = await barberBreakService.takeBreak(req.user.id, req.body);
@@ -289,32 +297,72 @@ export const TakeBreak = async (req, res) => {
       .status(201)
       .json({ success: true, message: result.message, data: result });
   } catch (error) {
-    if (error.message === "PROFILE_NOT_FOUND")
-      return res
-        .status(404)
-        .json({ success: false, message: "Profile not found" });
-    if (error.message === "BREAK_LIMIT_EXCEEDED")
-      return res
-        .status(400)
-        .json({ success: false, message: "Daily break limit exceeded" });
-    if (error.message === "ACTIVE_BOOKING_EXISTS")
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Cannot take break during active booking",
-        });
-    const messages = {
-      INVALID_DURATION: "Break must be between 5 and 60 minutes",
-      ALREADY_ON_BREAK: "You are already on a break",
-      BREAK_PAST_MIDNIGHT: "Break cannot go past midnight",
-    };
-    if (messages[error.message]) {
-      return res.status(400).json({ success: false, message: messages[error.message] });
+    const { details } = error;
+
+    switch (error.message) {
+      case "PROFILE_NOT_FOUND":
+        return breakError(res, 404, "PROFILE_NOT_FOUND", "Profile not found");
+      case "BREAK_LIMIT_EXCEEDED":
+        return breakError(
+          res,
+          400,
+          "BREAK_LIMIT_EXCEEDED",
+          "Daily break limit exceeded",
+          details,
+        );
+      case "ACTIVE_BOOKING_EXISTS":
+        return breakError(
+          res,
+          400,
+          "ACTIVE_BOOKING_EXISTS",
+          "Cannot take break during active booking",
+          details,
+        );
+      case "BREAK_CONFLICTS_WITH_BOOKING":
+        return breakError(
+          res,
+          409,
+          "BREAK_CONFLICTS_WITH_BOOKING",
+          `You have a booking from ${details.startTime} to ${details.endTime} that overlaps this break. Choose a shorter break or wait until it ends.`,
+          details,
+        );
+      case "INVALID_DURATION":
+        return breakError(
+          res,
+          400,
+          "INVALID_DURATION",
+          `Break must be between ${details.min} and ${details.max} minutes`,
+          details,
+        );
+      case "ALREADY_ON_BREAK":
+        return breakError(res, 400, "ALREADY_ON_BREAK", "You are already on a break");
+      case "BREAK_OVERLAP":
+        return breakError(
+          res,
+          409,
+          "BREAK_OVERLAP",
+          `You already have a break from ${details.startTime} to ${details.endTime}`,
+          details,
+        );
+      case "BREAK_IN_PAST":
+        return breakError(res, 400, "BREAK_IN_PAST", "Break cannot start in the past");
+      case "BARBER_UNAVAILABLE":
+        return breakError(res, 400, "BARBER_UNAVAILABLE", "You are marked unavailable or on leave at this time");
+      case "NOT_WORKING_TODAY":
+        return breakError(res, 400, "NOT_WORKING_TODAY", "You are not working today");
+      case "OUTSIDE_WORKING_HOURS":
+        return breakError(
+          res,
+          400,
+          "OUTSIDE_WORKING_HOURS",
+          `Break must be within your working hours (${details.startTime} to ${details.endTime})`,
+          details,
+        );
+      case "BREAK_PAST_MIDNIGHT":
+        return breakError(res, 400, "BREAK_PAST_MIDNIGHT", "Break cannot go past midnight");
+      default:
+        return breakError(res, 500, "SERVER_ERROR", "Internal server error");
     }
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
   }
 };
 
@@ -324,8 +372,59 @@ export const GetActiveBreak = async (req, res) => {
     return res.status(200).json({ success: true, data: result });
   } catch (error) {
     if (error.message === "PROFILE_NOT_FOUND")
-      return res.status(404).json({ success: false, message: "Profile not found" });
-    return res.status(500).json({ success: false, message: "Internal server error" });
+      return breakError(res, 404, "PROFILE_NOT_FOUND", "Profile not found");
+    return breakError(res, 500, "SERVER_ERROR", "Internal server error");
+  }
+};
+
+export const EndBreak = async (req, res) => {
+  try {
+    const result = await barberBreakService.endBreak(req.user.id);
+    return res
+      .status(200)
+      .json({ success: true, message: result.message, data: result });
+  } catch (error) {
+    if (error.message === "PROFILE_NOT_FOUND")
+      return breakError(res, 404, "PROFILE_NOT_FOUND", "Profile not found");
+    if (error.message === "NO_ACTIVE_BREAK")
+      return breakError(res, 404, "NO_ACTIVE_BREAK", "You are not on a break");
+    return breakError(res, 500, "SERVER_ERROR", "Internal server error");
+  }
+};
+
+export const GetTodayBreaks = async (req, res) => {
+  try {
+    const data = await barberBreakService.getTodayBreaks(req.user.id);
+    return res
+      .status(200)
+      .json({ success: true, message: "Breaks fetched successfully", data });
+  } catch (error) {
+    if (error.message === "PROFILE_NOT_FOUND")
+      return breakError(res, 404, "PROFILE_NOT_FOUND", "Profile not found");
+    return breakError(res, 500, "SERVER_ERROR", "Internal server error");
+  }
+};
+
+export const CancelBreak = async (req, res) => {
+  try {
+    const result = await barberBreakService.cancelBreak(
+      req.user.id,
+      req.params.breakId,
+    );
+    return res
+      .status(200)
+      .json({ success: true, message: result.message, data: result });
+  } catch (error) {
+    switch (error.message) {
+      case "PROFILE_NOT_FOUND":
+        return breakError(res, 404, "PROFILE_NOT_FOUND", "Profile not found");
+      case "BREAK_NOT_FOUND":
+        return breakError(res, 404, "BREAK_NOT_FOUND", "Break not found");
+      case "BREAK_ALREADY_ENDED":
+        return breakError(res, 400, "BREAK_ALREADY_ENDED", "This break is already over");
+      default:
+        return breakError(res, 500, "SERVER_ERROR", "Internal server error");
+    }
   }
 };
 

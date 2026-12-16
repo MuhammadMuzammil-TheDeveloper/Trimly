@@ -135,7 +135,7 @@ describe("slot grid", () => {
     );
 
     expect(Object.keys(result).sort()).toEqual(
-      ["availableSlots", "barberId", "date", "durationMinutes"].sort(),
+      ["availableSlots", "barberId", "blockedPeriods", "date", "durationMinutes"].sort(),
     );
     expect(result.durationMinutes).toBe(30);
     expect(result.availableSlots[0]).toEqual({
@@ -271,7 +271,7 @@ describe("blocking statuses", () => {
 });
 
 describe("barber availability rules shared by slots", () => {
-  it("hides slots during a dynamic break (previously ignored)", async () => {
+  it("marks slots during a dynamic break as unavailable", async () => {
     await seed();
     await BarberBreak.create({
       barberProfileId: barber._id,
@@ -282,10 +282,10 @@ describe("barber availability rules shared by slots", () => {
       reason: "Prayer",
     });
 
-    const list = times(await slots());
+    const list = times((await slots()).filter((s) => s.isAvailable));
 
     expect(list).not.toContain("10:00");
-    expect(list).not.toContain("09:30"); // would run into the break with its buffer
+    expect(list).toContain("09:30"); // only the buffer runs into the break
     expect(list).toContain("09:00");
     expect(list).toContain("10:30");
   });

@@ -810,6 +810,18 @@ export const substituteBarberBooking = async (
   };
 };
 
+// A minimum above the longest single break, or above the daily limit, would
+// stop every barber of the salon from taking any break.
+const MAX_SINGLE_BREAK_MINUTES = 60;
+
+const assertUsableBreakPolicy = (policy) => {
+  const min = policy.minBreakDuration ?? 15;
+  const perDay = policy.maxBreakMinutesPerDay ?? 60;
+  if (min > MAX_SINGLE_BREAK_MINUTES || min > perDay) {
+    throw new Error("INVALID_BREAK_POLICY");
+  }
+};
+
 export const registerSalon = async (ownerId, payload) => {
   const branchData = {
     ...payload,
@@ -821,6 +833,8 @@ export const registerSalon = async (ownerId, payload) => {
       minBreakDuration: 15,
     },
   };
+
+  assertUsableBreakPolicy(branchData.policy);
 
   // Create the branch
   const newBranch = await branchRepository.createBranch(branchData);
@@ -839,14 +853,21 @@ export const registerSalon = async (ownerId, payload) => {
 
 export const updateSalonPolicy = async (ownerId, branchId, policyPayload) => {
   // 1. Verify ownership
-  const branch = await verifyBranchOwnership(ownerId, branchId);
+  await verifyBranchOwnership(ownerId, branchId);
 
-  // 2. Merge existing policy with new payload
-  const currentPolicy = branch.policy || {};
-  const updatedPolicy = {
-    ...(currentPolicy.toObject?.() || currentPolicy),
-    ...policyPayload,
-  };
+  // 2. Merge existing policy with new payload. The ownership lookup does not
+  //    load the policy, so it is read separately to keep the untouched fields.
+  const currentPolicy =
+    (await branchRepository.findBranchBreakPolicy(branchId)) || {};
+  const updatedPolicy = { ...currentPolicy, ...policyPayload };
+
+  // Only checked when a break field changes, so other settings stay editable.
+  if (
+    policyPayload.minBreakDuration !== undefined ||
+    policyPayload.maxBreakMinutesPerDay !== undefined
+  ) {
+    assertUsableBreakPolicy(updatedPolicy);
+  }
 
   // 3. Update
   const updatedBranch = await branchRepository.updateBranchPolicy(

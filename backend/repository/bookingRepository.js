@@ -383,11 +383,23 @@ export const findCurrentBooking = async (barberUserId, currentDateTime) => {
 
   const statusIds = statuses.map((s) => s._id);
 
-  const today = new Date(currentDateTime);
-  today.setHours(0, 0, 0, 0);
+  // Booking dates are stored as UTC midnight of the Asia/Karachi calendar day,
+  // so "today" and "now" must be read in Karachi time, not the server's clock.
+  const karachiDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(currentDateTime);
+  const today = new Date(`${karachiDate}T00:00:00.000Z`);
   const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
 
-  const currentTime = `${String(currentDateTime.getHours()).padStart(2, "0")}:${String(currentDateTime.getMinutes()).padStart(2, "0")}`;
+  const currentTime = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Karachi",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(currentDateTime);
 
   return Booking.findOne({
     barberId: barberUserId,
@@ -410,7 +422,7 @@ export const findBookingsForDate = async (barberUserId, dateStart, dateEnd) => {
     },
     deletedAt: null,
   })
-    .select("startTime endTime statusId holdExpiresAt")
+    .select("startTime endTime statusId holdExpiresAt services")
     .populate("statusId", "name type")
     .lean();
 };
