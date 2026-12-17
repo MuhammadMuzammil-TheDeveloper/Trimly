@@ -104,7 +104,7 @@ export const findCandidateBarberProfiles = async (branchIds) => {
     deletedAt: null,
   })
     .select(
-      "userId currentBranchId bio specialties isAvailable avgRating ratingCount",
+      "userId currentBranchId bio specialties isAvailable unavailableFrom unavailableTo avgRating ratingCount",
     )
     .populate("userId", "name profilePhoto roles deletedAt")
     .lean();

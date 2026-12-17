@@ -524,6 +524,7 @@ Tested once, after all backend phases are done.
 | 12 | Cancel that booking as the customer. | Cancelled, no refund. |
 | 13 | Barber takes a temporary leave for two hours. | Those slots disappear. |
 | 14 | While a break runs, try to book that barber. | Refused with "book after HH:MM". |
+| 15 | Open recommended barbers while one is on a break and one on leave (after 12.3 is built). | Three headings: Available, On break, On leave. A favourite on leave is still listed. |
 
 Booking a later break, cancelling, ending early and the greyed break slots need the work in 12.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
 
@@ -556,5 +557,25 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | Warning on the barber request screen when `exceedsWorkingHours` is true. | Ready |
 | Barber card: "On break (reason), back at HH:MM" from `currentBreak`; do not open the barber while it is set. | Ready |
 | "Set a reminder" button on that card (`break-reminder`). | Ready |
+| Recommended barbers screen with the headings in section 13 (the app does not call the recommendation endpoints yet). | Ready |
 | Handle notification types `OFF_PEAK_REQUEST`, `OFF_PEAK_REJECTED`, `OFF_PEAK_CANCELLED`, `BREAK_OVER` on tap. `BREAK_OVER` must not open a booking. | Ready |
 | Handle `OFF_PEAK_DATE_NOT_ALLOWED`, `OFF_PEAK_TOO_SOON`, `BARBER_ON_LEAVE`, `BARBER_ON_BREAK_NOW`. | Ready |
+
+## 13. Barber recommendations by availability (Implemented)
+
+Applies to `GET /api/customer/me/recommended-barbers` and `GET /api/customer/me/recommendations`. The ranking rules and scores are unchanged; barbers are only split by what the customer can do now.
+
+| Group (screen order) | Who is in it | Card behaviour |
+| --- | --- | --- |
+| `available` | Everyone else, including barbers who are off duty. | Open. If `bookingFlow` is `OFF_PEAK`, say that the barber will confirm later. |
+| `onBreak` | A break is running right now. A later break does not count until it starts. | Not tappable. Show "back at `backAt`" and the reminder button. |
+| `onLeave` | Temporary leave covering the current time, salon-marked unavailability, or `isAvailable: false`. | Show the return date or time. Tappable only when `isBookable` is true. |
+
+- **Response:** recommended-barbers returns `groups` next to `recommendations`; recommendations returns `barberGroups` next to `barbers`. The flat list holds the same barbers in group order.
+- **Limit:** `limit` applies to each group, so the flat list can hold up to three times `limit`. A favourite on leave is never pushed out by available barbers.
+- **Empty groups:** the app hides the heading.
+- **`availability` on each barber:** `status` and `isBookable`; `backOn` and `backAt` for break and leave; `reason` for a break (leave reasons are private and not sent); `bookingFlow` and `offPeakDate` when the barber can be booked.
+- **No return date:** `backOn` is null when the salon switched the barber off.
+- **Reminder:** use `barberId` with `POST /api/customer/barbers/:barberId/break-reminder`.
+- **Code:** `services/customer/barberGroupingService.js`; tests in `tests/unit/recommendationAvailability.test.js`.
+- **Not covered:** salon and service recommendations ignore barber availability. Salons still awaiting approval (`PENDING`) are still recommended; to be confirmed with Muzammil.

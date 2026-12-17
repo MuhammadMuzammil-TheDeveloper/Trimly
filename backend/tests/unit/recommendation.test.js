@@ -127,6 +127,8 @@ beforeEach(async () => {
       name,
       address: `${name} street`,
       area,
+      // Without coordinates the 2dsphere index rejects the branch at random.
+      location: { type: "Point", coordinates: [67.03, 24.81] },
       ...extra,
     });
 
@@ -143,6 +145,7 @@ beforeEach(async () => {
       userId: user._id,
       currentBranchId: branch._id,
       specialties,
+      isAvailable: true,
     });
   const profileA = await mkProfile(barberUserA, salonA, ["Beard"]);
   const profileB = await mkProfile(barberUserB, salonB, ["Haircut"]);

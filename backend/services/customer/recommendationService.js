@@ -16,6 +16,7 @@ import {
   MAX_SERVICE_DISCOUNT_PERCENT,
   REASON_THRESHOLDS,
 } from "../../config/recommendation.js";
+import { groupByAvailability } from "./barberGroupingService.js";
 
 // ==================== HAIRSTYLE RECOMMENDATIONS (not part of this feature) ====================
 
@@ -643,6 +644,18 @@ const filterByLocation = (branches, { area, city } = {}) => {
 
 const asMap = (branches) => new Map(branches.map((b) => [idOf(b._id), b]));
 
+// Every barber is ranked first, then split by availability, so the limit cannot
+// drop a good match just because of its group.
+const recommendBarbers = async (profiles, branchMap, ctx, limit) => {
+  const ranked = rankBarbers(profiles, branchMap, ctx, Infinity);
+  const groups = await groupByAvailability(ranked, profiles, limit);
+
+  return {
+    list: [...groups.available, ...groups.onBreak, ...groups.onLeave],
+    groups,
+  };
+};
+
 // ==================== PUBLIC API ====================
 
 export const getRecommendedSalons = async (userId, filters = {}) => {
@@ -666,15 +679,14 @@ export const getRecommendedBarbers = async (userId, filters = {}) => {
     branches.map((b) => b._id),
   );
 
-  return {
-    meta: buildMeta(ctx),
-    recommendations: rankBarbers(
-      profiles,
-      asMap(branches),
-      ctx,
-      resolveLimit(filters.limit),
-    ),
-  };
+  const { list, groups } = await recommendBarbers(
+    profiles,
+    asMap(branches),
+    ctx,
+    resolveLimit(filters.limit),
+  );
+
+  return { meta: buildMeta(ctx), recommendations: list, groups };
 };
 
 export const getRecommendedServices = async (userId, filters = {}) => {
@@ -708,11 +720,13 @@ export const getAllRecommendations = async (userId, filters = {}) => {
   ]);
 
   const branchMap = asMap(branches);
+  const barbers = await recommendBarbers(profiles, branchMap, ctx, limit);
 
   return {
     meta: buildMeta(ctx),
     salons: rankSalons(filterByLocation(branches, filters), ctx, limit),
-    barbers: rankBarbers(profiles, branchMap, ctx, limit),
+    barbers: barbers.list,
+    barberGroups: barbers.groups,
     services: rankServices(services, branchMap, ctx, limit),
   };
 };
