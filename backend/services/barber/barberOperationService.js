@@ -1,6 +1,6 @@
 import Status from "../../model/statusModel.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
-import * as userRepository from "../../repository/userRepository.js";
+import { awardVisitPoints } from "../customer/loyaltyService.js";
 
 const getStatus = async (name) => {
   const status = await Status.findOne({ name, type: "BOOKING" });
@@ -49,27 +49,49 @@ export const completeService = async (barberUserId, bookingId) => {
   );
   if (!booking) throw new Error("BOOKING_NOT_FOUND");
 
-  if (booking.statusId.name !== "IN_PROGRESS") {
-    throw new Error("INVALID_STATE"); // Pehle start karna zaroori hai
-  }
-
   const completedStatus = await getStatus("COMPLETED");
-  await bookingRepository.updateBookingStatus(bookingId, completedStatus._id);
+  let completedAt = booking.actualEndTime;
 
-  // Loyalty Points: +1 per 100 PKR
-  const pointsEarned = Math.floor(booking.totalAmount / 100);
-  if (pointsEarned > 0) {
-    await userRepository.incrementLoyaltyPoints(
-      booking.customerId,
-      pointsEarned,
+  if (booking.statusId.name === "COMPLETED") {
+    // Retry of an earlier completion. Visits completed before actualEndTime
+    // was recorded already received their points, so they are rejected.
+    if (!completedAt) throw new Error("INVALID_STATE");
+  } else {
+    if (booking.statusId.name !== "IN_PROGRESS") {
+      throw new Error("INVALID_STATE"); // Pehle start karna zaroori hai
+    }
+    completedAt = new Date();
+    // Only one of several simultaneous requests can make this transition.
+    const updated = await bookingRepository.completeBookingIfInStatus(
+      bookingId,
+      booking.statusId._id,
+      completedStatus._id,
+      completedAt,
     );
+    if (!updated) {
+      const current = await bookingRepository.findBookingByIdAndBarber(
+        bookingId,
+        barberUserId,
+      );
+      if (current?.statusId?.name !== "COMPLETED") {
+        throw new Error("INVALID_STATE");
+      }
+      completedAt = current.actualEndTime;
+    }
   }
+
+  const pointsEarned = await awardVisitPoints({
+    customerId: booking.customerId,
+    bookingId: booking._id,
+    totalAmount: booking.totalAmount,
+  });
 
   // TODO: Trigger n8n webhook for review request (FYP-2)
 
   return {
     bookingId,
     status: "COMPLETED",
+    completedAt,
     pointsAwarded: pointsEarned,
     message: `Service completed. Customer earned ${pointsEarned} loyalty points.`,
   };

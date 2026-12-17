@@ -477,6 +477,26 @@ export const findBookingByIdAndBarber = async (bookingId, barberUserId) => {
   }).populate("statusId", "name type");
 };
 
+// Marks a visit complete only if it is still in the expected status.
+export const completeBookingIfInStatus = async (
+  bookingId,
+  fromStatusId,
+  completedStatusId,
+  completedAt,
+) => {
+  return Booking.findOneAndUpdate(
+    { _id: bookingId, statusId: fromStatusId, deletedAt: null },
+    {
+      $set: {
+        statusId: completedStatusId,
+        actualEndTime: completedAt,
+        isActive: false,
+      },
+    },
+    { returnDocument: "after" },
+  );
+};
+
 // FIX: Auto-set isActive based on status name (terminal → false)
 export const updateBookingStatus = async (bookingId, newStatusId) => {
   const statusDoc = await Status.findById(newStatusId).select("name").lean();
