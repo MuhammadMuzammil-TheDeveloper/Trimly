@@ -142,6 +142,14 @@ export const findBranchByOwnerId = async (ownerId) => {
 };
 
 
+export const updateBranchPolicy = async (branchId, policy) => {
+  return await Branch.findByIdAndUpdate(
+    branchId,
+    { $set: { policy } },
+    { returnDocument: "after", runValidators: true },
+  ).lean();
+};
+
 export const atomicUpdateBranchRating = async (branchId, newRating) => {
   return await Branch.findByIdAndUpdate(
     branchId,
@@ -209,4 +217,13 @@ export const findOwnerIdsByBranchText = async (regex) => {
     deletedAt: null,
     $or: [{ name: regex }, { area: regex }, { city: regex }],
   });
+};
+
+// Owner-defined break rules of a salon (min duration, daily limit).
+export const findBranchBreakPolicy = async (branchId) => {
+  const branch = await Branch.findOne({ _id: branchId, deletedAt: null })
+    .select("policy")
+    .lean();
+
+  return branch?.policy ?? null;
 };

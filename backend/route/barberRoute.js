@@ -14,6 +14,9 @@ import {
   GetScheduleRequests,
   TakeBreak,
   GetActiveBreak,
+  EndBreak,
+  GetTodayBreaks,
+  CancelBreak,
   GetMyStatistics,
 } from "../controller/barberController.js";
 
@@ -29,7 +32,7 @@ import { timelineQuerySchema, paginationQuerySchema } from "../validation/barber
 import { leaveIdParamSchema } from "../validation/barber/paramsValidation.js";
 import { updateProfileSchema } from "../validation/barber/profileValidation.js";
 import { barberStatisticsQuerySchema } from "../validation/statistics/statisticsValidation.js";
-import { takeBreakSchema } from "../validation/barber/breakValidation.js";
+import { takeBreakSchema, breakIdParamSchema } from "../validation/barber/breakValidation.js";
 import { createScheduleRequestSchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { getBarberBookingRequestDetails } from "../controller/bookingController.js";
 
@@ -77,4 +80,7 @@ router.get("/statistics", validateQuery(barberStatisticsQuerySchema), GetMyStati
 // Barber Break
 router.post("/break", validateBody(takeBreakSchema), TakeBreak);
 router.get("/break/active", GetActiveBreak);
+router.delete("/break/active", EndBreak);
+router.get("/break/today", GetTodayBreaks);
+router.delete("/break/:breakId", validateParams(breakIdParamSchema), CancelBreak);
 export default router;

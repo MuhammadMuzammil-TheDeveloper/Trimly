@@ -1,0 +1,44 @@
+// Single source of truth for booking and slot rules.
+// Every service that creates bookings or generates slots must read these values
+// so that a slot shown to the customer is never rejected at booking time.
+
+// Cleanup / preparation time added after every booking.
+export const BUFFER_MINUTES = 15;
+
+// Slots are generated on a regular grid starting at the barber's opening time.
+export const SLOT_GRID_MINUTES = 30;
+
+// After a booking or break ends, an extra slot at the exact end time is only
+// offered when the wait until the next grid slot is longer than this.
+export const GAP_SNAP_THRESHOLD_MINUTES = 10;
+
+// A booking may start before closing time and run past it, by at most this much.
+export const MAX_CLOSING_OVERSHOOT_MINUTES = 60;
+
+// Statuses that always block a slot.
+export const BLOCKING_STATUSES = [
+  "CONFIRMED",
+  "IN_PROGRESS",
+  "COMPLETED",
+  "PENDING_CUSTOMER_RESCHEDULE",
+  "PENDING_BARBER_APPROVAL",
+];
+
+// Statuses that block a slot only while their hold timer is still running.
+export const HOLD_STATUSES = ["PENDING_BARBER", "PENDING_CUSTOMER"];
+
+export const isBlockingStatus = (
+  statusName,
+  holdExpiresAt,
+  now = new Date(),
+) => {
+  if (BLOCKING_STATUSES.includes(statusName)) {
+    return true;
+  }
+
+  return (
+    HOLD_STATUSES.includes(statusName) &&
+    Boolean(holdExpiresAt) &&
+    new Date(holdExpiresAt) > now
+  );
+};

@@ -8,6 +8,10 @@ import * as queueRepository from "../repository/bookingQueueRepository.js";
 import * as serviceRepository from "../repository/serviceRepository.js";
 import * as bookingRepository from "../repository/bookingRepository.js";
 import * as barberProfileRepository from "../repository/barberProfileRepository.js";
+import * as barberBreakRepository from "../repository/barberBreakRepository.js";
+import { BUFFER_MINUTES } from "../config/bookingRules.js";
+import { getKarachiNow } from "../services/booking/bookingFlowService.js";
+import { notifyOffPeakCancelled } from "../services/notification/notificationService.js";
 
 export const startCronJobs = () => {
   cron.schedule("* * * * *", async () => {
@@ -97,6 +101,7 @@ export const startCronJobs = () => {
               statusId: getStatusId("PENDING", "REFUND"),
             });
           }
+          await notifyOffPeakCancelled(b);
         }
       }
 
@@ -230,6 +235,35 @@ export const startCronJobs = () => {
         });
 
         if (activeConflict) continue; // Slot still held, don't promote
+
+        // A break the barber started covers this slot: keep the customer
+        // waiting and try again next cycle (the entry expires once the slot time passes).
+        if (barberProfile) {
+          const toMin = (t) => {
+            const [h, m] = t.split(":").map(Number);
+            return h * 60 + m;
+          };
+          // A barber who is on a break right now gets no new requests.
+          const clock = getKarachiNow();
+          const running = await barberBreakRepository.findActiveBreaksForProfiles(
+            [barberProfile._id],
+            clock.date,
+            clock.time,
+          );
+          if (running.length > 0) continue;
+
+          const dayBreaks = await barberBreakRepository.findBreaksByDate(
+            barberProfile._id,
+            slotDateStr,
+          );
+          const overlapsBreak = dayBreaks.some(
+            (brk) =>
+              toMin(slot.startTime) < toMin(brk.endTime) &&
+              // slot.endTime includes the buffer, which may run into a break
+              toMin(slot.endTime) - BUFFER_MINUTES > toMin(brk.startTime),
+          );
+          if (overlapsBreak) continue;
+        }
 
         // Slot is free — promote first in line
         const nextInLine = slot.entries[0];

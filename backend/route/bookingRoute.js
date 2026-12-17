@@ -15,7 +15,6 @@ import {
   acceptBarberBooking,
   rejectBarberBooking,
   payBookingDeposit,
-  createOffPeakBookingHandler,
   respondToOffPeakBookingHandler,
   barberRequestReschedule,
   customerRespondReschedule,
@@ -43,7 +42,7 @@ router.use(authenticate);
 // ==========================================
 
 router.post("/", requiredRoles(ROLES.CUSTOMER), validateBody(createBookingSchema), createCustomerBooking);
-router.post("/off-peak", requiredRoles(ROLES.CUSTOMER), validateBody(offPeakBookingSchema), createOffPeakBookingHandler);
+router.post("/off-peak", requiredRoles(ROLES.CUSTOMER), validateBody(offPeakBookingSchema), createCustomerBooking);
 
 router.get("/", requiredRoles(ROLES.CUSTOMER), getCustomerBookings);
 router.get("/upcoming", requiredRoles(ROLES.CUSTOMER), getCustomerUpcomingBookings);

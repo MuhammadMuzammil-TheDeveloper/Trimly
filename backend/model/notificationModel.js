@@ -21,6 +21,11 @@ const notificationSchema = new mongoose.Schema(
       enum: [
         "BOOKING_CONFIRMED",
         "APPOINTMENT_REMINDER_1H",
+        "OFF_PEAK_REQUEST",
+        "OFF_PEAK_REJECTED",
+        "OFF_PEAK_CANCELLED",
+        // "Barber is back" reminder. bookingId holds the barber break id.
+        "BREAK_OVER",
       ],
       required: true,
     },

@@ -115,3 +115,11 @@ export const markAllNotificationsRead = async (userId) => {
     }
   );
 };
+
+// Makes the pending "barber is back" reminders of a break due immediately.
+export const releaseBreakReminders = async (breakId) => {
+  return Notification.updateMany(
+    { bookingId: breakId, type: "BREAK_OVER", status: "SCHEDULED" },
+    { $set: { scheduledAt: new Date() } },
+  );
+};

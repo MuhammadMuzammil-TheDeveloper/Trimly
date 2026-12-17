@@ -4,6 +4,7 @@ import Status from "../../model/statusModel.js";
 import {
   notifyBookingConfirmed,
 } from "../notification/notificationService.js";
+import { barberRespondToOffPeak } from "./offPeakBookingService.js";
 import { randomBytes } from "node:crypto";
 
 const generateAppointmentCode = () => {
@@ -25,6 +26,11 @@ export const acceptBooking = async (barberUserId, bookingId) => {
     deletedAt: null,
   });
   if (!booking) throw new Error("BOOKING_NOT_FOUND");
+
+  // Off-peak requests are answered with the same button in the app.
+  if (booking.isOffPeakBooking) {
+    return barberRespondToOffPeak(barberUserId, bookingId, "ACCEPT");
+  }
 
   const pendingStatus = await getStatus("PENDING_BARBER");
   if (String(booking.statusId) !== String(pendingStatus._id)) {
@@ -99,6 +105,10 @@ export const rejectBooking = async (barberUserId, bookingId, reason) => {
     deletedAt: null,
   });
   if (!booking) throw new Error("BOOKING_NOT_FOUND");
+
+  if (booking.isOffPeakBooking) {
+    return barberRespondToOffPeak(barberUserId, bookingId, "REJECT", reason);
+  }
 
   const pendingStatus = await getStatus("PENDING_BARBER");
   if (String(booking.statusId) !== String(pendingStatus._id)) {

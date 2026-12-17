@@ -95,6 +95,12 @@ const bookingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // True when the service runs past the barber's closing time for that day.
+    // Shown to the barber so they can reject the request if they prefer.
+    exceedsWorkingHours: {
+      type: Boolean,
+      default: false,
+    },
     isActive: {
       type: Boolean,
       default: true,

@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
+import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 
 const createError = (message, statusCode) => {
   const error = new Error(message);
@@ -13,6 +14,9 @@ const getKarachiTime = () => {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Karachi",
     weekday: "long",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
@@ -24,6 +28,7 @@ const getKarachiTime = () => {
 
   return {
     day: values.weekday.toUpperCase(),
+    date: `${values.year}-${values.month}-${values.day}`,
     time: `${values.hour}:${values.minute}`,
   };
 };
@@ -46,7 +51,7 @@ export const getBarberAvailabilityStatus = async (barberProfileId) => {
     };
   }
 
-  const { day, time } = getKarachiTime();
+  const { day, date, time } = getKarachiTime();
   const todaySchedule = await barberScheduleRepository.findScheduleByDay(
     barberProfileId,
     day,
@@ -79,8 +84,28 @@ export const getBarberAvailabilityStatus = async (barberProfileId) => {
         isAvailable: false,
         status: "ON_BREAK",
         message: "Barber is on break",
+        reason: "Scheduled break",
+        endsAt: todaySchedule.breakEnd,
       };
     }
+  }
+
+  // A break the barber started from the app (not part of the weekly schedule).
+  const [activeBreak] = await barberBreakRepository.findActiveBreaksForProfiles(
+    [barber._id],
+    date,
+    time,
+  );
+
+  if (activeBreak) {
+    return {
+      barberId: barberProfileId,
+      isAvailable: false,
+      status: "ON_BREAK",
+      message: "Barber is on break",
+      reason: activeBreak.reason,
+      endsAt: activeBreak.endTime,
+    };
   }
 
   const currentBooking = await bookingRepository.findCurrentBooking(

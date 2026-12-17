@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import Notification from "../../model/notificationModel.js";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
+import * as notificationRepository from "../../repository/notificationRepository.js";
+import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import { getIO } from "../../config/socket.js";
 import { sendExpoPushNotification } from "./expoPushService.js";
 
@@ -194,6 +196,117 @@ export const scheduleAppointmentReminder = async (booking) => {
 };
 
 // ======================================
+// OFF-PEAK AND BREAK NOTIFICATIONS
+// ======================================
+
+// Saves a notification and delivers it at once. Never fails the caller.
+const sendNow = async (userId, bookingId, type, title, message, data) => {
+  try {
+    const { notification, created } =
+      await notificationRepository.createNotification({
+        userId,
+        bookingId,
+        type,
+        title,
+        message,
+        data,
+        status: "SENT",
+        sentAt: new Date(),
+      });
+    if (!created) return;
+
+    const plain = notification.toObject();
+    try {
+      emitNotification(plain);
+    } catch (socketError) {
+      console.error("Notification socket error:", socketError.message);
+    }
+    await sendExpoPushNotification(plain);
+  } catch (error) {
+    console.error(`${type} notification error:`, error.message);
+  }
+};
+
+const bookingDay = (booking) =>
+  new Date(booking.bookingDate).toISOString().slice(0, 10);
+
+const bookingData = (booking) => ({
+  bookingId: String(booking._id),
+  appointmentCode: booking.appointmentCode,
+  startTime: booking.startTime,
+});
+
+export const notifyOffPeakRequest = (booking) =>
+  sendNow(
+    booking.barberId,
+    booking._id,
+    "OFF_PEAK_REQUEST",
+    "New booking request",
+    `Paid request for ${bookingDay(booking)} at ${booking.startTime}. Please respond at least 1 hour before.`,
+    bookingData(booking),
+  );
+
+export const notifyOffPeakRejected = (booking) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "OFF_PEAK_REJECTED",
+    "Booking rejected",
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected. Your deposit will be refunded.`,
+    bookingData(booking),
+  );
+
+export const notifyOffPeakCancelled = (booking) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "OFF_PEAK_CANCELLED",
+    "Booking cancelled",
+    `The barber did not respond to your request for ${bookingDay(booking)} at ${booking.startTime}. Your deposit will be refunded.`,
+    bookingData(booking),
+  );
+
+// Sends a due "barber is back" reminder, or moves it if a new break is running.
+const deliverBreakReminder = async (claimed) => {
+  const now = new Date();
+  const [date, time] = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Karachi",
+    dateStyle: "short",
+    timeStyle: "short",
+  })
+    .format(now)
+    .split(" ");
+
+  const [running] = await barberBreakRepository.findActiveBreaksForProfiles(
+    [claimed.data.barberProfileId],
+    date,
+    time,
+  );
+
+  const sent = await Notification.findOneAndUpdate(
+    { _id: claimed._id, status: "PROCESSING" },
+    running
+      ? {
+          $set: {
+            status: "SCHEDULED",
+            scheduledAt: new Date(`${date}T${running.endTime}:00+05:00`),
+          },
+        }
+      : { $set: { status: "SENT", sentAt: now } },
+    { returnDocument: "after" },
+  );
+
+  if (sent && !running) {
+    try {
+      emitNotification(sent.toObject());
+    } catch (socketError) {
+      console.error("Notification socket error:", socketError.message);
+    }
+    await sendExpoPushNotification(sent.toObject());
+  }
+};
+
+// ======================================
 // PROCESS DUE REMINDERS
 // ======================================
 
@@ -230,6 +343,11 @@ export const processDueNotifications = async () => {
       );
 
       if (!claimed) continue;
+
+      if (claimed.type === "BREAK_OVER") {
+        await deliverBreakReminder(claimed);
+        continue;
+      }
 
       const booking = await Booking.findOne({
         _id: claimed.bookingId,

@@ -56,6 +56,7 @@ export const getSuggestedSlots = async (
   const suggestedSlots = (
     availability.availableSlots ?? []
   )
+    .filter((slot) => slot.isAvailable !== false)
     .map((slot) => {
       const slotMinutes = toMinutes(slot.startTime);
 

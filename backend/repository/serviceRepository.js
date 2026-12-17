@@ -117,9 +117,6 @@ export const findServicePriceById = async (serviceId) => {
 };
 
 export const findServicesByIds = async (serviceIds, branchId) => {
-  console.log("SERVICE IDs:", serviceIds);
-  console.log("BRANCH ID:", branchId);
-
   const services = await Service.find({
     _id: { $in: serviceIds },
     branchId,
@@ -128,8 +125,6 @@ export const findServicesByIds = async (serviceIds, branchId) => {
   })
     .select("branchId name price durationMinutes isActive")
     .lean();
-
-  console.log("FOUND SERVICES:", services);
 
   return services;
 };
