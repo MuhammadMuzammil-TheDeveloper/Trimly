@@ -96,6 +96,8 @@ In this order:
 | `INVALID_START_TIME`, `INVALID_DATE`, `INVALID_BOOKING_DURATION` | 400 | Malformed input. |
 | `BARBER_UNAVAILABLE_ON_DATE` | 400 | Owner marked the barber unavailable on that date. |
 | `BARBER_ON_BREAK` | 400 | Overlaps a dynamic break. |
+| `BARBER_ON_BREAK_NOW` | 409 | A break is running; `details.endTime` says when to book. |
+| `BARBER_ON_LEAVE`, `OFF_PEAK_DATE_NOT_ALLOWED`, `OFF_PEAK_TOO_SOON` | see section 3 | Temporary leave and off-peak rules. |
 | `BARBER_NOT_WORKING_THIS_DAY` | 400 | No working schedule that day. |
 | `OUTSIDE_WORKING_HOURS` | 400 | Outside the weekly working hours. |
 | `OVERLAPS_BREAK` | 409 | Overlaps the scheduled weekly break. |
@@ -305,7 +307,7 @@ Rules:
 - Within 60 minutes of the start, the stored reason is prefixed with `LATE_CANCEL:`.
 - Cancelling sets the status to `CANCELLED`, stores the reason and deactivates the booking. This service does **not** create a refund record.
 
-Known inconsistency: the eligibility and refund-estimate endpoints treat only `PENDING` and `CONFIRMED` as eligible, while the cancel endpoint also allows `PENDING_BARBER` and `PENDING_CUSTOMER`.
+Known inconsistency (phase 8): the eligibility endpoint accepts `PENDING`, `PENDING_BARBER_APPROVAL` and `CONFIRMED`, while the cancel endpoint also allows `PENDING_BARBER` and `PENDING_CUSTOMER`.
 
 ---
 
@@ -328,6 +330,7 @@ Socket events:
 | --- | --- | --- |
 | `booking:new-request` | `barber:<barberUserId>` | A new `PENDING_BARBER` booking was created. |
 | `queue:promoted` | `customer:<customerId>` | A queued customer became a real booking. |
+| `barber:break-started`, `barber:break-ended` | see section 11 | A break starts, ends early or is cancelled. |
 
 ---
 
@@ -364,7 +367,7 @@ Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and dis
 | `GET` | `/api/barber/booking-requests/:bookingId` | Request details. |
 | `PATCH` | `/api/bookings/:bookingId/accept` | Accept (starts the 3-minute payment hold). |
 | `PATCH` | `/api/bookings/:bookingId/reject` | Reject with a reason (min. 3 characters). |
-| `PATCH` | `/api/bookings/:bookingId/off-peak-respond` | Off-peak accept or reject (**Pending**). |
+| `PATCH` | `/api/bookings/:bookingId/off-peak-respond` | Off-peak accept or reject (same as accept and reject). |
 | `PATCH` | `/api/bookings/:bookingId/barber-reschedule` | Propose a new time. |
 | `PATCH` | `/api/bookings/:bookingId/start` | Start the service (`customerPresent: true`). |
 | `PATCH` | `/api/bookings/:bookingId/complete` | Complete the service. |
@@ -405,7 +408,8 @@ Every phase follows the same steps: read the code and report gaps, agree the rul
 | 8 | Cancellation and refunds (rules from `Trimly.md`, refund records, edge cases) | Pending |
 | 9 | Payment and confirmation (mock JazzCash, deposit, hold expiry, accept / reject / no-show / complete transitions) | Pending |
 | 10 | Notifications for booking events (socket, push, in-app, WhatsApp) | Pending |
-| 11 | Full-lifecycle automated tests and final frontend checklist for Zain | Pending |
+| 11 | Substitute barber (rules to be agreed before any code) | Pending |
+| 12 | Full-lifecycle automated tests and final frontend checklist for Zain | Pending |
 
 ### Frontend impact (draft, finalised when the backend work is done)
 
@@ -525,6 +529,10 @@ Tested once, after all backend phases are done.
 | 13 | Barber takes a temporary leave for two hours. | Those slots disappear. |
 | 14 | While a break runs, try to book that barber. | Refused with "book after HH:MM". |
 | 15 | Open recommended barbers while one is on a break and one on leave (after 12.3 is built). | Three headings: Available, On break, On leave. A favourite on leave is still listed. |
+| 16 | Open a barber whose weekly schedule has a day off. | That date is not offered. |
+| 17 | Select two services and open the slots. | Slot length covers both services; prices and durations are added up. |
+| 18 | Open today's slots in the afternoon. | Times that have passed are not listed. |
+| 19 | Two customers pick the same slot. | The second is told they joined the queue, not that the booking was made. |
 
 Booking a later break, cancelling, ending early and the greyed break slots need the work in 12.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
 
@@ -539,6 +547,8 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | Booking errors show a generic text because the app reads `data.message`. | `BookingReviewScreen.js`, `BookingDetailsScreen.js` | Read `data.error.message` first, then `data.message`. |
 | Every 409 shows "no longer available", hiding reasons such as a break or leave. | `BookingReviewScreen.js` | Show the server message. |
 | The booking screen does not say that an off-peak deposit is paid immediately and not refunded on cancel. | `BookingReviewScreen.js` | Show this before the customer confirms when `bookingFlow` is `OFF_PEAK`. |
+| An off-peak request has no Accept or Reject on this screen: it checks only `PENDING_BARBER`. | `BookingRequestDetailsScreen.js` | Treat `PENDING_BARBER_APPROVAL` as pending too (no countdown). |
+| An off-peak booking shows no waiting text and no status refresh: both skip `PENDING_BARBER_APPROVAL`. | `BookingScreen.js` | Include that status. |
 
 ### 12.3 New work in the app
 
@@ -558,6 +568,8 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | Barber card: "On break (reason), back at HH:MM" from `currentBreak`; do not open the barber while it is set. | Ready |
 | "Set a reminder" button on that card (`break-reminder`). | Ready |
 | Recommended barbers screen with the headings in section 13 (the app does not call the recommendation endpoints yet). | Ready |
+| Customer "Cancel booking" button (`PATCH /api/bookings/:bookingId/cancel`). The app has none, so test 12 needs it. | Ready |
+| Customer accept or reject of a barber reschedule (`respond-reschedule`). The app has none. | Backend exists, to be reviewed in phase 7 |
 | Handle notification types `OFF_PEAK_REQUEST`, `OFF_PEAK_REJECTED`, `OFF_PEAK_CANCELLED`, `BREAK_OVER` on tap. `BREAK_OVER` must not open a booking. | Ready |
 | Handle `OFF_PEAK_DATE_NOT_ALLOWED`, `OFF_PEAK_TOO_SOON`, `BARBER_ON_LEAVE`, `BARBER_ON_BREAK_NOW`. | Ready |
 
