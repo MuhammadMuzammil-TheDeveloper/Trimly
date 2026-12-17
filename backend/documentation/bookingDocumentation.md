@@ -65,7 +65,7 @@ Customer: PATCH /:id/pay      -> CONFIRMED + appointment code + notifications
           (no payment in 3 min) -> EXPIRED by cron
         |
 Barber:  PATCH /:id/start     -> IN_PROGRESS   (requires customerPresent = true)
-         PATCH /:id/complete  -> COMPLETED     (loyalty: +1 point per 100 PKR)
+         PATCH /:id/complete  -> COMPLETED     (loyalty: +1 point per 100 PKR, +20 on every 5th visit; awarded once per booking)
          PATCH /:id/no-show   -> NO_SHOW       (only from CONFIRMED)
 ```
 
