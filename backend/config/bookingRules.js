@@ -27,6 +27,21 @@ export const BLOCKING_STATUSES = [
 // Statuses that block a slot only while their hold timer is still running.
 export const HOLD_STATUSES = ["PENDING_BARBER", "PENDING_CUSTOMER"];
 
+// A customer holds one booking or queue entry at a time. If the barber never
+// completes a booking, the block lifts this long after the service ends.
+export const ACTIVE_BOOKING_GRACE_MINUTES = 120;
+
+// Statuses that count as the customer's one active booking.
+export const CUSTOMER_ACTIVE_STATUSES = [
+  ...HOLD_STATUSES,
+  "PENDING_BARBER_APPROVAL",
+  "PENDING_CUSTOMER_RESCHEDULE",
+  "CONFIRMED",
+  "IN_PROGRESS",
+];
+
+export const MAX_QUEUE_SIZE = 10;
+
 export const isBlockingStatus = (
   statusName,
   holdExpiresAt,

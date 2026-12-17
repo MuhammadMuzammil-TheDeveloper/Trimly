@@ -26,6 +26,13 @@ const notificationSchema = new mongoose.Schema(
         "OFF_PEAK_CANCELLED",
         // "Barber is back" reminder. bookingId holds the barber break id.
         "BREAK_OVER",
+        "BOOKING_REQUEST",
+        "BOOKING_REJECTED",
+        "BOOKING_TIMEOUT",
+        // For the two below bookingId holds the queue entry id.
+        "QUEUE_SLOT_TAKEN",
+        "QUEUE_EXPIRED",
+        "QUEUE_PROMOTED",
       ],
       required: true,
     },

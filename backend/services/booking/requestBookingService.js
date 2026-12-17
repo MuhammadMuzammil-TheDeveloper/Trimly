@@ -13,12 +13,21 @@ import {
   overlapsLeave,
 } from "./bookingFlowService.js";
 import mongoose from "mongoose";
-import { getIO } from "../../config/socket.js";
 import {
   BUFFER_MINUTES,
   MAX_CLOSING_OVERSHOOT_MINUTES,
+  HOLD_STATUSES,
   isBlockingStatus,
 } from "../../config/bookingRules.js";
+import { assertNoActiveBooking } from "./customerLimitService.js";
+import {
+  barberLockKey,
+  processBarberQueue,
+  releaseExpiredHolds,
+} from "./queuePromotionService.js";
+import { emitNewBookingRequest } from "../notification/notificationService.js";
+import { addToQueue } from "./queueService.js";
+import { withLock } from "../../utils/keyedLock.js";
 
 const DAYS_OF_WEEK = [
   "SUNDAY",
@@ -35,7 +44,24 @@ const timeToMinutes = (time) => {
   return hours * 60 + minutes;
 };
 
+const startsInPast = (date, startTime) =>
+  new Date(`${date}T${startTime}:00.000+05:00`) <= new Date();
+
+// Requests for one barber, and requests of one customer, are handled one at a
+// time so two of them cannot both pass the checks.
 export const requestBookingWithTimer = async (customerId, payload) => {
+  const barber = mongoose.isValidObjectId(payload?.barberProfileId)
+    ? await barberProfileRepository.findBarberProfile(payload.barberProfileId)
+    : null;
+
+  return withLock(barberLockKey(barber?.userId), () =>
+    withLock(`customer:${customerId}`, () =>
+      createRequest(customerId, payload),
+    ),
+  );
+};
+
+const createRequest = async (customerId, payload) => {
   const { barberProfileId, serviceIds, date, startTime } = payload;
 
   if (!mongoose.isValidObjectId(barberProfileId)) {
@@ -219,6 +245,15 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     }
   }
 
+  if (startsInPast(date, startTime)) {
+    throw new Error("START_TIME_PASSED");
+  }
+
+  // Close timed-out holds and let earlier queued customers go first.
+  await releaseExpiredHolds(barber.userId);
+  await processBarberQueue(barber.userId);
+  await assertNoActiveBooking(customerId);
+
   const conflicts = await bookingRepository.findOverlappingBookings({
     barberUserId: barber.userId,
     dateStart: bookingDate,
@@ -227,9 +262,10 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     endTime,
   });
 
-  const activeConflict = conflicts.some((c) =>
+  const blocking = conflicts.filter((c) =>
     isBlockingStatus(c.statusId?.name, c.holdExpiresAt),
   );
+  const activeConflict = blocking.length > 0;
 
   const depositAmount = totalAmount * 0.3;
 
@@ -282,8 +318,11 @@ export const requestBookingWithTimer = async (customerId, payload) => {
   }
 
   if (activeConflict) {
-    const queueService = await import("./queueService.js");
-    const queueResult = await queueService.addToQueue({
+    // Only a request still in progress can be waited for.
+    if (blocking.some((c) => !HOLD_STATUSES.includes(c.statusId.name))) {
+      throw new Error("SLOT_NOT_AVAILABLE");
+    }
+    return addToQueue({
       barberId: barber.userId,
       branchId: barber.currentBranchId,
       customerId,
@@ -292,7 +331,6 @@ export const requestBookingWithTimer = async (customerId, payload) => {
       endTime,
       serviceIds,
     });
-    return queueResult;
   }
 
   const pendingStatus = await Status.findOne({
@@ -326,8 +364,7 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     });
   } catch (err) {
     if (err.code === 11000) {
-      const queueService = await import("./queueService.js");
-      return await queueService.addToQueue({
+      return await addToQueue({
         barberId: barber.userId,
         branchId: barber.currentBranchId,
         customerId,
@@ -340,37 +377,7 @@ export const requestBookingWithTimer = async (customerId, payload) => {
     throw err;
   }
 
-  try {
-    const notificationBooking =
-      await bookingRepository.findBookingNotificationById(booking._id);
-    getIO()
-      .to(`barber:${String(booking.barberId)}`)
-      .emit("booking:new-request", {
-        bookingId: String(booking._id),
-        customer: {
-          id: String(customerId),
-          name: notificationBooking?.customerId?.name || "Customer",
-          profilePhoto: notificationBooking?.customerId?.profilePhoto || null,
-        },
-        branch: {
-          name: notificationBooking?.branchId?.name || "",
-        },
-        services: servicesSnapshot,
-        date,
-        startTime,
-        endTime,
-        totalDuration,
-        blockedDuration: totalBlockedDuration,
-        bufferMinutes: BUFFER_MINUTES,
-        totalAmount,
-        depositAmount,
-        holdExpiresAt: booking.holdExpiresAt,
-        exceedsWorkingHours,
-        status: "PENDING_BARBER",
-      });
-  } catch (socketError) {
-    console.error("Booking notification error:", socketError.message);
-  }
+  await emitNewBookingRequest(booking);
 
   return {
     bookingId: booking._id,

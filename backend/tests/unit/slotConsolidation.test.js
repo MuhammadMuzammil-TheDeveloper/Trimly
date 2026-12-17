@@ -255,7 +255,9 @@ describe("blocking statuses", () => {
     await createBooking("PENDING_BARBER", "10:00", "10:45", {
       holdExpiresAt: new Date(Date.now() + 60 * 1000),
     });
-    expect(times(await slots())).not.toContain("10:00");
+    // A live request is listed so it can be queued for, but not booked.
+    const held = (await slots()).find((s) => s.startTime === "10:00");
+    expect(held).toMatchObject({ isAvailable: false, canJoinQueue: true });
 
     await Booking.deleteMany({});
     await createBooking("PENDING_BARBER", "10:00", "10:45", {

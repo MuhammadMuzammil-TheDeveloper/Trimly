@@ -116,3 +116,20 @@ export const expireQueueEntry = async (queueId) => {
     { returnDocument: "after" },
   );
 };
+
+// Waiting entries, oldest first. Optional filters: barberId, customerId, bookingDate.
+export const findWaitingEntries = async (filter = {}) => {
+  const waitingStatus = await Status.findOne({ name: "WAITING", type: "QUEUE" });
+  // Without the status nothing can be waiting.
+  if (!waitingStatus) return [];
+  return BookingQueue.find({
+    ...filter,
+    statusId: waitingStatus._id,
+    deletedAt: null,
+  })
+    .sort({ createdAt: 1, _id: 1 })
+    .lean();
+};
+
+export const findWaitingStatusId = async () =>
+  (await getQueueStatus("WAITING"))._id;

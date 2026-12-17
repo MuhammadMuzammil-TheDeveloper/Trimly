@@ -1,10 +1,18 @@
 import mongoose from "mongoose";
-import BookingQueue from "../../model/bookingQueueModel.js";
-import Status from "../../model/statusModel.js";
 import * as queueRepository from "../../repository/bookingQueueRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
+import { MAX_QUEUE_SIZE } from "../../config/bookingRules.js";
+import { getRebookInfo } from "./rebookService.js";
+import { barberLockKey } from "./queuePromotionService.js";
+import { withLock } from "../../utils/keyedLock.js";
 
-const MAX_QUEUE_SIZE = 10;
+const overlaps = (a, b) => a.startTime < b.endTime && a.endTime > b.startTime;
+
+// Place in line among the entries waiting for the same time.
+const positionOf = (entry, waiting) => {
+  const line = waiting.filter((other) => overlaps(other, entry));
+  return line.findIndex((other) => String(other._id) === String(entry._id)) + 1;
+};
 
 export const addToQueue = async ({
   barberId,
@@ -32,39 +40,14 @@ export const addToQueue = async ({
     }
   }
 
-  // 1. Check duplicate
-  const existing = await queueRepository.findExistingQueueEntry(
-    customerId,
+  const waiting = await queueRepository.findWaitingEntries({
     barberId,
     bookingDate,
-    startTime,
-  );
-  if (existing) {
-    return {
-      queued: true,
-      queueId: existing._id,
-      position: existing.position,
-      message: `You are already in queue at position #${existing.position}.`,
-      alreadyQueued: true,
-    };
-  }
-
-  // 2. Check queue size
-  const currentCount = await queueRepository.countQueuePosition(
-    barberId,
-    bookingDate,
-    startTime,
-  );
-  if (currentCount >= MAX_QUEUE_SIZE) {
+  });
+  const ahead = waiting.filter((e) => overlaps(e, { startTime, endTime })).length;
+  if (ahead >= MAX_QUEUE_SIZE) {
     throw new Error("QUEUE_FULL");
   }
-
-  // 3. Create queue entry
-  const waitingStatus = await Status.findOne({
-    name: "WAITING",
-    type: "QUEUE",
-  });
-  if (!waitingStatus) throw new Error("QUEUE_STATUS_NOT_FOUND");
 
   const entry = await queueRepository.createQueueEntry({
     barberId,
@@ -74,33 +57,74 @@ export const addToQueue = async ({
     startTime,
     endTime,
     serviceIds,
-    statusId: waitingStatus._id,
-    position: currentCount + 1,
+    statusId: await queueRepository.findWaitingStatusId(),
+    position: ahead + 1,
   });
 
   return {
     queued: true,
     queueId: entry._id,
     position: entry.position,
-    message: `Slot is currently held. You are #${entry.position} in queue. We'll notify you when a slot opens.`,
+    message: `This slot is already in progress. You are #${entry.position} in the queue and we will notify you.`,
   };
 };
 
-export const getQueueStatus = async (queueId, customerId) => {
+const findOwnEntry = async (queueId, customerId) => {
   if (!mongoose.isValidObjectId(queueId)) throw new Error("INVALID_QUEUE_ID");
 
   const queue = await queueRepository.findQueueById(queueId);
   if (!queue) throw new Error("QUEUE_NOT_FOUND");
   if (String(queue.customerId) !== String(customerId))
     throw new Error("UNAUTHORIZED");
+  return queue;
+};
+
+const describe = async (queue, status) => {
+  let position = queue.position;
+  if (status === "WAITING") {
+    const waiting = await queueRepository.findWaitingEntries({
+      barberId: queue.barberId,
+      bookingDate: queue.bookingDate,
+    });
+    position = positionOf(queue, waiting);
+  }
 
   return {
     queueId: queue._id,
-    status: queue.statusId.name,
-    position: queue.position,
+    status,
+    position,
     promotedBookingId: queue.promotedBookingId,
     notifiedAt: queue.notifiedAt,
     startTime: queue.startTime,
     bookingDate: queue.bookingDate,
+    rebook: await getRebookInfo(queue),
   };
+};
+
+export const getQueueStatus = async (queueId, customerId) => {
+  const queue = await findOwnEntry(queueId, customerId);
+  return describe(queue, queue.statusId.name);
+};
+
+// The customer's current place in a queue, or null.
+export const getMyQueueEntry = async (customerId) => {
+  const [entry] = await queueRepository.findWaitingEntries({ customerId });
+  return entry ? describe(entry, "WAITING") : null;
+};
+
+export const leaveQueue = async (queueId, customerId) => {
+  const { barberId } = await findOwnEntry(queueId, customerId);
+
+  // Locked so the entry cannot be promoted while it is being removed.
+  return withLock(barberLockKey(barberId), async () => {
+    const queue = await findOwnEntry(queueId, customerId);
+    if (queue.statusId.name !== "WAITING") throw new Error("QUEUE_NOT_WAITING");
+
+    await queueRepository.expireQueueEntry(queue._id);
+    return {
+      queueId: queue._id,
+      message: "You left the queue.",
+      rebook: await getRebookInfo(queue),
+    };
+  });
 };

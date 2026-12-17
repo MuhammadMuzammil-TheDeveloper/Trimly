@@ -5,6 +5,7 @@ import {
   updateBookingCancellation,
 } from "../../repository/bookingRepository.js";
 import { STATUS_TYPES } from "../../config/status.js";
+import { advanceQueue } from "./queuePromotionService.js";
 
 const createError = (message, statusCode = 400) => {
   const error = new Error(message);
@@ -77,6 +78,8 @@ export const cancelBooking = async (userId, bookingId, payload = {}) => {
 
   if (!updatedBooking)
     throw createError("Booking status changed. Please try again", 409);
+
+  await advanceQueue(booking.barberId);
 
   return {
     bookingId: updatedBooking._id,

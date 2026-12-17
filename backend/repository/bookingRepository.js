@@ -481,6 +481,21 @@ export const findActiveBookingsForDay = async (barberUserId, dateString) => {
     .lean();
 };
 
+export const findOtherBookingInStatus = async (
+  barberUserId,
+  statusId,
+  excludeBookingId,
+) => {
+  return Booking.findOne({
+    _id: { $ne: excludeBookingId },
+    barberId: barberUserId,
+    statusId,
+    deletedAt: null,
+  })
+    .select("_id")
+    .lean();
+};
+
 export const findBookingByIdAndBarber = async (bookingId, barberUserId) => {
   return Booking.findOne({
     _id: bookingId,
@@ -827,4 +842,52 @@ export const updateBookingIfStatus = async (bookingId, fromStatusId, update) => 
 // Only for undoing a booking whose payment record could not be saved.
 export const removeUnpaidBooking = async (bookingId) => {
   return Booking.deleteOne({ _id: bookingId });
+};
+
+// Bookings of a customer in any of the given statuses.
+export const findBookingsByCustomerInStatuses = async (customerId, names) => {
+  const statuses = await Status.find({ type: "BOOKING", name: { $in: names } })
+    .select("_id")
+    .lean();
+
+  return Booking.find({
+    customerId,
+    statusId: { $in: statuses.map((s) => s._id) },
+    deletedAt: null,
+  })
+    .populate("statusId", "name")
+    .lean();
+};
+
+// Marks timed-out holds as EXPIRED and returns the bookings that were changed.
+export const expireStaleHolds = async (barberUserId) => {
+  const statuses = await Status.find({
+    type: "BOOKING",
+    name: { $in: ["PENDING_BARBER", "PENDING_CUSTOMER", "EXPIRED"] },
+  }).lean();
+  const expired = statuses.find((s) => s.name === "EXPIRED");
+  if (!expired) return [];
+
+  const stale = {
+    statusId: { $in: statuses.filter((s) => s !== expired).map((s) => s._id) },
+    holdExpiresAt: { $lt: new Date() },
+    deletedAt: null,
+    ...(barberUserId && { barberId: barberUserId }),
+  };
+
+  const changed = [];
+  for (const booking of await Booking.find(stale).lean()) {
+    const updated = await Booking.findOneAndUpdate(
+      { ...stale, _id: booking._id },
+      { $set: { statusId: expired._id, holdExpiresAt: null, isActive: false } },
+    );
+    // previousHold tells the caller how long ago the timer ran out.
+    if (updated) {
+      const previous = statuses.find(
+        (s) => String(s._id) === String(booking.statusId),
+      );
+      changed.push({ ...booking, previousStatus: previous?.name });
+    }
+  }
+  return changed;
 };
