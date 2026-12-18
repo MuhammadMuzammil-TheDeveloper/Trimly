@@ -1,6 +1,8 @@
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as serviceRepository from "../../repository/serviceRepository.js";
 
+import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
+
 const DEPOSIT_RATE = 0.3;
 const QUOTE_MINUTES = 5;
 
@@ -19,7 +21,9 @@ export const getBookingQuote = async ({ barberProfileId, serviceIds, redeemPoint
   }
 
   const barber = await barberProfileRepository.findBarberProfile(barberProfileId);
-  if (!barber) fail("BARBER_NOT_FOUND", "Barber not found", 404);
+  if (!barber || !(await isBarberBranchPublic(barber))) {
+    fail("BARBER_NOT_FOUND", "Barber not found", 404);
+  }
 
   const services = await serviceRepository.findServicesByIds(
     serviceIds,

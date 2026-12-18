@@ -58,6 +58,7 @@ const seed = async ({ policy } = {}) => {
   // Raw insert: only the policy matters here, the rest of the branch is not needed.
   await Branch.collection.insertOne({
     _id: branchId,
+    approvalStatus: "APPROVED",
     deletedAt: null,
     policy: policy ?? { maxBreakMinutesPerDay: 60, minBreakDuration: 15 },
   });

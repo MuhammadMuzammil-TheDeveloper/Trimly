@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { isBarberBranchPublic } from "./publicBranchGate.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as serviceRepository from "../../repository/serviceRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
@@ -129,7 +130,8 @@ export const loadAvailabilityContext = async (barberId, serviceIds) => {
 
   const barber = await barberProfileRepository.findBarberProfile(barberId);
 
-  if (!barber) {
+  // Unapproved salons cannot be booked, so they have no availability.
+  if (!barber || !(await isBarberBranchPublic(barber))) {
     throw createError("Barber not found", 404);
   }
 

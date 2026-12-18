@@ -147,6 +147,8 @@ const run = async () => {
           coordinates: salon.coordinates,
         },
         isOpen: true,
+        // Demo salons are live: they skip the application review.
+        approvalStatus: "APPROVED",
       };
 
       const result = await Branch.updateOne(

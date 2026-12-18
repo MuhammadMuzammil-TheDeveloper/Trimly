@@ -22,6 +22,9 @@ const handleRequestError = (res, error, context) => {
     case "ALREADY_REJECTED":
       return sendError(res, 409, "ALREADY_REJECTED", "This salon request has already been rejected");
     default:
+      if (typeof error.message === "string" && error.message.startsWith("ALREADY_")) {
+        return sendError(res, 409, error.message, "This owner request is not waiting for a decision");
+      }
       if (error.name === "ValidationError") {
         return sendError(res, 400, "VALIDATION_ERROR", error.message);
       }

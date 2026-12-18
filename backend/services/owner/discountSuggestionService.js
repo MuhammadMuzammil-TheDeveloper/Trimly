@@ -4,6 +4,7 @@ import * as barberScheduleRepository from "../../repository/barberScheduleReposi
 import * as serviceRepository from "../../repository/serviceRepository.js";
 import * as suggestionRepository from "../../repository/discountSuggestionRepository.js";
 import { findStatusesByNameArray } from "../../repository/statusRepository.js";
+import { isBranchApproved } from "../../config/branchVisibility.js";
 import { BLOCKING_STATUSES } from "../../config/bookingRules.js";
 import {
   OCCUPANCY_THRESHOLD_PERCENT,
@@ -31,6 +32,7 @@ const verifyBranchOwnership = async (ownerId, branchId) => {
   const branch = await branchRepository.findBranchById(branchId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
   if (String(branch.ownerId) !== String(ownerId)) throw new Error("UNAUTHORIZED");
+  if (!isBranchApproved(branch)) throw new Error("BRANCH_NOT_APPROVED");
   return branch;
 };
 

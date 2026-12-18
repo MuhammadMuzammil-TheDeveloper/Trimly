@@ -1,6 +1,7 @@
 import * as categoryRepository from "../../repository/categoryRepository.js";
 import mongoose from "mongoose";
 import * as serviceRepository from "../../repository/serviceRepository.js";
+import { assertBranchIsPublic } from "./publicBranchGate.js";
 
 export const getBranchServices = async (
   branchId,
@@ -18,6 +19,8 @@ export const getBranchServices = async (
     throw error;
   }
 
+  await assertBranchIsPublic(branchId);
+
   const services =
     await serviceRepository.findServicesByBranchId(branchId);
 
@@ -33,6 +36,7 @@ export const getBranchCategories = async (branchId) => {
     error.statusCode = 400;
     throw error;
   }
+  await assertBranchIsPublic(branchId);
   const categories = await categoryRepository.findCategoriesByBranchId(branchId);
   return categories.map((c) => ({
     _id: c._id,
@@ -71,6 +75,8 @@ export const getServiceById = async (
     error.statusCode = 400;
     throw error;
   }
+
+  await assertBranchIsPublic(branchId);
 
   // Find service
   const service =

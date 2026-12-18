@@ -6,6 +6,7 @@ import Status from "../../model/statusModel.js";
 import BarberProfile from "../../model/barberProfileModel.js";
 import BarberSchedule from "../../model/barberScheduleModel.js";
 import Service from "../../model/serviceModel.js";
+import { insertApprovedBranch } from "../helpers/approvedBranch.js";
 import { getSuggestedSlots } from "../../services/customer/suggestedSlotsService.js";
 import { suggestedSlotsQuerySchema } from "../../validation/customer/suggestedSlotsValidation.js";
 import {
@@ -31,6 +32,7 @@ const setup = async () => {
       startTime: "00:00", endTime: "23:00", isWorkingDay: true,
     })),
   );
+  await insertApprovedBranch(branch);
   await Service.collection.insertOne({
     _id: service, branchId: branch, name: "Haircut", price: 800,
     durationMinutes: 30, isActive: true, deletedAt: null,

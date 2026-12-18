@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { isBarberBranchPublic } from "./publicBranchGate.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import * as notificationRepository from "../../repository/notificationRepository.js";
@@ -17,7 +18,9 @@ export const setBreakReminder = async (customerId, barberProfileId) => {
   }
   const barber =
     await barberProfileRepository.findBarberProfile(barberProfileId);
-  if (!barber) throw createError("BARBER_NOT_FOUND", 404);
+  if (!barber || !(await isBarberBranchPublic(barber))) {
+    throw createError("BARBER_NOT_FOUND", 404);
+  }
 
   const now = getKarachiNow();
   const [running] = await barberBreakRepository.findActiveBreaksForProfiles(

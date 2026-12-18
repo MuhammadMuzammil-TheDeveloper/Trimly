@@ -5,8 +5,11 @@ import {
 } from "../config/salonApproval.js";
 
 /**
- * Salon owner APIs are only available after the Super Admin approves the
- * owner's registration request. Must run after `authenticate` and
+ * LEGACY owner-level guard. No longer mounted on the owner routes: a new owner
+ * needs no account-level approval, and operational routes check the approval
+ * of the exact salon instead (middleware/requireOperatingBranch.js).
+ * Kept for compatibility. It used to require approval of the owner's
+ * registration request. Must run after `authenticate` and
  * `requiredRoles(ROLES.SALON_OWNER)`.
  * Owners registered before the approval workflow are treated as APPROVED.
  */

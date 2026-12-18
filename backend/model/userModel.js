@@ -85,6 +85,18 @@ const userSchema = new mongoose.Schema(
         },
       ],
     },
+    // Owner-level flag of the legacy review. Never publishes a salon: every
+    // location is approved on its own (see Branch.approvalStatus).
+    salonApproval: {
+      status: {
+        type: String,
+        enum: ["NOT_STARTED", "PENDING", "APPROVED", "REJECTED"],
+      },
+      submittedAt: { type: Date, default: null },
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+      reviewedAt: { type: Date, default: null },
+      rejectionReason: { type: String, default: null, maxlength: 500 },
+    },
     loyaltyPoints: {
       type: Number,
       default: 0,

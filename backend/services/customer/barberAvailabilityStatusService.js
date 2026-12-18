@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { isBarberBranchPublic } from "./publicBranchGate.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
@@ -40,7 +41,9 @@ export const getBarberAvailabilityStatus = async (barberProfileId) => {
 
   const barber =
     await barberProfileRepository.findActiveBarberProfile(barberProfileId);
-  if (!barber) throw createError("Barber not found", 404);
+  if (!barber || !(await isBarberBranchPublic(barber))) {
+    throw createError("Barber not found", 404);
+  }
 
   if (barber.isAvailable === false) {
     return {
@@ -139,7 +142,9 @@ export const getBarberAvailability = async (barberProfileId) => {
     await barberProfileRepository.findBarberProfileForAvailability(
       barberProfileId,
     );
-  if (!barber) throw createError("Barber not found", 404);
+  if (!barber || !(await isBarberBranchPublic(barber))) {
+    throw createError("Barber not found", 404);
+  }
 
   const schedules =
     await barberScheduleRepository.findBarberSchedules(barberProfileId);

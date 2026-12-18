@@ -5,6 +5,7 @@ import BarberSchedule from "../../model/barberScheduleModel.js";
 import Booking from "../../model/bookingModel.js";
 import Service from "../../model/serviceModel.js";
 import Status from "../../model/statusModel.js";
+import { isBarberBranchPublic } from "./publicBranchGate.js";
 
 const SLOT_INTERVAL = 30;
 const TIME_ZONE = "Asia/Karachi";
@@ -98,7 +99,10 @@ const prepareAvailability = async (barberId, serviceIds) => {
     deletedAt: null,
   });
 
-  if (!barber) {
+  if (
+    !barber ||
+    (barber.currentBranchId && !(await isBarberBranchPublic(barber)))
+  ) {
     throw Object.assign(new Error("Barber not found"), {
       statusCode: 404,
     });

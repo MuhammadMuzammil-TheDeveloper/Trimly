@@ -93,7 +93,7 @@ describe("new customer module routes", () => {
     const [branch, profile, service, booking] = [id(), id(), id(), id()];
     const status = await Status.create({ name: "CONFIRMED", type: "BOOKING" });
 
-    await Branch.collection.insertOne({ _id: branch, name: "Test Salon", deletedAt: null });
+    await Branch.collection.insertOne({ _id: branch, name: "Test Salon", approvalStatus: "APPROVED", deletedAt: null });
     await BarberProfile.collection.insertOne({
       _id: profile, userId: barber, currentBranchId: branch, deletedAt: null,
     });

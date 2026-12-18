@@ -3,6 +3,7 @@ import * as service from "../services/owner/discountSuggestionService.js";
 const ERRORS = {
   BRANCH_NOT_FOUND: [404, "No salon found for this branch"],
   UNAUTHORIZED: [403, "You do not own this salon"],
+  BRANCH_NOT_APPROVED: [403, "This salon is not approved yet"],
   SUGGESTION_NOT_FOUND: [404, "Discount suggestion not found"],
   SUGGESTION_ALREADY_DECIDED: [409, "This suggestion was already accepted, ignored or expired"],
   SUGGESTION_EXPIRED: [409, "This suggestion is for a day that has already started"],

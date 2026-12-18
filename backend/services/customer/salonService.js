@@ -65,14 +65,23 @@ export const getSalonById = async (branchId) => {
     throw error;
   }
 
-  const salon =
-    await branchRepository.findBranchById(branchId);
+  // Only approved salons are public; others look like they do not exist.
+  const found = await branchRepository.findApprovedBranchById(branchId);
 
-  if (!salon) {
+  if (!found) {
     const error = new Error("Salon not found");
     error.statusCode = 404;
     throw error;
   }
+
+  // Storage ids and the private storefront photo are never sent to customers.
+  const { photos = [], ...salon } = found.toObject();
+  const publicPhotos = photos.filter((p) => !p.isPrivate && p.url);
+  salon.coverPhoto =
+    publicPhotos.find((p) => p.purpose === "COVER")?.url ?? null;
+  salon.gallery = publicPhotos
+    .filter((p) => p.purpose === "GALLERY")
+    .map((p) => p.url);
 
   return salon;
 };

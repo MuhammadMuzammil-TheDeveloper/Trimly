@@ -1,5 +1,6 @@
 import Booking from "../model/bookingModel.js";
 import Branch from "../model/branchModel.js";
+import { approvedBranchFilter } from "../config/branchVisibility.js";
 import BarberProfile from "../model/barberProfileModel.js";
 import Review from "../model/reviewModel.js";
 import Service from "../model/serviceModel.js";
@@ -88,9 +89,10 @@ export const aggregateReviewStats = async (groupField) => {
 
 export const findCandidateBranches = async () => {
   return Branch.find({
-    deletedAt: null,
-    isOpen: { $ne: false },
-    approvalStatus: { $ne: "REJECTED" },
+    $and: [
+      { deletedAt: null, isOpen: { $ne: false } },
+      approvedBranchFilter(),
+    ],
   })
     .select("name address area city location avgRating ratingCount")
     .lean();

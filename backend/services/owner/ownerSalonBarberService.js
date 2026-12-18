@@ -1,4 +1,6 @@
 import * as branchRepository from "../../repository/branchRepository.js";
+import { startApplication } from "./salonApplicationService.js";
+import * as salonApplicationRepository from "../../repository/salonApplicationRepository.js";
 import * as userRepository from "../../repository/userRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
@@ -9,6 +11,7 @@ import * as categoryRepository from "../../repository/categoryRepository.js";
 import * as statusRepository from "../../repository/statusRepository.js";
 import * as scheduleUpdateRequestRepository from "../../repository/scheduleUpdateRequestRepository.js";
 import { ROLES } from "../../config/role.js";
+import { isBranchApproved } from "../../config/branchVisibility.js";
 
 // HELPER FUNCTION
 const verifyBranchOwnership = async (ownerId, branchId) => {
@@ -17,6 +20,8 @@ const verifyBranchOwnership = async (ownerId, branchId) => {
   if (String(branch.ownerId) !== String(ownerId)) {
     throw new Error("UNAUTHORIZED");
   }
+  // Operational features belong to approved salons only.
+  if (!isBranchApproved(branch)) throw new Error("BRANCH_NOT_APPROVED");
   return branch;
 };
 
@@ -822,32 +827,21 @@ const assertUsableBreakPolicy = (policy) => {
   }
 };
 
+// Kept for existing callers: starts a salon application (a draft) for the
+// owner. The break rule is checked first, exactly as before. The salon is
+// reviewed through the application routes, never published from here.
 export const registerSalon = async (ownerId, payload) => {
-  const branchData = {
-    ...payload,
-    ownerId,
-    approvalStatus: "PENDING",
-    policy: payload.policy || {
-      allowBarberToggle: false,
-      maxBreakMinutesPerDay: 60,
-      minBreakDuration: 15,
-    },
-  };
+  assertUsableBreakPolicy({
+    allowBarberToggle: false,
+    maxBreakMinutesPerDay: 60,
+    minBreakDuration: 15,
+    ...(payload.policy || {}),
+  });
 
-  assertUsableBreakPolicy(branchData.policy);
-
-  // Create the branch
-  const newBranch = await branchRepository.createBranch(branchData);
-
+  const { application } = await startApplication(ownerId, payload);
   return {
-    _id: newBranch._id,
-    name: newBranch.name,
-    address: newBranch.address,
-    area: newBranch.area,
-    city: newBranch.city,
-    approvalStatus: newBranch.approvalStatus,
-    policy: newBranch.policy,
-    message: "Salon registered successfully. Pending Admin approval.",
+    ...application,
+    message: "Salon application started. Submit it for admin review.",
   };
 };
 
@@ -894,8 +888,10 @@ export const getCategoriesByBranch = async (ownerId, branchId) => {
   return categories.map((c) => ({ _id: c._id, name: c.name }));
 };
 
+// The salons this owner can run: approved, not deleted. Applications that are
+// still being reviewed are listed by GET /api/owner/salon-applications.
 export const getOwnerSalons = async (ownerId) => {
-  const salons = await branchRepository.findBranchesByOwnerId(ownerId);
+  const salons = await salonApplicationRepository.listApprovedOwned(ownerId);
 
   return {
     total: salons.length,
@@ -905,7 +901,7 @@ export const getOwnerSalons = async (ownerId) => {
       address: s.address,
       area: s.area,
       city: s.city,
-      approvalStatus: s.approvalStatus,
+      approvalStatus: "APPROVED",
       isOpen: s.isOpen,
       createdAt: s.createdAt,
     })),

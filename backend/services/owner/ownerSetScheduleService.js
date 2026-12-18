@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import BarberProfile from "../../model/barberProfileModel.js";
 import Branch from "../../model/branchModel.js";
+import { isBranchApproved } from "../../config/branchVisibility.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 
 export const getScheduleByOwner = async (
@@ -21,6 +22,7 @@ export const getScheduleByOwner = async (
   if (!branch || String(branch.ownerId) !== String(ownerId)) {
     throw new Error("UNAUTHORIZED");
   }
+  if (!isBranchApproved(branch)) throw new Error("BRANCH_NOT_APPROVED");
 
   return await barberScheduleRepository.findScheduleByProfileId(
     barberProfileId,
@@ -47,6 +49,7 @@ export const setBarberScheduleByOwner = async (
   if (!branch || String(branch.ownerId) !== String(ownerId)) {
     throw new Error("UNAUTHORIZED");
   }
+  if (!isBranchApproved(branch)) throw new Error("BRANCH_NOT_APPROVED");
 
   // 2. Update Schedule
   const updatedDays = [];

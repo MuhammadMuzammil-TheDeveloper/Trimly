@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
+import { insertApprovedBranch } from "../helpers/approvedBranch.js";
 import mongoose from "mongoose";
 import "../onDutyClock.js";
 import Booking from "../../model/bookingModel.js";
@@ -38,6 +39,7 @@ const seed = async () => {
   statuses = Object.fromEntries(statusDocs.map((s) => [s.name, s]));
 
   const branchId = id();
+  await insertApprovedBranch(branchId);
 
   barber = await BarberProfile.create({
     userId: id(),

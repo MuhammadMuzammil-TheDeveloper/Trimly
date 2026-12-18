@@ -381,6 +381,7 @@ async function seedBranchData(users) {
         city: "Karachi",
         location: { type: "Point", coordinates: b.coordinates },
         isOpen: true,
+        approvalStatus: "APPROVED", // demo salons skip the application review
         deletedAt: null,
       },
       {},

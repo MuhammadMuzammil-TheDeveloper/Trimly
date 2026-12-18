@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
+import { insertApprovedBranch } from "../helpers/approvedBranch.js";
 import mongoose from "mongoose";
 import "../onDutyClock.js";
 import Booking from "../../model/bookingModel.js";
@@ -36,6 +37,7 @@ const seed = async (overrideForTarget = {}) => {
   await Status.insertMany([{ name: "PENDING_BARBER", type: "BOOKING" }]);
 
   const branchId = id();
+  await insertApprovedBranch(branchId);
   customerId = id();
 
   barber = await BarberProfile.create({

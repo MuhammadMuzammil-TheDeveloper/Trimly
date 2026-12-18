@@ -30,7 +30,7 @@ const tomorrow = () => {
 const setup = async () => {
   const [owner, profile, barberUser, category] = [id(), id(), id(), id()];
   const branch = id();
-  await Branch.collection.insertOne({ _id: branch, name: "Test Salon", ownerId: owner, deletedAt: null });
+  await Branch.collection.insertOne({ _id: branch, name: "Test Salon", ownerId: owner, approvalStatus: "APPROVED", deletedAt: null });
   await BarberProfile.collection.insertOne({
     _id: profile, userId: barberUser, currentBranchId: branch, isAvailable: true, deletedAt: null,
   });

@@ -38,6 +38,7 @@ const seed = async () => {
     _id: ids.branch,
     name: "Test Salon",
     ownerId: ids.owner,
+    approvalStatus: "APPROVED",
     avgRating: 4.5,
     ratingCount: 10,
     deletedAt: null,
