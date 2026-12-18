@@ -203,7 +203,7 @@ const OwnerHubScreen = () => {
             </Pressable>
 
             <View style={styles.headerRight}>
-              <Pressable style={styles.headerIcon}>
+              <Pressable accessibilityLabel="Notifications" onPress={() => navigation.navigate('Notifications')} style={styles.headerIcon}>
                 <Ionicons
                   name="notifications-outline"
                   size={21}

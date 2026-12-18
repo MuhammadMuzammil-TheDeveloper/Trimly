@@ -51,7 +51,9 @@ export const getUserNotifications = async (
 
   const [notifications, total] = await Promise.all([
     Notification.find(filter)
-      .sort({ createdAt: -1 })
+      // Older notifications can contain codes. A new reschedule reuses its row.
+      .select("-data.appointmentCode")
+      .sort({ sentAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
@@ -103,7 +105,7 @@ export const markNotificationRead = async (
         readAt: new Date(),
       },
     },
-    { new: true }
+    { returnDocument: "after", projection: { "data.appointmentCode": 0 } }
   );
 };
 

@@ -1,5 +1,5 @@
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -19,9 +19,15 @@ import useAuthStore from '../../../store/useAuthStore';
 import bookingService from '../../../services/bookingService';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
+import { accountId } from '../../../utils/noticeRoute';
+import { getBarberSocket } from '../../../services/barberSocket';
+import { paymentOpen } from '../../../services/appointmentActions';
+
 const BookingsScreen = () => {
   const token = useAuthStore((state) => state.token);
 
+  const account = useAuthStore(state => accountId(state.user));
+  const sequence = useRef(0);
   const [activeTab, setActiveTab] = useState('upcoming');
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -45,6 +51,8 @@ const BookingsScreen = () => {
 
   // FETCH BOOKINGS
   const fetchBookings = useCallback(async (isRefresh = false) => {
+    const reading = ++sequence.current;
+    const current = () => sequence.current === reading && accountId(useAuthStore.getState().user) === account;
     if (!token) {
       setBookings([]);
       setError('Please sign in to view your bookings.');
@@ -73,23 +81,44 @@ const BookingsScreen = () => {
             ? response.data.bookings
             : [];
 
+      if (!current()) return;
       setBookings(bookingList);
       setError('');
     } catch (err) {
+      if (!current()) return;
       setError(
         err.response?.data?.message ||
         'Unable to load your bookings. Please try again.'
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
-  }, [activeTab, token]);
+  }, [account, activeTab, token]);
 
   useFocusEffect(
     useCallback(() => {
       fetchBookings();
-    }, [fetchBookings])
+      const socket = getBarberSocket();
+      let timer;
+      const refresh = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fetchBookings(true), 150);
+      };
+      const onNotice = event => {
+        if (event?.success === true && event.data?.userId === account && event.data?.bookingId) refresh();
+      };
+      socket?.on('new_notification', onNotice);
+      socket?.on('booking:status-changed', refresh);
+      return () => {
+        sequence.current++;
+        clearTimeout(timer);
+        socket?.off('new_notification', onNotice);
+        socket?.off('booking:status-changed', refresh);
+      };
+    }, [fetchBookings, account])
   );
 
   // REFRESH BOOKING STATUS
@@ -100,6 +129,7 @@ const BookingsScreen = () => {
       return;
     }
 
+    const reading = sequence.current;
     setRefreshingBookingId(bookingId);
 
     try {
@@ -113,31 +143,11 @@ const BookingsScreen = () => {
         response?.data ||
         response;
 
-      if (!statusData?.status) {
+      if (reading !== sequence.current || accountId(useAuthStore.getState().user) !== account) return;
+      if (!statusData?.status || statusData.bookingId !== bookingId) {
         throw new Error('The booking status could not be retrieved.');
       }
-
-      setBookings((currentBookings) =>
-        currentBookings.map((item) => {
-          const itemId = item._id || item.bookingId;
-
-          if (itemId !== bookingId) {
-            return item;
-          }
-
-          return {
-            ...item,
-            status: statusData.status,
-            statusId: item.statusId
-              ? {
-                ...item.statusId,
-                name: statusData.status,
-              }
-              : item.statusId,
-            holdExpiresAt: statusData.holdExpiresAt,
-          };
-        })
-      );
+      await fetchBookings(true);
     } catch (err) {
       Alert.alert(
         'Unable to refresh status',
@@ -314,7 +324,7 @@ const BookingsScreen = () => {
       ? booking.services
       : [];
 
-    const bookingDate = booking.date || booking.bookingDate;
+    const bookingDate = booking.bookingDate || booking.date;
     const bookingId = booking._id || booking.bookingId;
 
     const canWriteReview =
@@ -331,7 +341,7 @@ const BookingsScreen = () => {
 
     const canRefreshStatus =
       activeTab === 'upcoming' &&
-      ['PENDING', 'PENDING_BARBER', 'PENDING_CUSTOMER', 'ACCEPTED'].includes(status);
+      ['PENDING', 'PENDING_BARBER', 'PENDING_BARBER_APPROVAL', 'PENDING_CUSTOMER_RESCHEDULE', 'PENDING_CUSTOMER', 'ACCEPTED'].includes(status);
 
     const isRefreshingThisBooking =
       refreshingBookingId === bookingId;
@@ -551,7 +561,7 @@ const BookingsScreen = () => {
             </Text>
           </View>
 
-          {booking.appointmentCode ? (
+          {status === 'CONFIRMED' && booking.appointmentCode ? (
             <View>
               <Text style={styles.totalLabel}>APPOINTMENT CODE</Text>
               <Text style={styles.appointmentCode}>
@@ -583,13 +593,19 @@ const BookingsScreen = () => {
             </Text>
           </TouchableOpacity>
         )}
+        {activeTab === 'upcoming' && status === 'PENDING_CUSTOMER_RESCHEDULE' && (
+          <TouchableOpacity style={styles.statusRefreshButton} onPress={() =>
+            navigation.navigate('Notifications', { appointment: { bookingId, account } })}>
+            <Text style={styles.statusRefreshText}>Review new time</Text>
+          </TouchableOpacity>
+        )}
         {/* PAYMENT BUTTON */}
-        {activeTab === 'upcoming' && status === 'PENDING_CUSTOMER' && (
+        {activeTab === 'upcoming' && paymentOpen(booking) && (
           <TouchableOpacity
             style={styles.paymentButton}
             onPress={() =>
               navigation.navigate('Payment', {
-                booking,
+                booking, account,
               })
             }
           >

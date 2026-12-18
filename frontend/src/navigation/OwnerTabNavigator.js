@@ -1,3 +1,4 @@
+import NotificationsScreen from '../screens/shared/notifications/NotificationsScreen';
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -78,6 +79,7 @@ const OwnerTabs = () => {
 
 const OwnerStack = () => (
   <Stack.Navigator initialRouteName="OwnerTabs" screenOptions={{ headerShown: false }}>
+    <Stack.Screen name="Notifications" component={NotificationsScreen} />
     {/* Main tabs */}
     <Stack.Screen name="OwnerTabs" component={OwnerTabs} />
 

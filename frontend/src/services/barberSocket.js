@@ -3,6 +3,8 @@ import { io } from 'socket.io-client';
 import { API_CONFIG } from '../constants/config';
 
 let barberSocket = null;
+// Read on every (re)connection, so a refreshed token is used.
+let socketToken = null;
 
 export const connectBarberSocket = (token) => {
   if (!token) {
@@ -10,24 +12,20 @@ export const connectBarberSocket = (token) => {
     return null;
   }
 
-  // Reuse an existing connection
-  if (barberSocket?.connected) {
-    return barberSocket;
-  }
+  socketToken = token;
 
-  // Disconnect an old socket before creating another
+  // Reuse the socket, so screens keep their listeners. Logout removes it.
   if (barberSocket) {
-    barberSocket.disconnect();
+    if (!barberSocket.connected) barberSocket.connect();
+    return barberSocket;
   }
 
   barberSocket = io(API_CONFIG.BASE_URL, {
     autoConnect: false,
-    auth: {
-      token,
-    },
+    auth: (send) => send({ token: socketToken }),
     transports: ['websocket'],
     reconnection: true,
-    reconnectionAttempts: 5,
+    reconnectionDelayMax: 30000,
     reconnectionDelay: 2000,
   });
 
@@ -49,6 +47,7 @@ export const connectBarberSocket = (token) => {
 };
 
 export const disconnectBarberSocket = () => {
+  socketToken = null;
   if (barberSocket) {
     barberSocket.disconnect();
     barberSocket = null;

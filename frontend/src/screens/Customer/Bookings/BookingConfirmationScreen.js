@@ -25,7 +25,7 @@ const BookingConfirmationScreen = () => {
                 {
                     name: 'Customer',
                     state: {
-                        routes: [{ name: 'Bookings' }],
+                        routes: [{ name: 'CustomerTabs', state: { routes: [{ name: 'Bookings' }] } }],
                     },
                 },
             ],

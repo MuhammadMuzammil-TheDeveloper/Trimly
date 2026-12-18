@@ -16,36 +16,56 @@ export const findDeadTokens = (messages, tickets) =>
     )
     .map((message) => message.to);
 
+// Route by authenticated identity and delivery time. Free text, appointment codes,
+// payment amounts and the complete rebooking object belong in the signed-in inbox.
+const pushData = (notice) => {
+  const data = { type: notice.type, recipientId: String(notice.userId) };
+  if (notice._id) data.notificationId = String(notice._id);
+  if (notice.sentAt) data.sentAt = new Date(notice.sentAt).toISOString();
+  if (notice.type === "QUEUE_SLOT_TAKEN" || notice.type === "QUEUE_EXPIRED") {
+    if (notice.bookingId) data.queueId = String(notice.bookingId);
+  } else if (notice.type !== "BREAK_OVER" && notice.bookingId) {
+    data.bookingId = String(notice.bookingId);
+    if (notice.type === "QUEUE_PROMOTED" && notice.data?.queueId) {
+      data.queueId = String(notice.data.queueId);
+    }
+  }
+  return data;
+};
+
+const previews = {
+  BOOKING_REQUEST: "Open Trimly now to respond to this request.",
+  BOOKING_ACCEPTED: "Open Trimly now to check the deposit deadline.",
+  OFF_PEAK_REQUEST: "Open Trimly to review the booking request.",
+  RESCHEDULE_REQUESTED: "Open Trimly to review the proposed time.",
+};
+
 export const sendExpoPushNotification = async (notification) => {
   try {
-    const user = await User.findById(notification.userId)
-      .select("pushTokens")
+    const user = await User.findOne({ _id: notification.userId, deletedAt: null })
+      .select("_id pushTokens")
       .lean();
 
     if (!user?.pushTokens?.length) {
       return;
     }
 
-    const validTokens = user.pushTokens.filter(({ token }) =>
-      Expo.isExpoPushToken(token)
-    );
+    // A duplicate legacy entry must not send two alerts to one device.
+    const validTokens = [...new Set(user.pushTokens
+      .map((device) => device?.token)
+      .filter((token) => typeof token === "string" && Expo.isExpoPushToken(token)))];
 
     if (!validTokens.length) {
       console.log("No valid Expo Push Tokens found.");
       return;
     }
 
-    const messages = validTokens.map(({ token }) => ({
+    const messages = validTokens.map((token) => ({
       to: token,
       sound: "default",
       title: notification.title,
-      body: notification.message,
-      data: {
-        notificationId: String(notification._id),
-        bookingId: String(notification.bookingId),
-        type: notification.type,
-        ...(notification.data || {}),
-      },
+      body: previews[notification.type] || "Open Trimly to view this update.",
+      data: pushData(notification),
       channelId: "default",
       priority: "high",
     }));
@@ -56,16 +76,20 @@ export const sendExpoPushNotification = async (notification) => {
       try {
         const tickets = await expo.sendPushNotificationsAsync(chunk);
 
-        console.log("Expo push tickets:", tickets);
+        for (const ticket of tickets) {
+          if (ticket.status === "error") {
+            console.warn("Expo push ticket error:", ticket.details?.error || "unknown");
+          }
+        }
 
         for (const token of findDeadTokens(chunk, tickets)) {
           await removePushTokenEverywhere(token);
         }
       } catch (error) {
-        console.error("Expo push sending error:", error.message);
+        console.error("Expo push sending error:", error.name);
       }
     }
   } catch (error) {
-    console.error("Expo notification service error:", error.message);
+    console.error("Expo notification service error:", error.name);
   }
 };

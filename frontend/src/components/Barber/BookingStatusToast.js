@@ -84,7 +84,10 @@ export default function BookingStatusToast() {
         notification.data?.bookingId ||
         notification.metadata?.bookingId;
 
-      if (PAID_TYPES.includes(type)) {
+      if (['RESCHEDULE_ACCEPTED', 'RESCHEDULE_EXPIRED', 'RESCHEDULE_FAILED',
+          'RESCHEDULE_REJECTED', 'BOOKING_CANCELLED'].includes(type)) {
+        refreshBookings();
+      } else if (PAID_TYPES.includes(type)) {
         refreshBookings();
         show('paid', bookingId);
       } else if (EXPIRED_TYPES.includes(type)) {
