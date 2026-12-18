@@ -243,3 +243,7 @@ export const findBarberDetailById = async (barberProfileId) => {
     .populate("employmentHistory.branchId", "name address area city")
     .lean();
 };
+
+// Writes totals recalculated from the reviews themselves.
+export const setBarberRating = async (id, avgRating, ratingCount) =>
+  BarberProfile.findByIdAndUpdate(id, { $set: { avgRating, ratingCount } });

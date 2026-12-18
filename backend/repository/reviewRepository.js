@@ -4,7 +4,7 @@ import mongoose from "mongoose";
 
 // Get reviews for a specific salon (Branch Profile)
 export const findReviewsBySalonId = async (branchId, skip, limit) => {
-  return await Review.find({ branchId })
+  return await Review.find({ branchId, deletedAt: null })
     .populate("customerId", "name profilePhoto")
     .sort({ createdAt: -1 })
     .skip(skip)
@@ -14,7 +14,7 @@ export const findReviewsBySalonId = async (branchId, skip, limit) => {
 
 // Count salon reviews
 export const countReviewsBySalonId = async (branchId) => {
-  return await Review.countDocuments({ branchId });
+  return await Review.countDocuments({ branchId, deletedAt: null });
 };
 
 // Get Rating Stats for a Barber (Header UI ke liye)
@@ -68,3 +68,56 @@ export const findReviewsForBarber = async (
   ]);
   return { reviews, total, page, limit, totalPages: Math.ceil(total / limit) };
 };
+
+export const findReviewById = async (reviewId) =>
+  Review.findOne({ _id: reviewId, deletedAt: null });
+
+export const saveReview = async (review) => review.save();
+
+export const findReviewsByCustomer = async (customerId, { page, limit }) => {
+  const filter = { customerId, deletedAt: null };
+  const [reviews, total] = await Promise.all([
+    Review.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Review.countDocuments(filter),
+  ]);
+  return { reviews, total };
+};
+
+// Count per star for one barber (barberId) or salon (branchId).
+export const getStarCounts = async (field, id) =>
+  Review.aggregate([
+    { $match: { [field]: new mongoose.Types.ObjectId(String(id)), deletedAt: null } },
+    { $group: { _id: "$rating", count: { $sum: 1 } } },
+  ]);
+
+export const findReviewsByBranches = async (branchIds, { page, limit }) => {
+  const filter = { branchId: { $in: branchIds }, deletedAt: null };
+  const [reviews, total] = await Promise.all([
+    Review.find(filter)
+      .select("branchId barberId rating comment createdAt")
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    Review.countDocuments(filter),
+  ]);
+  return { reviews, total };
+};
+
+export const getStarCountsForBranches = async (branchIds) =>
+  Review.aggregate([
+    {
+      $match: {
+        branchId: { $in: branchIds.map((id) => new mongoose.Types.ObjectId(String(id))) },
+        deletedAt: null,
+      },
+    },
+    { $group: { _id: "$rating", count: { $sum: 1 } } },
+  ]);
+
+export const findReviewsByBookingIds = async (bookingIds) =>
+  Review.find({ bookingId: { $in: bookingIds }, deletedAt: null }).lean();

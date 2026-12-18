@@ -28,6 +28,17 @@ import { requiredRoles } from "../middleware/Access.js";
 import { requireApprovedSalonOwner } from "../middleware/requireApprovedSalonOwner.js";
 import { validateBody, validateParams, validateQuery } from "../middleware/validateBody.js";
 import { ROLES } from "../config/role.js";
+import {
+  GetDiscountSuggestions,
+  AcceptDiscountSuggestion,
+  IgnoreDiscountSuggestion,
+} from "../controller/discountSuggestionController.js";
+import {
+  listDiscountSuggestionsQuerySchema,
+  suggestionIdParamSchema,
+  acceptDiscountSuggestionSchema,
+  ignoreDiscountSuggestionSchema,
+} from "../validation/owner/discountSuggestionValidation.js";
 
 // Validations
 import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
@@ -51,12 +62,20 @@ import {
 import { ownerStatisticsQuerySchema } from "../validation/statistics/statisticsValidation.js";
 import { listServicesQuerySchema, createServiceSchema, updateServiceSchema, serviceIdParamSchema} from "../validation/owner/ownerServiceValidation.js";
 
+import { GetOwnerReviews } from "../controller/reviewController.js";
+import { ownerReviewsQuerySchema } from "../validation/review/reviewValidation.js";
+
 const router = express.Router();
 
 router.use(authenticate);
 router.use(requiredRoles(ROLES.SALON_OWNER));
 // Owner features unlock only after Super Admin approval of the salon request.
 router.use(requireApprovedSalonOwner);
+
+// ==========================================
+// Reviews
+// ==========================================
+router.get("/reviews", validateQuery(ownerReviewsQuerySchema), GetOwnerReviews);
 
 // ==========================================
 // Barber Management
@@ -128,5 +147,10 @@ router.patch(
 router.post("/salon", validateBody(createSalonSchema), RegisterSalon);
 router.put("/salon/:branchId/policy", validateParams(branchIdParamSchema), validateBody(updatePolicySchema), UpdateSalonPolicy);
 router.get("/salons", GetOwnerSalons);
+
+// Off-peak discount suggestions (P4-39)
+router.get("/discount-suggestions", validateQuery(listDiscountSuggestionsQuerySchema), GetDiscountSuggestions);
+router.patch("/discount-suggestions/:suggestionId/accept", validateParams(suggestionIdParamSchema), validateBody(acceptDiscountSuggestionSchema), AcceptDiscountSuggestion);
+router.patch("/discount-suggestions/:suggestionId/ignore", validateParams(suggestionIdParamSchema), validateBody(ignoreDiscountSuggestionSchema), IgnoreDiscountSuggestion);
 
 export default router;

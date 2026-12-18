@@ -5,6 +5,93 @@ import * as barberProfileRepository from "../../repository/barberProfileReposito
 import * as reviewRepository from "../../repository/reviewRepository.js";
 import * as branchRepository from "../../repository/branchRepository.js";
 
+export const REVIEW_WINDOW_DAYS = 14;
+export const EDIT_WINDOW_HOURS = 24;
+
+const round2 = (n) => Math.round(n * 100) / 100;
+
+const toPaging = (query = {}) => ({
+  page: Math.max(1, Number.parseInt(query.page, 10) || 1),
+  limit: Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 10)),
+});
+
+export const toCustomerReview = (review) => {
+  const editableUntil = new Date(
+    review.createdAt.getTime() + EDIT_WINDOW_HOURS * 60 * 60 * 1000,
+  );
+  return {
+    _id: review._id,
+    bookingId: review.bookingId,
+    rating: review.rating,
+    comment: review.comment,
+    createdAt: review.createdAt,
+    updatedAt: review.updatedAt,
+    editableUntil,
+    canEdit: Date.now() < editableUntil.getTime(),
+  };
+};
+
+// The one rating aggregate used by every review screen.
+const summarise = (rows) => {
+  const count = (star) => rows.find((r) => r._id === star)?.count || 0;
+  const totalRatings = rows.reduce((sum, r) => sum + r.count, 0);
+  const totalStars = rows.reduce((sum, r) => sum + r._id * r.count, 0);
+
+  return {
+    averageRating: totalRatings ? round2(totalStars / totalRatings) : 0,
+    totalRatings,
+    fiveStar: count(5),
+    fourStar: count(4),
+    threeStar: count(3),
+    twoStar: count(2),
+    oneStar: count(1),
+  };
+};
+
+export const getRatingSummary = async (field, id) =>
+  summarise(await reviewRepository.getStarCounts(field, id));
+
+// Owner view: one salon when branchId is given, otherwise all owned salons.
+export const getOwnerReviews = async (ownerId, query = {}) => {
+  const { page, limit } = toPaging(query);
+  const owned = await branchRepository.findBranchesByOwnerIds([ownerId]);
+  let branchIds = owned.map((b) => b._id);
+
+  if (query.branchId) {
+    const branch = await branchRepository.findBranchById(query.branchId);
+    if (!branch) throw new Error("BRANCH_NOT_FOUND");
+    if (String(branch.ownerId) !== String(ownerId)) throw new Error("UNAUTHORIZED");
+    branchIds = [branch._id];
+  }
+
+  const { reviews, total } = await reviewRepository.findReviewsByBranches(
+    branchIds,
+    { page, limit },
+  );
+  const stats = summarise(await reviewRepository.getStarCountsForBranches(branchIds));
+
+  return { reviews, page, limit, total, totalPages: Math.ceil(total / limit), stats };
+};
+
+const refreshRatings = async (barberUserId, branchId) => {
+  const profile =
+    await barberProfileRepository.findProfileByUserId(barberUserId);
+  if (profile) {
+    const barber = await getRatingSummary("barberId", barberUserId);
+    await barberProfileRepository.setBarberRating(
+      profile._id,
+      barber.averageRating,
+      barber.totalRatings,
+    );
+  }
+  const salon = await getRatingSummary("branchId", branchId);
+  await branchRepository.setBranchRating(
+    branchId,
+    salon.averageRating,
+    salon.totalRatings,
+  );
+};
+
 export const submitReview = async (customerId, payload) => {
   const { bookingId, rating, comment } = payload;
 
@@ -12,68 +99,85 @@ export const submitReview = async (customerId, payload) => {
     bookingId,
     customerId,
   );
+  if (!booking) throw new Error("INVALID_BOOKING");
 
-  if (!booking) {
-    throw new Error("INVALID_BOOKING");
-  }
-
-  const existingReview =
-    await reviewRepository.findReviewByBookingId(bookingId);
-
-  if (existingReview) {
+  if (await reviewRepository.findReviewByBookingId(bookingId)) {
     throw new Error("ALREADY_REVIEWED");
   }
 
-  const newReview = await reviewRepository.createReviewRecord({
-    bookingId,
-    customerId,
-    barberId: booking.barberId,
-    branchId: booking.branchId,
-    rating,
-    comment,
-  });
-
-  const barberProfile = await barberProfileRepository.findProfileByUserId(
-    booking.barberId,
-  );
-
-  if (barberProfile) {
-    await barberProfileRepository.atomicUpdateBarberRating(
-      barberProfile._id,
-      rating,
-    );
+  // Visits completed before actualEndTime was recorded use updatedAt.
+  const completedAt = booking.actualEndTime || booking.updatedAt;
+  const windowMs = REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  if (completedAt && Date.now() - completedAt.getTime() > windowMs) {
+    throw new Error("REVIEW_WINDOW_CLOSED");
   }
 
-  // Update salon branch rating
-  await branchRepository.atomicUpdateBranchRating(booking.branchId, rating);
+  let review;
+  try {
+    review = await reviewRepository.createReviewRecord({
+      bookingId,
+      customerId,
+      barberId: booking.barberId,
+      branchId: booking.branchId,
+      rating,
+      comment: (comment || "").trim(),
+    });
+  } catch (error) {
+    if (error.code === 11000) throw new Error("ALREADY_REVIEWED");
+    throw error;
+  }
 
-  return newReview;
+  await refreshRatings(booking.barberId, booking.branchId);
+  return toCustomerReview(review);
+};
+
+export const updateReview = async (customerId, reviewId, payload) => {
+  if (!mongoose.Types.ObjectId.isValid(reviewId)) {
+    throw new Error("REVIEW_NOT_FOUND");
+  }
+  const review = await reviewRepository.findReviewById(reviewId);
+  // Another customer's review is reported as missing.
+  if (!review || String(review.customerId) !== String(customerId)) {
+    throw new Error("REVIEW_NOT_FOUND");
+  }
+  if (!toCustomerReview(review).canEdit) {
+    throw new Error("EDIT_WINDOW_CLOSED");
+  }
+
+  if (payload.rating !== undefined) review.rating = payload.rating;
+  if (payload.comment !== undefined) {
+    review.comment = (payload.comment || "").trim();
+    review.aiSentiment = "PENDING"; // needs analysing again
+    review.aiConfidence = null;
+  }
+  await reviewRepository.saveReview(review);
+  await refreshRatings(review.barberId, review.branchId);
+  return toCustomerReview(review);
+};
+
+export const getCustomerReviewList = async (customerId, query = {}) => {
+  const { page, limit } = toPaging(query);
+  const { reviews, total } = await reviewRepository.findReviewsByCustomer(
+    customerId,
+    { page, limit },
+  );
+  return {
+    reviews: reviews.map(toCustomerReview),
+    page,
+    limit,
+    total,
+    totalPages: Math.ceil(total / limit),
+  };
 };
 
 // Existing barber dashboard functionality
 export const getBarberReviewsList = async (barberUserId, query = {}) => {
-  const page = Number(query.page ?? 1);
-  const limit = Number(query.limit ?? 10);
-
-  const result = await reviewRepository.findReviewsForBarber(barberUserId, {
-    page,
-    limit,
-  });
-
-  const stats = await reviewRepository.getBarberRatingStats(barberUserId);
-
-  return {
-    ...result,
-    stats: stats[0] || {
-      averageRating: 0,
-      totalRatings: 0,
-      fiveStar: 0,
-      fourStar: 0,
-      threeStar: 0,
-      twoStar: 0,
-      oneStar: 0,
-    },
-  };
+  const result = await reviewRepository.findReviewsForBarber(
+    barberUserId,
+    toPaging(query),
+  );
+  const stats = await getRatingSummary("barberId", barberUserId);
+  return { ...result, stats };
 };
 
 // Customer views reviews of a particular barber

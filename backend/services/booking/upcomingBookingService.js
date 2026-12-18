@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { presentBookings } from "./customerBookingView.js";
 import { findUpcomingBookingsByCustomer } from "../../repository/bookingRepository.js";
 
 export const getUpcomingBookings = async (userId, query = {}) => {
@@ -47,5 +48,5 @@ export const getUpcomingBookings = async (userId, query = {}) => {
     { page, limit },
   );
 
-  return result;
+  return { ...result, bookings: await presentBookings(result.bookings) };
 };

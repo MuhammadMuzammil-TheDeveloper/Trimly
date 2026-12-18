@@ -30,6 +30,7 @@ export const createConversation = async (data) => {
 export const findUserConversations = async (userId) => {
   return Conversation.find({
     participants: userId,
+    type: { $ne: "SALON" },
     deletedAt: null,
   })
     .populate("participants", "name profilePhoto roles")

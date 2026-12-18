@@ -22,6 +22,21 @@ const conversationSchema = new mongoose.Schema(
       default: null,
     },
 
+    // "BOOKING" = customer-barber chat, "SALON" = customer-salon thread.
+    type: {
+      type: String,
+      enum: ["BOOKING", "SALON"],
+      default: "BOOKING",
+    },
+    customerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+    blockedBy: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    lastSequence: { type: Number, default: 0 },
+    customerReadSequence: { type: Number, default: 0 },
+    salonReadSequence: { type: Number, default: 0 },
+
     lastMessage: {
       type: String,
       default: "",
@@ -54,6 +69,16 @@ conversationSchema.index(
       bookingId: { $type: "objectId" },
     },
     name: "unique_booking_conversation",
+  },
+);
+
+// One salon thread per customer and salon.
+conversationSchema.index(
+  { customerId: 1, branchId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { type: "SALON" },
+    name: "unique_salon_conversation",
   },
 );
 

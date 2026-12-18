@@ -153,7 +153,7 @@ export const sendMessage = async (
     throw new Error("MESSAGE_REQUIRED");
   }
 
-  if (cleanText.length > 2000) {
+  if (cleanText.length > 1000) {
     throw new Error("MESSAGE_TOO_LONG");
   }
 

@@ -227,3 +227,7 @@ export const findBranchBreakPolicy = async (branchId) => {
 
   return branch?.policy ?? null;
 };
+
+// Writes totals recalculated from the reviews themselves.
+export const setBranchRating = async (id, avgRating, ratingCount) =>
+  Branch.findByIdAndUpdate(id, { $set: { avgRating, ratingCount } });

@@ -25,11 +25,6 @@ import {
   getBarberReviews,
   getMyLoyaltySummary,
   getMyLoyaltyHistory,
-  getCustomerConversations,
-  createConversation,
-  getConversationMessagesForCustomer,
-  sendCustomerMessage,
-  markCustomerConversationRead,
   requestHairstyleRecommendation,
   getMyHairstyleRecommendations,
   getRecommendedSalonList,
@@ -55,11 +50,13 @@ import {
   getFavouriteSalons,
 } from "../controller/customerController.js";
 
+import salonChatRoute from "./salonChatRoute.js";
 import uploadProfilePhoto from "../middleware/uploadProfilePhoto.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
 import { validateQuery } from "../middleware/validateBody.js";
 import { ROLES } from "../config/role.js";
+import { suggestedSlotsQuerySchema } from "../validation/customer/suggestedSlotsValidation.js";
 import {
   recommendedSalonsQuerySchema,
   recommendedBarbersQuerySchema,
@@ -180,6 +177,7 @@ router.get(
 router.get(
   "/barbers/:barberId/suggested-slots",
   authenticate,
+  validateQuery(suggestedSlotsQuerySchema),
   getSuggestedSlots,
 );
 
@@ -292,27 +290,8 @@ router.get("/me/loyalty/history", authenticate, getMyLoyaltyHistory);
 // CUSTOMER CHAT
 // ========================================
 
-router.get("/me/conversations", authenticate, getCustomerConversations);
-
-router.post("/me/conversations", authenticate, createConversation);
-
-router.get(
-  "/me/conversations/:conversationId/messages",
-  authenticate,
-  getConversationMessagesForCustomer,
-);
-
-router.post(
-  "/me/conversations/:conversationId/messages",
-  authenticate,
-  sendCustomerMessage,
-);
-
-router.patch(
-  "/me/conversations/:conversationId/read",
-  authenticate,
-  markCustomerConversationRead,
-);
+// Same conversations as /api/chat/conversations (one store, one set of rules).
+router.use("/me/conversations", authenticate, salonChatRoute);
 
 // ========================================
 // Service

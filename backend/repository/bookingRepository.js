@@ -848,3 +848,14 @@ export const updateBookingIfStatus = async (bookingId, fromStatusId, update) => 
 export const removeUnpaidBooking = async (bookingId) => {
   return Booking.deleteOne({ _id: bookingId });
 };
+
+// Past bookings of one barber, used to measure how busy each time usually is.
+export const findBarberBookingHistory = async (barberUserId, from, before, statusIds) =>
+  Booking.find({
+    barberId: barberUserId,
+    statusId: { $in: statusIds },
+    bookingDate: { $gte: from, $lt: before },
+    deletedAt: null,
+  })
+    .select("bookingDate startTime endTime")
+    .lean();

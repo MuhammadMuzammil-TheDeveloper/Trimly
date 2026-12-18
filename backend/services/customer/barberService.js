@@ -1,3 +1,4 @@
+import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import mongoose from "mongoose";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 
@@ -45,5 +46,18 @@ export const getBarberById = async (barberId) => {
 };
 
 export const getBarberSchedule = async (barberId) => {
-  throw new Error("NOT_IMPLEMENTED");
+  await getBarberById(barberId); // same ID checks and 404
+  const schedules =
+    await barberScheduleRepository.findBarberSchedules(barberId);
+  return {
+    barberId,
+    schedules: schedules.map((s) => ({
+      dayOfWeek: s.dayOfWeek,
+      startTime: s.startTime,
+      endTime: s.endTime,
+      breakStart: s.breakStart ?? null,
+      breakEnd: s.breakEnd ?? null,
+      isWorkingDay: s.isWorkingDay,
+    })),
+  };
 };

@@ -1,3 +1,4 @@
+import { getRatingSummary } from "../review/reviewService.js";
 import mongoose from "mongoose";
 import * as reviewRepository from "../../repository/reviewRepository.js";
 import * as branchRepository from "../../repository/branchRepository.js";
@@ -131,7 +132,14 @@ export const getSalonReviews = async (
   ]);
 
   // Step 6: Return response
+  const stats = await getRatingSummary("branchId", salon._id);
+
   return {
+    stats,
+    page: pageNumber,
+    limit: limitNumber,
+    total: totalReviews,
+    totalPages: Math.ceil(totalReviews / limitNumber),
     salonId: salon._id,
     salonName: salon.name,
     avgRating: salon.avgRating ?? null,

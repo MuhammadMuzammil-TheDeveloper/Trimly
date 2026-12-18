@@ -5,6 +5,8 @@ import {
   getOrCreateConversation,
   sendMessage,
 } from "../services/chat/chatService.js";
+import * as salonChatService from "../services/chat/salonChatService.js";
+import { broadcastSalonMessage } from "../services/chat/salonChatEvents.js";
 
 let io;
 
@@ -205,6 +207,42 @@ export const initializeSocket = (httpServer) => {
         }
       },
     );
+
+    // ======================================
+    // CUSTOMER-SALON CHAT
+    // ======================================
+    const reply = (callback, body) => {
+      if (typeof callback === "function") callback(body);
+    };
+    const onSalonEvent = (event, handler) => {
+      socket.on(event, async (data, callback) => {
+        try {
+          reply(callback, { success: true, data: await handler(data || {}) });
+        } catch (error) {
+          reply(callback, { success: false, message: error.message });
+        }
+      });
+    };
+
+    onSalonEvent("salon:join", async ({ conversationId }) => {
+      await salonChatService.assertMember(socket.user.id, conversationId);
+      await socket.join(`salon:${conversationId}`);
+      return { conversationId };
+    });
+
+    onSalonEvent("salon:send", async ({ conversationId, clientMessageId, text }) => {
+      const result = await salonChatService.sendMessage(socket.user.id, conversationId, {
+        clientMessageId,
+        text,
+      });
+      broadcastSalonMessage(io, result);
+      return result.message;
+    });
+
+    onSalonEvent("salon:leave", async ({ conversationId }) => {
+      await socket.leave(`salon:${conversationId}`);
+      return { conversationId };
+    });
 
     socket.on("disconnect", () => {
       console.log(

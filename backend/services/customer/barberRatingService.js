@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import * as reviewRepository from "../../repository/reviewRepository.js";
+import { getRatingSummary } from "../review/reviewService.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 
 // ==========================================
@@ -27,25 +27,23 @@ export const getBarberRating = async (barberId) => {
     throw error;
   }
 
-  // Step 3: Fetch Rating Statistics
-  const stats =
-    await reviewRepository.getBarberRatingStats(barberId);
-
-  const rating = stats[0];
+  // Step 3: Reviews are stored against the barber's user ID
+  const summary = await getRatingSummary(
+    "barberId",
+    barber.userId?._id ?? barber.userId,
+  );
 
   // Step 4: Return Rating Data
   return {
     barberId,
-    averageRating: rating
-      ? Number(rating.averageRating.toFixed(1))
-      : 0,
-    totalRatings: rating?.totalRatings ?? 0,
+    averageRating: summary.averageRating,
+    totalRatings: summary.totalRatings,
     ratingBreakdown: {
-      5: rating?.fiveStar ?? 0,
-      4: rating?.fourStar ?? 0,
-      3: rating?.threeStar ?? 0,
-      2: rating?.twoStar ?? 0,
-      1: rating?.oneStar ?? 0,
+      5: summary.fiveStar,
+      4: summary.fourStar,
+      3: summary.threeStar,
+      2: summary.twoStar,
+      1: summary.oneStar,
     },
   };
 };

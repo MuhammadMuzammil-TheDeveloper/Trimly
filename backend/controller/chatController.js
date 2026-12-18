@@ -9,7 +9,7 @@ const handleError = (res, error) => {
     BOOKING_NOT_FOUND: [404, "Booking not found"],
     CONVERSATION_CREATION_FAILED: [500, "Unable to create conversation"],
     MESSAGE_REQUIRED: [400, "Message is required"],
-    MESSAGE_TOO_LONG: [400, "Message cannot exceed 2000 characters"],
+    MESSAGE_TOO_LONG: [400, "Message cannot exceed 1000 characters"],
   };
 
   const [status, message] = errors[error.message] || [
