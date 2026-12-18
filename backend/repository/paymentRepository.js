@@ -4,8 +4,21 @@ export const createPayment = async (data) => {
   return await Payment.create(data);
 };
 
+// The deposit payment (the cash paid at the salon is a separate record).
 export const findPaymentByBookingId = async (bookingId) => {
-  return await Payment.findOne({ bookingId, deletedAt: null }).lean();
+  return await Payment.findOne({
+    bookingId,
+    kind: { $ne: "REMAINING" },
+    deletedAt: null,
+  }).lean();
+};
+
+export const findRemainingPaymentByBookingId = async (bookingId) => {
+  return await Payment.findOne({
+    bookingId,
+    kind: "REMAINING",
+    deletedAt: null,
+  }).lean();
 };
 
 

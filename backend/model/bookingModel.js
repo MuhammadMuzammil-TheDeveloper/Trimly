@@ -60,6 +60,10 @@ const bookingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Set when the barber completes the service: did the customer pay the
+    // rest (total minus deposit) at the salon? null until then.
+    remainingPaid: { type: Boolean, default: null },
+    remainingAmount: { type: Number, default: null },
     // A barber's reschedule proposal, kept until the customer answers.
     rescheduleProposedDate: { type: Date, default: null },
     rescheduleProposedStartTime: { type: String, default: null },

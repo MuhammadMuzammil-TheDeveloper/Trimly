@@ -571,6 +571,7 @@ export const completeBookingIfInStatus = async (
   fromStatusId,
   completedStatusId,
   completedAt,
+  extra = {},
 ) => {
   return Booking.findOneAndUpdate(
     { _id: bookingId, statusId: fromStatusId, deletedAt: null },
@@ -579,6 +580,7 @@ export const completeBookingIfInStatus = async (
         statusId: completedStatusId,
         actualEndTime: completedAt,
         isActive: false,
+        ...extra,
       },
     },
     { returnDocument: "after" },

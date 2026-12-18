@@ -29,6 +29,21 @@ export const startServiceSchema = Joi.object({
       "any.only": "Customer must be present before starting the service",
     }),
 });
+// The body is optional: the app sends nothing today. The gateway is a mock
+// until the real JazzCash / Easypaisa sandbox is added.
+export const payDepositSchema = Joi.object({
+  paymentMethod: Joi.string().valid("JAZZCASH", "EASYPAISA"),
+});
+
+// The barber says whether the customer paid the rest at the salon.
+export const completeServiceSchema = Joi.object({
+  customerPaid: Joi.boolean()
+    .required()
+    .messages({
+      "any.required": "Please confirm whether the customer paid the remaining amount",
+    }),
+}).required();
+
 // The end time is calculated by the server. newDate is optional: without it
 // the appointment moves to a new time on the same day.
 export const barberRescheduleSchema = Joi.object({

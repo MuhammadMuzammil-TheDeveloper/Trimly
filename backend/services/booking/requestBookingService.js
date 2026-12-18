@@ -1,3 +1,4 @@
+import { calculateDeposit } from "../../config/bookingRules.js";
 // services/booking/requestBookingService.js
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
@@ -271,7 +272,7 @@ const createRequest = async (customerId, payload) => {
   );
   const activeConflict = blocking.length > 0;
 
-  const depositAmount = totalAmount * 0.3;
+  const depositAmount = calculateDeposit(totalAmount);
 
   if (isOffPeak) {
     // Paid slots are never queued: the slot is either free or taken.

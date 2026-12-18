@@ -55,6 +55,15 @@ const handleError = (res, error, feature) => {
   });
 };
 
+// Error with a code, in the envelope the app reads (`message` stays at the top
+// level for screens that only read it).
+const operationFailure = (res, statusCode, code, message, details) =>
+  res.status(statusCode).json({
+    success: false,
+    message,
+    error: { code, message, ...(details && { details }) },
+  });
+
 const run = async (res, feature, serviceCall, statusCode = 200) => {
   try {
     const data = await serviceCall();
@@ -413,24 +422,29 @@ export const payBookingDeposit = async (req, res) => {
     const result = await bookingActionService.payDeposit(
       customerId,
       req.params.bookingId,
+      { paymentMethod: req.body?.paymentMethod },
     );
     return res
       .status(200)
       .json({ success: true, message: result.message, data: result });
   } catch (error) {
     if (error.message === "BOOKING_NOT_FOUND")
-      return res
-        .status(404)
-        .json({ success: false, message: "Booking not found" });
+      return operationFailure(res, 404, error.message, "Booking not found");
     if (error.message === "INVALID_STATE")
-      return res
-        .status(400)
-        .json({ success: false, message: "Booking is not ACCEPTED" });
+      return operationFailure(
+        res,
+        409,
+        error.message,
+        "Booking is not waiting for payment",
+      );
     if (error.message === "TIMER_EXPIRED")
-      return res.status(400).json({
-        success: false,
-        message: "Timer expired. Booking is now EXPIRED.",
-      });
+      return operationFailure(
+        res,
+        409,
+        error.message,
+        "Timer expired. Booking is now EXPIRED.",
+      );
+    console.error("Booking controller error (payBookingDeposit):", error);
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
@@ -560,7 +574,7 @@ export const startBarberBooking = async (req, res) => {
     const result = await barberOperationService.startService(
       barberUserId,
       req.params.bookingId,
-      req.body.customerPresent,
+      req.body?.customerPresent,
     );
 
     return res
@@ -594,6 +608,15 @@ export const startBarberBooking = async (req, res) => {
         message: "Please confirm that the customer is present",
       });
 
+    if (error.message === "TOO_EARLY_TO_START")
+      return operationFailure(
+        res,
+        409,
+        error.message,
+        "The appointment time has not arrived yet",
+        error.details,
+      );
+
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
@@ -608,6 +631,7 @@ export const completeBarberBooking = async (req, res) => {
     const result = await barberOperationService.completeService(
       barberUserId,
       req.params.bookingId,
+      { customerPaid: req.body?.customerPaid },
     );
     return res
       .status(200)
@@ -623,6 +647,13 @@ export const completeBarberBooking = async (req, res) => {
         success: false,
         message: "Booking must be IN_PROGRESS before completing",
       });
+    if (error.message === "PAYMENT_CONFIRMATION_REQUIRED")
+      return operationFailure(
+        res,
+        400,
+        error.message,
+        "Please confirm whether the customer paid the remaining amount",
+      );
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
@@ -636,7 +667,9 @@ export const markBookingNoShow = async (req, res) => {
       barberUserId,
       req.params.bookingId,
     );
-    return res.status(200).json({ success: true, message: result.message });
+    return res
+      .status(200)
+      .json({ success: true, message: result.message, data: result });
   } catch (error) {
     if (error.message === "BOOKING_NOT_FOUND")
       return res
@@ -649,6 +682,14 @@ export const markBookingNoShow = async (req, res) => {
           success: false,
           message: "Only CONFIRMED bookings can be marked No-Show",
         });
+    if (error.message === "TOO_EARLY_FOR_NO_SHOW")
+      return operationFailure(
+        res,
+        409,
+        error.message,
+        "A no-show can be marked 10 minutes after the appointment start time",
+        error.details,
+      );
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });

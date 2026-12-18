@@ -24,6 +24,13 @@ const paymentSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
+    // DEPOSIT is the 30% paid in the app. REMAINING is the rest, paid in cash
+    // at the salon and confirmed by the barber when the service is completed.
+    kind: {
+      type: String,
+      enum: ["DEPOSIT", "REMAINING"],
+      default: "DEPOSIT",
+    },
     amount: {
       type: Number,
       required: [true, "Amount is required"],

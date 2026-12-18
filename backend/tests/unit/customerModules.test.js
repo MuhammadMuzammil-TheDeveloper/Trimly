@@ -42,6 +42,7 @@ beforeEach(async () => {
   for (const name of ["IN_PROGRESS", "COMPLETED", "CONFIRMED", "CANCELLED"]) {
     status[name] = (await Status.create({ name, type: "BOOKING" }))._id;
   }
+  await Status.create({ name: "SUCCESS", type: "PAYMENT" });
   ids = {
     owner: oid(),
     stranger: oid(),
@@ -109,8 +110,8 @@ describe("loyalty (P4-31)", () => {
   it("awards once when the same visit is completed twice at the same time", async () => {
     const bookingId = await makeBooking("IN_PROGRESS");
     const results = await Promise.all([
-      completeService(ids.barber, bookingId),
-      completeService(ids.barber, bookingId),
+      completeService(ids.barber, bookingId, { customerPaid: true }),
+      completeService(ids.barber, bookingId, { customerPaid: true }),
     ]);
 
     expect(results.map((r) => r.pointsAwarded)).toEqual([8, 8]);
@@ -122,9 +123,9 @@ describe("loyalty (P4-31)", () => {
     let fifth;
     for (let i = 0; i < 5; i += 1) {
       fifth = await makeBooking("IN_PROGRESS");
-      await completeService(ids.barber, fifth);
+      await completeService(ids.barber, fifth, { customerPaid: true });
     }
-    const replay = await completeService(ids.barber, fifth);
+    const replay = await completeService(ids.barber, fifth, { customerPaid: true });
 
     expect(replay.pointsAwarded).toBe(28);
     const summary = await getLoyaltySummary(ids.customer);

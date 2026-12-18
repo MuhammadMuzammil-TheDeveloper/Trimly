@@ -70,6 +70,10 @@ export const getBarberBookingRequestDetailsService = async (
     totalDuration,
     totalAmount: booking.totalAmount,
     depositAmount: booking.depositAmount,
+    remainingAmount: Math.max(
+      0,
+      Math.round((booking.totalAmount - booking.depositAmount) * 100) / 100,
+    ),
     holdExpiresAt: booking.holdExpiresAt,
     exceedsWorkingHours: Boolean(booking.exceedsWorkingHours),
 

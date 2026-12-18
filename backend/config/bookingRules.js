@@ -57,3 +57,13 @@ export const isBlockingStatus = (
     new Date(holdExpiresAt) > now
   );
 };
+
+// The deposit taken when a booking is confirmed (30% of the total).
+export const DEPOSIT_RATE = 0.3;
+
+// Rounded to 2 decimals so 833 PKR gives 249.9, not 249.89999999999998.
+export const calculateDeposit = (totalAmount) =>
+  Math.round(totalAmount * DEPOSIT_RATE * 100) / 100;
+
+// A barber may mark a customer as a no-show this long after the start time.
+export const NO_SHOW_GRACE_MINUTES = 10;

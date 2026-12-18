@@ -3,6 +3,22 @@ import * as bookingRepository from "../../repository/bookingRepository.js";
 import { withLock } from "../../utils/keyedLock.js";
 import { awardVisitPoints } from "../customer/loyaltyService.js";
 import { emitChatStatusUpdated } from "../chat/chatEventService.js";
+import * as paymentRepository from "../../repository/paymentRepository.js";
+import { appointmentStartOf } from "../booking/cancellationPolicy.js";
+import {
+  ensureDepositPayment,
+  ensureRemainingPayment,
+} from "../booking/depositPaymentService.js";
+import { NO_SHOW_GRACE_MINUTES } from "../../config/bookingRules.js";
+
+const roundMoney = (value) => Math.round(value * 100) / 100;
+
+// What the customer still owes at the salon: the price minus the deposit.
+export const remainingAmountOf = (booking) =>
+  Math.max(
+    0,
+    roundMoney(booking.totalAmount - (booking.depositAmount ?? 0)),
+  );
 
 const getStatus = async (name) => {
   const status = await Status.findOne({ name, type: "BOOKING" });
@@ -32,6 +48,14 @@ const beginService = async (barberUserId, bookingId, customerPresent) => {
     throw new Error("CUSTOMER_NOT_PRESENT");
   }
 
+  // A service can only begin once its appointment time has arrived.
+  const startsAt = appointmentStartOf(booking);
+  if (Date.now() < startsAt.getTime()) {
+    const error = new Error("TOO_EARLY_TO_START");
+    error.details = { startsAt: startsAt.toISOString() };
+    throw error;
+  }
+
   const inProgressStatus = await getStatus("IN_PROGRESS");
 
   const current = await bookingRepository.findOtherBookingInStatus(
@@ -53,11 +77,25 @@ const beginService = async (barberUserId, bookingId, customerPresent) => {
   return {
     bookingId,
     status: "IN_PROGRESS",
+    totalAmount: booking.totalAmount,
+    depositAmount: booking.depositAmount,
+    // The barber is asked to confirm this amount when completing the service.
+    remainingAmount: remainingAmountOf(booking),
     message: "Service started successfully.",
   };
 };
 
-export const completeService = async (barberUserId, bookingId) => {
+// customerPaid: did the customer pay the rest of the price at the salon?
+// Yes: the cash is recorded and the visit earns loyalty points. No: the
+// service is still completed (the barber must not be stuck "in progress"),
+// the unpaid amount is kept on the booking for the owner, and no points are
+// awarded.
+export const completeService = (barberUserId, bookingId, options = {}) =>
+  withLock(`complete:${String(bookingId)}`, () =>
+    finishService(barberUserId, bookingId, options),
+  );
+
+const finishService = async (barberUserId, bookingId, { customerPaid } = {}) => {
   const booking = await bookingRepository.findBookingByIdAndBarber(
     bookingId,
     barberUserId,
@@ -66,22 +104,31 @@ export const completeService = async (barberUserId, bookingId) => {
 
   const completedStatus = await getStatus("COMPLETED");
   let completedAt = booking.actualEndTime;
+  let remainingAmount = remainingAmountOf(booking);
+  // Visits completed before this field existed count as paid.
+  let remainingPaid = booking.remainingPaid !== false;
 
   if (booking.statusId.name === "COMPLETED") {
     // Retry of an earlier completion. Visits completed before actualEndTime
     // was recorded already received their points, so they are rejected.
     if (!completedAt) throw new Error("INVALID_STATE");
+    remainingAmount = booking.remainingAmount ?? remainingAmount;
   } else {
     if (booking.statusId.name !== "IN_PROGRESS") {
       throw new Error("INVALID_STATE"); // Pehle start karna zaroori hai
     }
+    if (typeof customerPaid !== "boolean") {
+      throw new Error("PAYMENT_CONFIRMATION_REQUIRED");
+    }
     completedAt = new Date();
+    remainingPaid = customerPaid;
     // Only one of several simultaneous requests can make this transition.
     const updated = await bookingRepository.completeBookingIfInStatus(
       bookingId,
       booking.statusId._id,
       completedStatus._id,
       completedAt,
+      { remainingPaid, remainingAmount },
     );
     if (!updated) {
       const current = await bookingRepository.findBookingByIdAndBarber(
@@ -92,14 +139,22 @@ export const completeService = async (barberUserId, bookingId) => {
         throw new Error("INVALID_STATE");
       }
       completedAt = current.actualEndTime;
+      remainingPaid = current.remainingPaid !== false;
+      remainingAmount = current.remainingAmount ?? remainingAmount;
     }
   }
 
-  const pointsEarned = await awardVisitPoints({
-    customerId: booking.customerId,
-    bookingId: booking._id,
-    totalAmount: booking.totalAmount,
-  });
+  let pointsEarned = 0;
+  if (remainingPaid) {
+    if (remainingAmount > 0) {
+      await ensureRemainingPayment(booking, remainingAmount);
+    }
+    pointsEarned = await awardVisitPoints({
+      customerId: booking.customerId,
+      bookingId: booking._id,
+      totalAmount: booking.totalAmount,
+    });
+  }
 
   // Chat becomes read-only: let both participants refresh their inbox.
   await emitChatStatusUpdated(booking._id, "COMPLETED");
@@ -110,8 +165,12 @@ export const completeService = async (barberUserId, bookingId) => {
     bookingId,
     status: "COMPLETED",
     completedAt,
+    remainingAmount,
+    remainingPaid,
     pointsAwarded: pointsEarned,
-    message: `Service completed. Customer earned ${pointsEarned} loyalty points.`,
+    message: remainingPaid
+      ? `Service completed. Customer earned ${pointsEarned} loyalty points.`
+      : `Service completed. PKR ${remainingAmount} is unpaid, so no loyalty points were awarded.`,
   };
 };
 
@@ -127,10 +186,30 @@ export const markNoShow = async (barberUserId, bookingId) => {
     throw new Error("INVALID_STATE");
   }
 
+  // Only after the customer has had a grace period past the start time.
+  const allowedAt = new Date(
+    appointmentStartOf(booking).getTime() + NO_SHOW_GRACE_MINUTES * 60 * 1000,
+  );
+  if (Date.now() < allowedAt.getTime()) {
+    const error = new Error("TOO_EARLY_FOR_NO_SHOW");
+    error.details = { allowedAt: allowedAt.toISOString() };
+    throw error;
+  }
+
   await bookingRepository.markBookingAsNoShow(bookingId, barberUserId);
+
+  // The customer did not come, so the salon keeps the deposit.
+  const payment = await ensureDepositPayment(booking);
+  await paymentRepository.markPaymentForfeited(
+    payment._id,
+    "Customer did not show up",
+  );
+
   return {
     bookingId,
     status: "NO_SHOW",
+    depositForfeited: true,
+    forfeitedAmount: booking.depositAmount,
     message: "Booking marked as No-Show.",
   };
 };

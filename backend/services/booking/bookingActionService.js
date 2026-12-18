@@ -8,6 +8,10 @@ import {
 import { advanceQueue, closeQueueForBooking } from "./queuePromotionService.js";
 import { barberRespondToOffPeak } from "./offPeakBookingService.js";
 import { randomBytes } from "node:crypto";
+import * as paymentRepository from "../../repository/paymentRepository.js";
+import { withLock } from "../../utils/keyedLock.js";
+import { chargeDeposit } from "./paymentGatewayService.js";
+import { ensureDepositPayment } from "./depositPaymentService.js";
 
 const generateAppointmentCode = () => {
   return `TRM-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -147,8 +151,28 @@ export const rejectBooking = async (barberUserId, bookingId, reason) => {
 // ==========================================
 // PAY BOOKING DEPOSIT
 // ==========================================
+// Confirms the booking and writes the deposit payment record. Asking again
+// for a booking that is already paid returns the same result instead of an
+// error or a second payment, so a double tap or a retry after a lost response
+// is harmless.
+export const payDeposit = (customerId, bookingId, options = {}) =>
+  withLock(`pay:${String(bookingId)}`, () =>
+    takeDeposit(customerId, bookingId, options),
+  );
 
-export const payDeposit = async (customerId, bookingId) => {
+const paidResult = (booking, payment, extra = {}) => ({
+  bookingId: booking._id,
+  status: "CONFIRMED",
+  appointmentCode: booking.appointmentCode,
+  paymentId: payment._id,
+  transactionId: payment.transactionId,
+  paymentMethod: payment.paymentGateway,
+  amountPaid: payment.amount,
+  message: "Deposit paid. Booking confirmed.",
+  ...extra,
+});
+
+const takeDeposit = async (customerId, bookingId, { paymentMethod } = {}) => {
   const booking = await Booking.findOne({
     _id: bookingId,
     customerId,
@@ -156,6 +180,16 @@ export const payDeposit = async (customerId, bookingId) => {
   });
 
   if (!booking) throw new Error("BOOKING_NOT_FOUND");
+
+  const confirmedStatus = await getStatus("CONFIRMED");
+
+  if (String(booking.statusId) === String(confirmedStatus._id)) {
+    const payment = await ensureDepositPayment(booking);
+    return paidResult(booking, payment, {
+      alreadyPaid: true,
+      message: "Deposit already paid. Booking is confirmed.",
+    });
+  }
 
   const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
 
@@ -182,12 +216,10 @@ export const payDeposit = async (customerId, bookingId) => {
       },
       { new: true }
     );
-    await advanceQueue(booking.barberId);
 
+    await advanceQueue(booking.barberId);
     throw new Error("TIMER_EXPIRED");
   }
-
-  const confirmedStatus = await getStatus("CONFIRMED");
 
   let updatedBooking;
 
@@ -214,7 +246,6 @@ export const payDeposit = async (customerId, bookingId) => {
           runValidators: true,
         }
       );
-
       break;
     } catch (error) {
       if (error.code !== 11000 || attempt === 2) {
@@ -227,6 +258,38 @@ export const payDeposit = async (customerId, bookingId) => {
     throw new Error("INVALID_STATE");
   }
 
+  // The deposit record is part of confirming. If it cannot be saved the
+  // booking goes back to waiting for payment (with its old timer) so the
+  // customer can try again.
+  let payment;
+  try {
+    const charge = await chargeDeposit({
+      booking: updatedBooking,
+      method: paymentMethod,
+    });
+    const successStatus = await getStatus("SUCCESS", "PAYMENT");
+    payment = await paymentRepository.createPayment({
+      bookingId: updatedBooking._id,
+      statusId: successStatus._id,
+      paymentGateway: charge.gateway,
+      transactionId: charge.transactionId,
+      amount: charge.amount,
+      rawGatewayResponse: charge.rawGatewayResponse,
+    });
+  } catch (error) {
+    await Booking.findOneAndUpdate(
+      { _id: bookingId, statusId: confirmedStatus._id },
+      {
+        $set: {
+          statusId: pendingCustomerStatus._id,
+          appointmentCode: null,
+          holdExpiresAt: booking.holdExpiresAt,
+        },
+      },
+    );
+    throw error;
+  }
+
   // Notify customer and barber.
   // Notification errors must not undo successful confirmation.
   try {
@@ -237,10 +300,5 @@ export const payDeposit = async (customerId, bookingId) => {
 
   await closeQueueForBooking(updatedBooking);
 
-  return {
-    bookingId: updatedBooking._id,
-    status: "CONFIRMED",
-    appointmentCode: updatedBooking.appointmentCode,
-    message: "Deposit paid. Booking confirmed.",
-  };
+  return paidResult(updatedBooking, payment);
 };

@@ -1,3 +1,4 @@
+import { calculateDeposit } from "../../config/bookingRules.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as queueRepository from "../../repository/bookingQueueRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
@@ -92,7 +93,7 @@ const createFromEntry = async (entry, services, exceedsWorkingHours) => {
       durationMinutes: s.durationMinutes,
     })),
     totalAmount,
-    depositAmount: totalAmount * 0.3,
+    depositAmount: calculateDeposit(totalAmount),
     bufferMinutes: BUFFER_MINUTES,
     isOffPeakBooking: false,
     exceedsWorkingHours,

@@ -22,3 +22,26 @@ export const ensureDepositPayment = async (booking) => {
     rawGatewayResponse: { mock: true, recordedAtRefund: true },
   });
 };
+
+// The rest of the price, paid in cash at the salon. The barber confirms it
+// when completing the service. One record per booking, however often it is
+// asked for.
+export const ensureRemainingPayment = async (booking, amount) => {
+  const existing = await paymentRepository.findRemainingPaymentByBookingId(
+    booking._id,
+  );
+  if (existing) return existing;
+
+  const paid = await bookingRepository.findBookingStatus("SUCCESS", "PAYMENT");
+  if (!paid) throw new Error("STATUS_NOT_FOUND_SUCCESS");
+
+  return paymentRepository.createPayment({
+    bookingId: booking._id,
+    statusId: paid._id,
+    paymentGateway: "CASH",
+    kind: "REMAINING",
+    transactionId: `CASH-${randomUUID()}`,
+    amount,
+    rawGatewayResponse: { confirmedByBarber: true },
+  });
+};

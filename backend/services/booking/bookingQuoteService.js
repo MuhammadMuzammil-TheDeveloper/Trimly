@@ -2,8 +2,8 @@ import * as barberProfileRepository from "../../repository/barberProfileReposito
 import * as serviceRepository from "../../repository/serviceRepository.js";
 
 import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
+import { calculateDeposit } from "../../config/bookingRules.js";
 
-const DEPOSIT_RATE = 0.3;
 const QUOTE_MINUTES = 5;
 
 const fail = (code, message, statusCode) => {
@@ -41,7 +41,7 @@ export const getBookingQuote = async ({ barberProfileId, serviceIds, redeemPoint
     discountAmount: 0,
     pointsToRedeem: 0,
     totalAmount: subtotal,
-    depositAmount: subtotal * DEPOSIT_RATE,
+    depositAmount: calculateDeposit(subtotal),
     currency: "PKR",
     quoteId: null,
     expiresAt: new Date(Date.now() + QUOTE_MINUTES * 60 * 1000),

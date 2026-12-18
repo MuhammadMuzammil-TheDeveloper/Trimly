@@ -20,13 +20,13 @@ This document describes how booking works in the Trimly backend: the lifecycle, 
 | Rule | Value |
 | --- | --- |
 | Time zone | `Asia/Karachi` (UTC+5). Dates are stored as UTC midnight (`YYYY-MM-DDT00:00:00.000Z`). Times are `HH:MM` strings. |
-| Deposit | 30% of the total price (`depositAmount = totalAmount * 0.3`). |
+| Deposit | 30% of the total price, rounded to 2 decimals (`calculateDeposit` in `config/bookingRules.js`). |
 | Barber accept timer | 2 minutes (`PENDING_BARBER`). |
 | Customer payment timer | 3 minutes (`PENDING_CUSTOMER`). |
 | Cleanup buffer | 15 minutes added after every booking. |
 | Booking `endTime` | `startTime + sum(service durations) + 15 min buffer`. The stored `endTime` therefore **includes** the buffer. |
 | Multiple services | A booking accepts one or more `serviceIds`. Durations and prices are summed. A snapshot (name, price, duration) is stored on the booking. |
-| Payments | Mock only (JazzCash/Easypaisa are not integrated). The pay endpoint simply confirms the booking. |
+| Payments | Mock only (JazzCash/Easypaisa are not integrated, planned for FYP-2). The pay endpoint confirms the booking **and writes a deposit payment record** (section 7A). |
 | Slot uniqueness | A unique partial index prevents two active bookings with the same `barberId + bookingDate + startTime` (`unique_active_booking_slot`). A duplicate-key error is how a booking race is detected. |
 | Status dictionary | Statuses live in the `statuses` collection and must be seeded (`scripts/seedStatuses.js`) before booking works. |
 
@@ -61,12 +61,12 @@ Barber:  PATCH /:id/accept   -> PENDING_CUSTOMER (3 min hold)
          PATCH /:id/reject   -> REJECTED (slot released)
          (no answer in 2 min) -> EXPIRED by cron
         |
-Customer: PATCH /:id/pay      -> CONFIRMED + appointment code + notifications
+Customer: PATCH /:id/pay      -> CONFIRMED + appointment code + deposit payment record + notifications
           (no payment in 3 min) -> EXPIRED by cron
         |
-Barber:  PATCH /:id/start     -> IN_PROGRESS   (requires customerPresent = true)
-         PATCH /:id/complete  -> COMPLETED     (loyalty: +1 point per 100 PKR, +20 on every 5th visit; awarded once per booking)
-         PATCH /:id/no-show   -> NO_SHOW       (only from CONFIRMED)
+Barber:  PATCH /:id/start     -> IN_PROGRESS   (customerPresent = true, and the appointment time has arrived)
+         PATCH /:id/complete  -> COMPLETED     (barber confirms customerPaid for the rest; loyalty only when paid: +1 point per 100 PKR, +20 on every 5th visit; once per booking)
+         PATCH /:id/no-show   -> NO_SHOW       (only from CONFIRMED, 10 minutes after the start time; the deposit is forfeited)
 ```
 
 ### What `POST /api/bookings` validates (`requestBookingWithTimer`)
@@ -316,7 +316,7 @@ The cron job checks for unanswered requests every 10 seconds.
 
 Notes:
 
-- A refund needs a payment record. Deposits paid through the timer flow are not recorded yet, so on reject the backend records the (mock) payment first. Phase 9 should record it when the customer pays.
+- A refund needs a payment record. Since phase 9 the timer flow writes it when the customer pays; the backfill (`ensureDepositPayment`) remains only for bookings paid before that.
 - If the barber proposes again after an expired request, the customer's earlier `RESCHEDULE_REQUESTED` notification is replaced, not duplicated.
 - `holdExpiresAt` (and `expiresAt` in the notification) is the deadline to answer: 5 minutes ahead, or hours ahead for an off-peak booking. The app should show a countdown or the deadline from it, not a fixed 5 minutes.
 - Owner-initiated reschedule and cancel (the buttons on the owner's appointment details screen) are not part of this phase. There is no owner route for them yet, so nothing in the backend is affected.
@@ -378,7 +378,51 @@ Refusals use `{ success: false, message, error: { code, message } }` with status
 - `cancellation-details` has `payment.depositForfeited` and `payment.forfeitReason`.
 - `refund-status` now reads the real refund records (it used to look in the wrong collection and never found one). Values: `NOT_APPLICABLE` (not cancelled), `PENDING` / `PROCESSED` (a refund exists), `NOT_REFUNDABLE` (deposit forfeited, with `forfeitedAmount`), `NOT_INITIATED`.
 
-Not covered by this phase: reasons for barber and owner actions in the notifications (phase 10), owner-side cancel (no route exists), refunds paid out by a real gateway (phase 9 is mock only).
+Not covered by this phase: reasons for barber and owner actions in the notifications (phase 10), owner-side cancel (no route exists), refunds paid out by a real gateway (the gateway is a mock until FYP-2).
+
+---
+
+## 7A. Payment, start, completion and no-show (Implemented, phase 9)
+
+### 7A.1 Paying the deposit (`PATCH /api/bookings/:bookingId/pay`)
+
+- Only for a booking waiting for payment (`PENDING_CUSTOMER`) inside its 3-minute hold. The body is optional: `{ "paymentMethod": "JAZZCASH" | "EASYPAISA" }` (default `JAZZCASH`). The current app sends nothing, which still works.
+- One step confirms the booking (`CONFIRMED`, appointment code) **and writes the deposit payment**: a `Payment` with `kind: "DEPOSIT"`, status `SUCCESS`, gateway, `transactionId` (`MOCK-...`) and the deposit amount. The gateway is a stand-in (`paymentGatewayService.js`); the real JazzCash / Easypaisa sandbox (FYP-2) only has to replace that file.
+- If the payment record cannot be saved the booking goes back to `PENDING_CUSTOMER` with its old timer, so the customer can try again.
+- **Safe to repeat:** asking again for a booking that is already `CONFIRMED` returns success with the same appointment code, `alreadyPaid: true` and no second payment, so a double tap or a retry after a lost response does no harm.
+- Response (`data`): `bookingId`, `status`, `appointmentCode`, `paymentId`, `transactionId`, `paymentMethod`, `amountPaid`, `message`, and `alreadyPaid` when repeated.
+- Errors (envelope `{ success: false, message, error: { code, message } }`): `BOOKING_NOT_FOUND` 404, `INVALID_STATE` 409 (not waiting for payment), `TIMER_EXPIRED` 409 (the booking becomes `EXPIRED` and the queue moves on). The top-level `message` is unchanged, so screens that read only `message` still work.
+
+### 7A.2 Starting a service (`PATCH /api/bookings/:bookingId/start`)
+
+- Needs `CONFIRMED`, `customerPresent: true` and **the appointment start time to have arrived**. Earlier: `409 TOO_EARLY_TO_START` with `details.startsAt`.
+- There is no upper limit: a late customer can still be started until the booking is marked a no-show.
+- Still one service at a time per barber (`ANOTHER_SERVICE_IN_PROGRESS`).
+- The response includes `totalAmount`, `depositAmount` and `remainingAmount` (total minus deposit), so the in-progress screen can show what is left to collect. `remainingAmount` is also in the barber's booking-request details.
+
+### 7A.3 Completing a service (`PATCH /api/bookings/:bookingId/complete`)
+
+- Body `{ "customerPaid": true | false }` is **required** (`400` without it): the barber confirms whether the customer paid the remaining amount in cash.
+
+| `customerPaid` | What happens |
+| --- | --- |
+| `true` | Booking `COMPLETED`, `remainingPaid: true`. A `Payment` with `kind: "REMAINING"`, gateway `CASH` and the remaining amount is recorded. Loyalty points are awarded (once per booking). |
+| `false` | Booking is still `COMPLETED` (the barber must not stay stuck "in progress"), with `remainingPaid: false` and the unpaid `remainingAmount` kept on the booking for the owner. No cash record and **no loyalty points**. |
+
+- Response: `status`, `completedAt`, `remainingAmount`, `remainingPaid`, `pointsAwarded`, `message`.
+- Asking again is safe: the first answer stands (a retry that says "paid" does not turn an unpaid visit into a paid one) and there is never a second cash record or points entry. Visits completed before phase 9 count as paid.
+- `PAYMENT_CONFIRMATION_REQUIRED` (400) is returned by the service when no answer is given; the route validation normally catches it first.
+
+### 7A.4 Marking a no-show (`PATCH /api/bookings/:bookingId/no-show`)
+
+- Only from `CONFIRMED`, and only **10 minutes after the start time** (`409 TOO_EARLY_FOR_NO_SHOW`, `details.allowedAt`).
+- The customer's paid deposit is **forfeited**: the payment record gets `forfeitedAt` and `forfeitReason: "Customer did not show up"` (written first if missing). No refund record. Response: `depositForfeited`, `forfeitedAmount`.
+
+### 7A.5 Other changes
+
+- The 30% deposit is calculated in one place (`calculateDeposit`, `config/bookingRules.js`) and rounded to 2 decimals. Booking creation, the queue and the quote all use it, so the three always agree.
+- `Payment.kind` separates the app deposit (`DEPOSIT`) from the cash paid at the salon (`REMAINING`). The cancellation and refund code only reads the deposit.
+- Known limits: owner revenue statistics still add the full price of every completed booking, including unpaid remainders (`remainingPaid: false`). The `discountPercentage` set by discount suggestions is still not applied to prices (the remaining amount is total minus deposit). The lock behind "safe to repeat" is single-process.
 
 ---
 
@@ -426,7 +470,7 @@ Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and dis
 | `GET` | `/api/bookings/:bookingId` | Booking details. |
 | `GET` | `/api/bookings/:bookingId/status` | Status and hold expiry. |
 | `GET` | `/api/bookings/:bookingId/appointment-code` | Appointment code. |
-| `PATCH` | `/api/bookings/:bookingId/pay` | Pay the deposit (mock) and confirm. |
+| `PATCH` | `/api/bookings/:bookingId/pay` | Pay the deposit (mock gateway), confirm and record the payment. Optional body `{ paymentMethod: "JAZZCASH" | "EASYPAISA" }`. Safe to repeat. |
 | `PATCH` | `/api/bookings/:bookingId/cancel` | Cancel. |
 | `PATCH` | `/api/bookings/:bookingId/respond-reschedule` | Accept or reject a barber reschedule. |
 | `GET` | `/api/customer/salons/:branchId/barbers` | Barbers of a salon. |
@@ -443,9 +487,9 @@ Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and dis
 | `PATCH` | `/api/bookings/:bookingId/reject` | Reject with a reason (min. 3 characters). |
 | `PATCH` | `/api/bookings/:bookingId/off-peak-respond` | Off-peak accept or reject (same as accept and reject). |
 | `PATCH` | `/api/bookings/:bookingId/barber-reschedule` | Propose a new time. |
-| `PATCH` | `/api/bookings/:bookingId/start` | Start the service (`customerPresent: true`). |
-| `PATCH` | `/api/bookings/:bookingId/complete` | Complete the service. |
-| `PATCH` | `/api/bookings/:bookingId/no-show` | Mark no-show. |
+| `PATCH` | `/api/bookings/:bookingId/start` | Start the service (`customerPresent: true`), not before the appointment time. Returns `remainingAmount`. |
+| `PATCH` | `/api/bookings/:bookingId/complete` | Complete the service. Body `{ customerPaid: boolean }` is required (did the customer pay the rest?). |
+| `PATCH` | `/api/bookings/:bookingId/no-show` | Mark no-show, from 10 minutes after the start time. The deposit is forfeited. |
 | `POST` | `/api/barber/break` | Take a break now or book one for later today. See section 11. |
 | `GET` | `/api/barber/break/today` | Today's breaks and daily limit usage. |
 | `DELETE` | `/api/barber/break/:breakId` | Cancel an upcoming break (a running one is ended). |
@@ -480,8 +524,8 @@ Every phase follows the same steps: read the code and report gaps, agree the rul
 | 6 | Queue, one booking per customer, booking cron started | Done |
 | 7 | Barber reschedule (any date, same rules as a new booking, held times, refund on reject) | Done |
 | 8 | Cancellation and refunds (paid deposit forfeited on customer cancel, late-cancel tag, one policy function) | Done |
-| 9 | Payment and confirmation (mock JazzCash, deposit, hold expiry, accept / reject / no-show / complete transitions) | Pending |
-| 10 | Notifications for booking events (socket, push, in-app, WhatsApp) | Pending |
+| 9 | Payment and confirmation (deposit payment record at pay time, idempotent pay, start and no-show timing, remaining cash at completion) | Done |
+| 10 | Notifications for booking events (socket, push, in-app, WhatsApp) | **Next** |
 | 11 | Substitute barber (rules to be agreed before any code) | Pending |
 | 12 | Full-lifecycle automated tests and final frontend checklist for Zain | Pending |
 
@@ -648,6 +692,13 @@ Tested once, after all backend phases are done.
 | 38 | Cancel while still waiting for the barber or the payment. | Cancelled with nothing lost (`depositForfeited: false`). | `PATCH /api/bookings/:bookingId/cancel` |
 | 39 | While the barber's new time is waiting, try to cancel. | Refused with `RESCHEDULE_PENDING`; the screen shows Accept / Reject only. | `PATCH /api/bookings/:bookingId/cancel`<br>`GET /api/bookings/:bookingId/cancellation-eligibility` |
 | 40 | After a cancel, open the booking's refund info. | "Deposit not refunded" for a customer cancel; the refund amount for a rejected reschedule or off-peak rejection. | `GET /api/bookings/:bookingId/refund-status`<br>`GET /api/bookings/:bookingId/cancellation-details` |
+| 41 | Pay the deposit, then tap Pay again quickly. | One payment; the second answer says the deposit is already paid, same appointment code. | `PATCH /api/bookings/:bookingId/pay` |
+| 42 | Pay after the 3-minute timer. | Refused with `TIMER_EXPIRED`; the booking is expired. | `PATCH /api/bookings/:bookingId/pay` |
+| 43 | As the barber, try to start a confirmed appointment before its time. | Refused with `TOO_EARLY_TO_START`; start works once the time has come. | `PATCH /api/bookings/:bookingId/start` |
+| 44 | Start it and open the in-progress screen. | It shows the remaining amount (total minus deposit). | `PATCH /api/bookings/:bookingId/start` |
+| 45 | Complete it and answer "Yes, the customer paid". | Completed; the customer earns loyalty points. | `PATCH /api/bookings/:bookingId/complete`<br>`GET /api/customer/me/loyalty` |
+| 46 | Complete another and answer "No". | Completed with the unpaid amount shown; no points. | `PATCH /api/bookings/:bookingId/complete` |
+| 47 | Mark a no-show before 10 minutes past the start, then after. | Refused with the time, then allowed; the customer loses the deposit. | `PATCH /api/bookings/:bookingId/no-show` |
 
 Booking a later break, cancelling, ending early and the greyed break slots need the work in 13.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
 
@@ -683,6 +734,9 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | Barber card: "On break (reason), back at HH:MM" from `currentBreak`; do not open the barber while it is set. | Ready | `GET /api/customer/salons/:branchId/barbers` |
 | "Set a reminder" button on that card (`break-reminder`). | Ready | `POST /api/customer/barbers/:barberId/break-reminder` |
 | Recommended barbers screen with the headings in section 12 (the app does not call the recommendation endpoints yet). | Ready | `GET /api/customer/me/recommended-barbers`<br>`GET /api/customer/me/recommendations`<br>`POST /api/customer/barbers/:barberId/break-reminder` |
+| Payment screen: send nothing (works as before) or `paymentMethod` (`JAZZCASH` / `EASYPAISA`) if a choice is shown. Treat `alreadyPaid: true` as success. Read `data.error.code` for `TIMER_EXPIRED`, `INVALID_STATE` (status is now 409). | Ready | `PATCH /api/bookings/:bookingId/pay` |
+| Barber: **Complete must ask "Did the customer pay PKR X?"** (X = `remainingAmount` from the start response or the request details) with Yes / No, and send `{ customerPaid: true | false }`. Completing without it now fails with 400. Show the returned message (unpaid amount, no points). | Ready | `PATCH /api/bookings/:bookingId/start`<br>`PATCH /api/bookings/:bookingId/complete` |
+| Barber: show the server message for `TOO_EARLY_TO_START` and `TOO_EARLY_FOR_NO_SHOW` (`details.startsAt` / `details.allowedAt`); disable Start before the appointment time and No-show until 10 minutes after it. | Ready | `PATCH /api/bookings/:bookingId/start`<br>`PATCH /api/bookings/:bookingId/no-show` |
 | Customer "Cancel booking" button with a confirmation that shows the deposit warning (`forfeitedAmount`, `isLateCancel`) from `calculate-refund` and a required reason field. Hide or disable it when `eligible` is false and show `reason` (for `RESCHEDULE_PENDING` show the Accept / Reject screen instead). | Ready | `GET /api/bookings/:bookingId/cancellation-eligibility`<br>`GET /api/bookings/:bookingId/calculate-refund`<br>`PATCH /api/bookings/:bookingId/cancel` |
 | After a successful cancel, open the slot screen with `data.rebook` and show `data.message` (the deposit is not refunded when `depositForfeited` is true). Handle `ALREADY_STARTED`, `ALREADY_CANCELLED`, `RESCHEDULE_PENDING` from `data.error.code`. | Ready | `PATCH /api/bookings/:bookingId/cancel` |
 | Booking details after a cancel: show "Deposit not refunded" for `refundStatus: NOT_REFUNDABLE`, the amount for `PENDING` / `PROCESSED`. | Ready | `GET /api/bookings/:bookingId/refund-status`<br>`GET /api/bookings/:bookingId/cancellation-details` |
