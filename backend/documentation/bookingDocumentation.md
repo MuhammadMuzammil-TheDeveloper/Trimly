@@ -319,7 +319,7 @@ Notes:
 - A refund needs a payment record. Since phase 9 the timer flow writes it when the customer pays; the backfill (`ensureDepositPayment`) remains only for bookings paid before that.
 - If the barber proposes again after an expired request, the customer's earlier `RESCHEDULE_REQUESTED` notification is replaced, not duplicated.
 - `holdExpiresAt` (and `expiresAt` in the notification) is the deadline to answer: 5 minutes ahead, or hours ahead for an off-peak booking. The app should show a countdown or the deadline from it, not a fixed 5 minutes.
-- Owner-initiated reschedule and cancel (the buttons on the owner's appointment details screen) are not part of this phase. There is no owner route for them yet, so nothing in the backend is affected.
+- The owner can cancel a paid booking (full refund) and substitute the barber (section 7B). The owner cannot propose a new time; only the barber can reschedule.
 
 ---
 
@@ -609,7 +609,7 @@ Barber errors: `BOOKING_NOT_FOUND` (404), `INVALID_STATE` (400), `TIMER_EXPIRED`
 
 ---
 
-## 10. Work queue (not yet documented in detail)
+## 10. Work queue and phase plan
 
 | Item | State |
 | --- | --- |
@@ -618,6 +618,8 @@ Barber errors: `BOOKING_NOT_FOUND` (404), `INVALID_STATE` (400), `TIMER_EXPIRED`
 | Off-peak repair (section 3) | Implemented (2026-12-16). Tests: `offPeak.test.js`. |
 | Queue rework (section 5). | Implemented (2026-12-17). Tests: `bookingQueue.test.js`. |
 | Barber dashboard hourly timeline slots | Unchanged for now (separate logic in `barberDashboardService.js`). |
+| Payment, cancellation, reschedule, notifications, substitute (sections 6 to 8A) | Implemented (phases 7 to 11). Tests: `rescheduleBooking.test.js`, `customerCancellation.test.js`, `paymentAndService.test.js`, `bookingNotifications.test.js`, `substituteBarber.test.js`. |
+| Whole journeys (request to completed, rejection, expiry, off-peak, reschedule, cancel, no-show, substitute, double presses) | Implemented (phase 12). Test: `bookingLifecycle.test.js`. |
 
 ### Phase plan for the rest of the booking module
 
@@ -636,9 +638,9 @@ Every phase follows the same steps: read the code and report gaps, agree the rul
 | 9 | Payment and confirmation (deposit payment record at pay time, idempotent pay, start and no-show timing, remaining cash at completion) | Done |
 | 10 | Notifications for booking events (accepted, request push, cancelled, no-show, completed, reasons, live status event, push token repair) | Done |
 | 11 | Substitute barber (owner assigns directly, owner cancel with refund, automatic cancel 2 hours before, barber removal guard) | Done |
-| 12 | Full-lifecycle automated tests and final frontend checklist for Zain | **Next** |
+| 12 | Full-lifecycle automated tests and final frontend checklist for Zain (section 13.0) | Done |
 
-### Frontend impact (draft, finalised when the backend work is done)
+### Frontend impact (general contract)
 
 Testing steps, known app bugs and break-related work are in section 13. The list below is the general contract.
 
@@ -756,6 +758,77 @@ Applies to `GET /api/customer/me/recommended-barbers` and `GET /api/customer/me/
 ## 13. Frontend checklist for Zain (updated after every phase)
 
 Tested once, after all backend phases are done.
+
+### 13.0 Handover summary: everything the apps must do (start here)
+
+The backend booking module is finished (phases 1 to 12). Sections 13.1 to 13.3 hold the detail; this part is the short list, in the order to do it.
+
+**A. Breaking changes: the app stops working correctly without these**
+
+| What | Why |
+| --- | --- |
+| Barber **Complete** must send `{ customerPaid: true \| false }` after asking "Did the customer pay PKR X?". | Without it the route answers 400 `PAYMENT_CONFIRMATION_REQUIRED`. |
+| Barber **reschedule** must send a `reason` (3 to 500 characters). | Without it the route answers 400. |
+| **Register the push token again** on every app start (`POST /api/notifications/push-token`). | Tokens were not stored from 14 December to 18 December. |
+| Owner **substitute** must send `branchId` and `reason`. | The route could not be called before. |
+| Barber **Start** is allowed only from the appointment time; **No-show** only from 10 minutes after it. | Earlier calls are refused with `TOO_EARLY_TO_START` and `TOO_EARLY_FOR_NO_SHOW`. |
+| The customer cancel screen must show the real outcome (deposit kept, refunded, or late cancel) from `calculate-refund` before confirming. | A paid cancel loses the deposit unless the salon changed the barber. |
+
+**B. Screens to build or change**
+
+| App | Screen | Sections |
+| --- | --- | --- |
+| Customer | Booking request with queue ("already in progress, join queue"), queue position and leave | 5 |
+| Customer | Payment screen with a countdown to `expiresAt`; treat `alreadyPaid` as success | 7A.1, 8A |
+| Customer | Cancel confirmation (deposit kept, refunded, or late) and the slot screen again with `rebook` | 7 |
+| Customer | Answer a barber's new time (Accept / Reject, countdown), and "Message the barber" instead of a reschedule button | 6 |
+| Customer | Notice that the salon changed the barber, with "cancel for a refund until 1 hour before" | 7B |
+| Barber | Request screen (also for off-peak, warning when the booking runs past closing) with a required reject reason | 3, 4.4 |
+| Barber | Start, Complete (paid question), No-show buttons with their timing messages | 7A |
+| Barber | Reschedule form with date, time and reason | 6 |
+| Barber | Breaks (start now or later, today's list, end break) | 11 |
+| Owner | "Needs substitute" screen opened right after marking a barber unavailable, the recommendation list, the reason field and "Cancel booking" | 7B |
+| Owner | Barber removal: show `BARBER_HAS_UPCOMING_BOOKINGS` and open the same list for that barber | 7B.4 |
+| Owner | Break limit setting | 11 |
+
+**C. Real-time events**
+
+| Event | Room | Use |
+| --- | --- | --- |
+| `booking:new-request` | barber | New request card |
+| `booking:status-changed` `{ bookingId, status, type? }` | customer and barber | Refresh lists; the barber toast treats `CONFIRMED` as "customer paid" |
+| `new_notification` | user | Show and save the notification, open the screen for its type |
+| `barber:break-started`, `barber:break-ended` | see section 11 | Reload slots |
+
+**D. Every notification type and the screen it opens**
+
+| Type | To | Opens |
+| --- | --- | --- |
+| `BOOKING_REQUEST`, `OFF_PEAK_REQUEST` | Barber | Request details |
+| `BOOKING_ACCEPTED` | Customer | Payment screen (`data.expiresAt`) |
+| `BOOKING_CONFIRMED` | Both | Booking details |
+| `BOOKING_REJECTED`, `OFF_PEAK_REJECTED`, `BOOKING_TIMEOUT` | Customer | Slot screen (`data.rebook`) |
+| `BOOKING_EXPIRED` | Barber | Booking list |
+| `QUEUE_PROMOTED`, `QUEUE_SLOT_TAKEN`, `QUEUE_EXPIRED` | Customer | Queue or slot screen (`bookingId` is a queue id for the last two) |
+| `OFF_PEAK_CANCELLED` | Customer | Booking details (refund) |
+| `RESCHEDULE_REQUESTED` | Customer | Answer screen |
+| `RESCHEDULE_ACCEPTED`, `RESCHEDULE_REJECTED`, `RESCHEDULE_EXPIRED`, `RESCHEDULE_FAILED` | Barber (and customer for some) | Booking details |
+| `BOOKING_CANCELLED` | Barber | Booking list |
+| `BOOKING_NO_SHOW`, `BOOKING_COMPLETED` | Customer | Booking details |
+| `BOOKING_SUBSTITUTED` | Customer | Booking details (new barber, cancel for refund) |
+| `BOOKING_ASSIGNED`, `BOOKING_REASSIGNED` | Barber | Booking details / list |
+| `BOOKING_CANCELLED_BY_SALON` | Customer and barber | Booking details (full refund) |
+| `SUBSTITUTE_NEEDED`, `BOOKING_AUTO_CANCELLED` | Owner | "Needs substitute" screen / booking details |
+| `APPOINTMENT_REMINDER_1H` | Customer | Booking details |
+| `BREAK_OVER` | Customer | Barber profile (not a booking) |
+
+**E. Known limits and later work**
+
+- The weekly scheduled break is on hold until the team decides; the discount (`discountPercentage`) is not applied to prices.
+- The deposit payment is a mock gateway (`MOCK-uuid`); a real JazzCash / Easypaisa integration is later work. WhatsApp and n8n are FYP-2.
+- The lock used for one-at-a-time actions works in a single server process; running several processes needs a shared lock.
+- Owner statistics count unpaid remainders; barbers get no pre-appointment reminder; owners are notified only for substitution.
+- Payments made before phase 9 may have no payment record; a backfill creates it when a refund or forfeit needs one.
 
 ### 13.1 How to test on the app
 
