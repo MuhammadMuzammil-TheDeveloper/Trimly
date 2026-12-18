@@ -16,6 +16,8 @@ import {
   MaterialCommunityIcons,
 } from '@expo/vector-icons';
 
+import Rewards, { pointsText, bonusText } from './Rewards';
+import useLoyalty from '../../../hooks/useLoyalty';
 import ReviewList from '../../../components/shared/ReviewList';
 import { accountOf } from '../../../utils/bookingUtils';
 import useAuthStore from '../../../store/useAuthStore';
@@ -111,6 +113,8 @@ const CustomerProfileScreen = () => {
   const navigation = useNavigation();
   const { user, logout, token } = useAuthStore();
   const account = accountOf({ user });
+  const summary = useLoyalty(account);
+  const rewardsKey = 'rewards/' + account;
 
   const openFavorites = () => {
     navigation.getParent()?.navigate('Explore', {
@@ -130,12 +134,6 @@ const CustomerProfileScreen = () => {
     .join('');
 
   const modalContent = {
-    rewards: {
-      title: 'Trimly Rewards',
-      message:
-        'Your loyalty journey starts here. You will be able to view your earned points and rewards here.',
-      icon: 'gift-outline',
-    },
     saved: {
       title: 'Saved Salons & Barbers',
       message:
@@ -283,7 +281,13 @@ const CustomerProfileScreen = () => {
         {/* Rewards */}
         <Pressable
           style={styles.rewardsCard}
-          onPress={() => openModal('rewards')}
+          accessibilityRole="button"
+          accessibilityHint="Opens your points history"
+          disabled={!account || !token}
+          onPress={() => {
+            if (!summary.loading) summary.reload();
+            openModal(rewardsKey);
+          }}
         >
           <View style={styles.orbitalOne} />
           <View style={styles.orbitalTwo} />
@@ -298,20 +302,20 @@ const CustomerProfileScreen = () => {
               <Text style={styles.rewardsTitle}>TRIMLY REWARDS</Text>
             </View>
 
-            <View style={styles.comingSoon}>
-              <Text style={styles.comingSoonText}>COMING SOON</Text>
-            </View>
+            <Ionicons name="chevron-forward" size={19} color={Colors.accent} />
           </View>
 
-          <Text style={styles.rewardsMainText}>A little more</Text>
+          <Text style={styles.rewardsMainText}>
+            {summary.data ? pointsText(summary.data.balance) : summary.loading ? 'Loading points…' : 'Balance unavailable'}
+          </Text>
 
           <Text style={styles.rewardsDescription}>
-            Earn rewards every time you visit your favourite salon.
+            {summary.data ? bonusText(summary.data.visitsUntilBonus) : 'Earn points when you complete and pay for a visit.'}
           </Text>
 
           <View style={styles.rewardsBottom}>
             <Text style={styles.rewardsBottomText}>
-              Your loyalty journey starts here.
+              {summary.error ? 'Retry and view history' : 'View points history'}
             </Text>
 
             <MaterialCommunityIcons
@@ -485,6 +489,10 @@ const CustomerProfileScreen = () => {
           </Text>
         </View>
       </ScrollView>
+
+      {activeModal === rewardsKey && !!account && !!token && (
+        <Rewards key={account} account={account} summary={summary} close={closeModal} />
+      )}
 
       {activeModal === 'reviews' && !!account && !!token && (
         <ReviewList key={account} kind="mine" account={account} title="My reviews" close={closeModal} />
@@ -749,20 +757,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1.2,
-  },
-
-  comingSoon: {
-    backgroundColor: Colors.surfaceDarkSecondary,
-    borderRadius: 12,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-  },
-
-  comingSoonText: {
-    color: Colors.accent,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
   },
 
   rewardsMainText: {
