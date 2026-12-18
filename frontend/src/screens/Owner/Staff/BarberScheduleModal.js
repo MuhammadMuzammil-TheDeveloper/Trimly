@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,7 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRoute } from '@react-navigation/native';
 
 import Colors from '../../../constants/Colors';
-import useOwnerStaff from './useOwnerStaff';
+import { useStaffScope, useStaffRead, useStaffWrite } from './useOwnerStaff';
+import staff, { scheduleEditing } from '../../../services/ownerStaffService';
 
 const DAYS = [
   'MONDAY',
@@ -33,73 +34,26 @@ const createEmptySchedule = () =>
     endTime: '18:00',
     breakStart: '',
     breakEnd: '',
-    isWorkingDay: dayOfWeek !== 'SUNDAY',
+    isWorkingDay: false,
   }));
 
 const BarberScheduleModal = ({ navigation }) => {
   const route = useRoute();
   const { barberProfileId, barberName } = route.params || {};
 
-  const {
-    getBarberSchedule,
-    setBarberSchedule,
-    actionLoading,
-  } = useOwnerStaff();
-
-  const [schedule, setSchedule] = useState(createEmptySchedule);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-
-  useEffect(() => {
-    loadSchedule();
-  }, [barberProfileId]);
-
-  const loadSchedule = async () => {
-    if (!barberProfileId) {
-      setLoadError('Barber information is missing.');
-      setLoading(false);
-      return;
-    }
-
-    try {
-      setLoading(true);
-      setLoadError('');
-
-      const response = await getBarberSchedule(barberProfileId);
-      const existingSchedule = response?.data?.schedule || response?.data;
-
-      if (Array.isArray(existingSchedule) && existingSchedule.length > 0) {
-        const mappedSchedule = createEmptySchedule().map((defaultDay) => {
-          const savedDay = existingSchedule.find(
-            (item) => item.dayOfWeek === defaultDay.dayOfWeek
-          );
-
-          return savedDay
-            ? {
-                ...defaultDay,
-                ...savedDay,
-                breakStart: savedDay.breakStart || '',
-                breakEnd: savedDay.breakEnd || '',
-              }
-            : defaultDay;
-        });
-
-        setSchedule(mappedSchedule);
-      }
-    } catch (error) {
-      setLoadError(
-        error.response?.data?.error?.message ||
-          error.response?.data?.message ||
-          'Could not load the barber schedule.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+  const scope = useStaffScope(route.params?.scope || {});
+  const load = useCallback(() => staff.getBarberSchedule(scope, barberProfileId), [scope, barberProfileId]);
+  const { data, loading, error: loadError, reload: loadSchedule } = useStaffRead(scope, load);
+  const [draft, setSchedule] = useState(null);
+  const action = useStaffWrite(scope);
+  const actionLoading = action.busy;
+  const schedule = draft || (scheduleEditing ? createEmptySchedule().map(day => ({
+    ...day, ...data?.find(row => row.dayOfWeek === day.dayOfWeek),
+  })) : (data || []));
 
   const updateDay = (dayOfWeek, field, value) => {
-    setSchedule((current) =>
-      current.map((day) =>
+    setSchedule(
+      schedule.map((day) =>
         day.dayOfWeek === dayOfWeek
           ? { ...day, [field]: value }
           : day
@@ -157,45 +111,21 @@ const BarberScheduleModal = ({ navigation }) => {
       return;
     }
 
-    try {
-      const payload = {
-        schedule: schedule.map((day) => ({
-          dayOfWeek: day.dayOfWeek,
-          startTime: day.startTime,
-          endTime: day.endTime,
-          breakStart: day.breakStart || null,
-          breakEnd: day.breakEnd || null,
-          isWorkingDay: day.isWorkingDay,
-        })),
-      };
-
-      const response = await setBarberSchedule(barberProfileId, payload);
-
-      if (!response?.success) {
-        throw new Error(response?.message || 'Could not save schedule.');
-      }
-
-      Alert.alert(
-        'Schedule updated',
-        response.message || 'Barber schedule saved successfully.',
-        [{ text: 'Done', onPress: () => navigation.goBack() }]
-      );
-    } catch (error) {
-      Alert.alert(
-        'Unable to save',
-        error.response?.data?.error?.message ||
-          error.response?.data?.message ||
-          error.message ||
-          'Something went wrong.'
-      );
-    }
+    if (!scheduleEditing || !data || action.uncertain) return;
+    const rows = schedule.map(({ dayOfWeek, startTime, endTime, breakStart, breakEnd, isWorkingDay }) =>
+      ({ dayOfWeek, startTime, endTime, breakStart: breakStart || null, breakEnd: breakEnd || null, isWorkingDay }));
+    action.prepare(() => staff.saveSchedule(scope, barberProfileId, rows, data.length > 0), result => {
+      navigation.goBack();
+      Alert.alert(data.length ? 'Schedule change requested' : 'Schedule saved', result.message);
+    })();
   };
 
   const renderTimeInput = (day, field, placeholder) => (
     <View style={styles.timeField}>
       <Text style={styles.inputLabel}>{placeholder}</Text>
       <TextInput
-        value={day[field] || ''}
+        editable={scheduleEditing && !action.busy}
+        value={day[field] || (scheduleEditing ? '' : '—')}
         onChangeText={(value) => updateDay(day.dayOfWeek, field, value)}
         placeholder="HH:mm"
         placeholderTextColor={Colors.textMuted}
@@ -224,7 +154,7 @@ const BarberScheduleModal = ({ navigation }) => {
         <View style={styles.header}>
           <Text style={styles.heading}>Working Schedule</Text>
           <Text style={styles.subheading}>
-            {barberName || 'Barber'} · Set weekly working hours
+            {scope && barberName || 'Barber'} · {scheduleEditing ? 'Set weekly hours' : 'View only'}
           </Text>
         </View>
 
@@ -242,6 +172,8 @@ const BarberScheduleModal = ({ navigation }) => {
           </View>
         )}
 
+        {!!action.error && <Text style={styles.errorText}>{action.error}</Text>}
+        {!loadError && !schedule.length && <Text style={styles.subheading}>No schedule saved.</Text>}
         {schedule.map((day) => (
           <View key={day.dayOfWeek} style={styles.dayCard}>
             <View style={styles.dayHeader}>
@@ -250,7 +182,7 @@ const BarberScheduleModal = ({ navigation }) => {
                   day.dayOfWeek.slice(1).toLowerCase()}
               </Text>
 
-              <Pressable
+              {scheduleEditing && <Pressable
                 style={[
                   styles.toggle,
                   day.isWorkingDay && styles.toggleActive,
@@ -269,7 +201,7 @@ const BarberScheduleModal = ({ navigation }) => {
                     day.isWorkingDay && styles.toggleThumbActive,
                   ]}
                 />
-              </Pressable>
+              </Pressable>}
             </View>
 
             {day.isWorkingDay ? (
@@ -280,7 +212,7 @@ const BarberScheduleModal = ({ navigation }) => {
                 </View>
 
                 <View style={styles.breakHeader}>
-                  <Text style={styles.breakTitle}>Break (optional)</Text>
+                  <Text style={styles.breakTitle}>{scheduleEditing ? 'Break (optional)' : 'Break'}</Text>
                 </View>
 
                 <View style={styles.timeRow}>
@@ -300,23 +232,23 @@ const BarberScheduleModal = ({ navigation }) => {
           style={styles.cancelButton}
           onPress={() => navigation.goBack()}
         >
-          <Text style={styles.cancelText}>Cancel</Text>
+          <Text style={styles.cancelText}>{scheduleEditing ? 'Cancel' : 'Close'}</Text>
         </Pressable>
 
-        <Pressable
+        {scheduleEditing && <Pressable
           style={[
             styles.saveButton,
             actionLoading && styles.disabledButton,
           ]}
           onPress={handleSave}
-          disabled={actionLoading || !!loadError}
+          disabled={actionLoading || !!loadError || action.uncertain}
         >
           {actionLoading ? (
             <ActivityIndicator color={Colors.white} />
           ) : (
             <Text style={styles.saveText}>Save Schedule</Text>
           )}
-        </Pressable>
+        </Pressable>}
       </View>
     </View>
   );

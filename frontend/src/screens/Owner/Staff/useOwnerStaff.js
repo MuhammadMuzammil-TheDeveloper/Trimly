@@ -1,246 +1,110 @@
-
-import { useCallback, useEffect, useState } from 'react';
-
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import useAuthStore from '../../../store/useAuthStore';
-import ownerStaffService from '../../../services/ownerStaffService';
+import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonStore';
+import { accountOf } from '../../../utils/bookingUtils';
+import { messageOf } from '../../../utils/responseUtils';
+import staff, { currentStaffScope } from '../../../services/ownerStaffService';
 
-const getErrorMessage = (error) =>
-  error?.response?.data?.error?.message ||
-  error?.response?.data?.message ||
-  error?.message ||
-  'Something went wrong. Please try again.';
+export function useStaffScope(expected) {
+  const ownerId = useAuthStore(accountOf);
+  const signedIn = useAuthStore(state => !!state.token);
+  const branchId = useOwnerSalonStore(activeSalonId);
+  return useMemo(() => {
+    if (!signedIn || !ownerId || !branchId) return null;
+    if (expected && (expected.ownerId !== ownerId || expected.branchId !== branchId)) return null;
+    return { ownerId, branchId };
+  }, [ownerId, signedIn, branchId, expected?.ownerId, expected?.branchId]);
+}
 
-const useOwnerStaff = () => {
-  const token = useAuthStore((state) => state.token);
-
-  const [barbers, setBarbers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  const [page, setPage] = useState(1);
-  const [limit] = useState(10);
-  const [total, setTotal] = useState(0);
-  const [totalPages, setTotalPages] = useState(1);
-
-  const fetchBarbers = useCallback(
-    async (pageNumber = 1, isRefresh = false) => {
-      if (!token) {
-        setError('Authentication required.');
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-
+// Results are only rendered for their own query, even during a search delay.
+export function useStaffRead(scope, load, delay = 0) {
+  const [answer, setAnswer] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+  const reload = useCallback(() => setRefresh(n => n + 1), []);
+  useFocusEffect(useCallback(() => {
+    if (!scope) return;
+    let live = true;
+    const publish = result => {
+      if (live && currentStaffScope(scope)) setAnswer({ scope, load, refresh, ...result });
+    };
+    const run = async () => {
+      if (!live || !currentStaffScope(scope)) return;
       try {
-        setError(null);
+        publish({ loading: true });
+        const data = await load();
+        publish({ data });
+      } catch (error) {
+        publish({ error: messageOf(error) });
+      }
+    };
+    const timer = setTimeout(run, delay);
+    return () => { live = false; clearTimeout(timer); };
+  }, [scope, load, delay, refresh]));
+  if (!scope) return { error: 'Return to Staff and choose your salon again.', reload };
+  const same = answer?.scope === scope && answer.load === load && answer.refresh === refresh;
+  return { ...(same ? answer : { loading: true }), reload };
+}
 
-        if (isRefresh) {
-          setRefreshing(true);
-        } else {
-          setLoading(true);
+// A confirmation dialog can outlive the screen that opened it.
+export function useStaffWrite(scope) {
+  const focus = useRef(null);
+  const lock = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [uncertain, setUncertain] = useState(false);
+  useFocusEffect(useCallback(() => {
+    focus.current = {};
+    return () => { focus.current = null; };
+  }, [scope]));
+  const prepare = (send, done, onBlocked) => {
+    const opened = focus.current;
+    const current = () => opened && opened === focus.current && currentStaffScope(scope);
+    let spent = false;
+    return async () => {
+      if (!current() || lock.current || uncertain || spent) return;
+      spent = true;
+      lock.current = true;
+      setBusy(true);
+      setError('');
+      let result;
+      try {
+        result = await send(current);
+      } catch (failure) {
+        if (current()) {
+          const info = failure?.response?.data?.error;
+          if (onBlocked && info?.code === 'BARBER_HAS_UPCOMING_BOOKINGS') onBlocked(info.details?.count);
+          else {
+            setError(messageOf(failure));
+            if (failure.uncertain) setUncertain(true);
+          }
         }
-
-        const response = await ownerStaffService.getBarbers(token, {
-          page: pageNumber,
-          limit,
-        });
-
-        const result = response?.data;
-
-        setBarbers(result?.barbers || []);
-        setPage(result?.page || pageNumber);
-        setTotal(result?.total || 0);
-        setTotalPages(result?.totalPages || 1);
-      } catch (err) {
-        setError(getErrorMessage(err));
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
-    [token, limit]
-  );
-
-  useEffect(() => {
-    fetchBarbers(1);
-  }, [fetchBarbers]);
-
-  const refreshBarbers = useCallback(() => {
-    return fetchBarbers(page, true);
-  }, [fetchBarbers, page]);
-
-  const goToPage = useCallback(
-    (nextPage) => {
-      if (nextPage < 1 || nextPage > totalPages || nextPage === page) {
         return;
-      }
-
-      fetchBarbers(nextPage);
-    },
-    [fetchBarbers, page, totalPages]
-  );
-
-  const addBarber = useCallback(
-    async (payload) => {
-      try {
-        setActionLoading(true);
-        setError(null);
-
-        const response = await ownerStaffService.addBarber(token, payload);
-
-        await fetchBarbers(1, true);
-
-        return {
-          success: true,
-          data: response?.data,
-          message: response?.message || 'Barber added successfully.',
-        };
-      } catch (err) {
-        return {
-          success: false,
-          message: getErrorMessage(err),
-        };
       } finally {
-        setActionLoading(false);
+        lock.current = false;
+        setBusy(false);
       }
-    },
-    [token, fetchBarbers]
-  );
-
-  const removeBarber = useCallback(
-    async (barberProfileId, reason) => {
-      try {
-        setActionLoading(true);
-        setError(null);
-
-        const response = await ownerStaffService.removeBarber(
-          token,
-          barberProfileId,
-          { reason }
-        );
-
-        await fetchBarbers(page, true);
-
-        return {
-          success: true,
-          data: response?.data,
-          message: response?.message || 'Barber removed successfully.',
-        };
-      } catch (err) {
-        return {
-          success: false,
-          message: getErrorMessage(err),
-        };
-      } finally {
-        setActionLoading(false);
-      }
-    },
-    [token, page, fetchBarbers]
-  );
-
-  const getBarberSchedule = useCallback(
-    async (barberProfileId) => {
-      try {
-        const response = await ownerStaffService.getBarberSchedule(
-          token,
-          barberProfileId
-        );
-
-        return {
-          success: true,
-          data: response?.data,
-        };
-      } catch (err) {
-        return {
-          success: false,
-          message: getErrorMessage(err),
-        };
-      }
-    },
-    [token]
-  );
-
-  const setBarberSchedule = useCallback(
-    async (barberProfileId, payload) => {
-      try {
-        setActionLoading(true);
-
-        const response = await ownerStaffService.setBarberSchedule(
-          token,
-          barberProfileId,
-          payload
-        );
-
-        return {
-          success: true,
-          data: response?.data,
-          message: response?.message || 'Schedule updated successfully.',
-        };
-      } catch (err) {
-        return {
-          success: false,
-          message: getErrorMessage(err),
-        };
-      } finally {
-        setActionLoading(false);
-      }
-    },
-    [token]
-  );
-
-  const reviewScheduleRequest = useCallback(
-    async (requestId, payload) => {
-      try {
-        setActionLoading(true);
-
-        const response = await ownerStaffService.reviewScheduleRequest(
-          token,
-          requestId,
-          payload
-        );
-
-        return {
-          success: true,
-          data: response?.data,
-          message: response?.message || 'Schedule request reviewed.',
-        };
-      } catch (err) {
-        return {
-          success: false,
-          message: getErrorMessage(err),
-        };
-      } finally {
-        setActionLoading(false);
-      }
-    },
-    [token]
-  );
-
-  return {
-    barbers,
-    loading,
-    refreshing,
-    actionLoading,
-    error,
-
-    page,
-    limit,
-    total,
-    totalPages,
-
-    fetchBarbers,
-    refreshBarbers,
-    goToPage,
-
-    addBarber,
-    removeBarber,
-
-    getBarberSchedule,
-    setBarberSchedule,
-    reviewScheduleRequest,
+      if (current()) done(result);
+    };
   };
-};
+  return { busy, error, uncertain, prepare, clearError: () => setError('') };
+}
 
-export default useOwnerStaff;
+export default function useOwnerStaff(scope) {
+  const [search, setSearch] = useState('');
+  const [page, goToPage] = useState(1);
+  const load = useCallback(async () => {
+    const result = await staff.getBarbers(scope, page, search);
+    if (page > result.totalPages) {
+      return staff.getBarbers(scope, result.totalPages, search);
+    }
+    return result;
+  }, [scope, page, search]);
+  const { data, error, loading, reload } = useStaffRead(scope, load, search ? 300 : 0);
+  return {
+    barbers: data?.barbers || [], total: data?.total, page: data?.page || page,
+    totalPages: data?.totalPages || 1, error, loading, refreshBarbers: reload,
+    search, setSearch: value => { goToPage(1); setSearch(value); },
+    goToPage: value => { if (value === page) reload(); else goToPage(value); },
+  };
+}

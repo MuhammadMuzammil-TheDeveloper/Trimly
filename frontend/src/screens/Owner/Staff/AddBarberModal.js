@@ -15,41 +15,22 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 
 import Colors from '../../../constants/Colors';
-import useOwnerStaff from './useOwnerStaff';
+import staff from '../../../services/ownerStaffService';
+import { useStaffScope, useStaffWrite } from './useOwnerStaff';
 
-const AddBarberModal = () => {
+const AddBarberModal = ({ route }) => {
   const navigation = useNavigation();
-
-  const { addBarber, actionLoading } = useOwnerStaff();
-
+  const scope = useStaffScope(route?.params?.scope || {});
   const [phoneNumber, setPhoneNumber] = useState('');
-  const [error, setError] = useState('');
-
-  const handleAddBarber = async () => {
-    setError('');
-
-    const cleanedPhone = phoneNumber.trim().replace(/\s+/g, '');
-
-    if (!/^\+?[0-9]{11,13}$/.test(cleanedPhone)) {
-      setError('Enter a valid phone number with 11–13 digits.');
-      return;
+  const { busy, error, uncertain, prepare, clearError } = useStaffWrite(scope);
+  const actionLoading = busy || !scope || uncertain;
+  const handleAddBarber = () => prepare(
+    () => staff.addBarber(scope, phoneNumber),
+    () => {
+      navigation.goBack();
+      Alert.alert('Barber added', 'The barber has joined your team.');
     }
-
-    const result = await addBarber({
-      phoneNumber: cleanedPhone,
-    });
-
-    if (!result.success) {
-      setError(result.message);
-      return;
-    }
-
-    Alert.alert(
-      'Barber Added',
-      result.message || 'The barber has been added to your team.',
-      [{ text: 'Done', onPress: () => navigation.goBack() }]
-    );
-  };
+  )();
 
   return (
     <KeyboardAvoidingView
@@ -96,10 +77,10 @@ const AddBarberModal = () => {
 
           <TextInput
             style={styles.input}
-            value={phoneNumber}
+            value={scope ? phoneNumber : ''}
             onChangeText={(value) => {
               setPhoneNumber(value);
-              if (error) setError('');
+              if (error) clearError();
             }}
             placeholder="+923001234567"
             placeholderTextColor={Colors.textMuted}
@@ -109,7 +90,7 @@ const AddBarberModal = () => {
           />
         </View>
 
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {(!scope || error) && <Text style={styles.errorText}>{scope ? error : 'Return to Staff and choose your salon again.'}</Text>}
 
         <View style={styles.infoRow}>
           <Ionicons
@@ -130,7 +111,7 @@ const AddBarberModal = () => {
           onPress={handleAddBarber}
           disabled={actionLoading}
         >
-          {actionLoading ? (
+          {busy ? (
             <ActivityIndicator color={Colors.white} />
           ) : (
             <>
