@@ -132,6 +132,10 @@ const userSchema = new mongoose.Schema(
   },
 );
 
+// Ordinary profile queries must not expose a device address. The Expo sender
+// explicitly selects this field when it needs to notify a user.
+userSchema.path("pushTokens").select(false);
+
 userSchema.index({ phone: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });
 userSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });
 

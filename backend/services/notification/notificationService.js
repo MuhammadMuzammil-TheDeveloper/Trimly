@@ -32,14 +32,18 @@ const getRecipients = (booking) => [
 ].filter(Boolean);
 
 const emitNotification = (notification) => {
-  const io = getIO();
-  io.to(`user:${notification.userId}`).emit(
-    "new_notification",
-    {
+  try {
+    // Previously scheduled rows may still have a code. Never send it to either role.
+    const data = { ...notification.data };
+    delete data.appointmentCode;
+    getIO().to("user:" + notification.userId).emit("new_notification", {
       success: true,
-      data: notification,
-    }
-  );
+      data: { ...notification, data },
+    });
+  } catch (error) {
+    // A failed socket must not skip the push, second recipient or reminder.
+    console.error("Notification socket error:", error.name);
+  }
 };
 
 // ======================================
@@ -90,7 +94,6 @@ const createConfirmationNotification = async (
           : `Your TRIMLY appointment has been confirmed for ${booking.startTime}.`,
       data: {
         bookingId: String(booking._id),
-        appointmentCode: booking.appointmentCode,
         startTime: booking.startTime,
       },
       status: "SENT",
@@ -150,7 +153,6 @@ export const scheduleAppointmentReminder = async (booking) => {
             message: `Your TRIMLY appointment is scheduled for ${booking.startTime}. Please arrive on time.`,
             data: {
               bookingId: String(booking._id),
-              appointmentCode: booking.appointmentCode,
               startTime: booking.startTime,
             },
             scheduledAt,
@@ -186,7 +188,6 @@ export const scheduleAppointmentReminder = async (booking) => {
             message: `Your TRIMLY appointment is scheduled for ${booking.startTime}. Please arrive on time.`,
             data: {
               bookingId: String(booking._id),
-              appointmentCode: booking.appointmentCode,
               startTime: booking.startTime,
             },
           },
@@ -222,12 +223,8 @@ const sendNow = async (userId, bookingId, type, title, message, data) => {
     if (!created) return;
 
     const plain = notification.toObject();
-    try {
-      emitNotification(plain);
-      emitStatusChange(userId, bookingId, type);
-    } catch (socketError) {
-      console.error("Notification socket error:", socketError.message);
-    }
+    emitNotification(plain);
+    emitStatusChange(userId, bookingId, type);
     await sendExpoPushNotification(plain);
   } catch (error) {
     console.error(`${type} notification error:`, error.message);
@@ -239,7 +236,6 @@ const bookingDay = (booking) =>
 
 const bookingData = (booking) => ({
   bookingId: String(booking._id),
-  appointmentCode: booking.appointmentCode,
   startTime: booking.startTime,
 });
 
@@ -432,11 +428,7 @@ const deliverBreakReminder = async (claimed) => {
   );
 
   if (sent && !running) {
-    try {
-      emitNotification(sent.toObject());
-    } catch (socketError) {
-      console.error("Notification socket error:", socketError.message);
-    }
+    emitNotification(sent.toObject());
     await sendExpoPushNotification(sent.toObject());
   }
 };
@@ -515,8 +507,6 @@ export const processDueNotifications = async () => {
 
         continue;
       }
-
-      const io = getIO();
 
       const sentNotification = await Notification.findOneAndUpdate(
         {
@@ -616,12 +606,8 @@ const sendRepeatable = async (userId, bookingId, type, title, message, data) => 
     });
 
     const plain = saved.toObject();
-    try {
-      emitNotification(plain);
-      emitStatusChange(userId, bookingId, type);
-    } catch (socketError) {
-      console.error("Notification socket error:", socketError.message);
-    }
+    emitNotification(plain);
+    emitStatusChange(userId, bookingId, type);
     await sendExpoPushNotification(plain);
   } catch (error) {
     console.error(`${type} notification error:`, error.message);

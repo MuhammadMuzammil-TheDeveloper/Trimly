@@ -297,7 +297,7 @@ describe("push token hygiene", () => {
   };
 
   const tokensOf = async (userId) =>
-    (await User.findById(userId).lean()).pushTokens.map((t) => t.token);
+    (await User.findById(userId).select("_id pushTokens").lean()).pushTokens.map((t) => t.token);
 
   it("finds the tokens Expo says are gone", () => {
     const messages = [{ to: dead }, { to: alive }];
