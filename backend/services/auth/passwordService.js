@@ -2,6 +2,10 @@ import crypto from "crypto";
 import bcrypt from "bcrypt";
 import { sendResetPasswordLink } from "../../utils/emailMailTrap.js";
 import * as userRepository from "../../repository/userRepository.js";
+import * as authTokenRepository from "../../repository/authTokenRepository.js";
+
+const hashResetToken = (token) =>
+  crypto.createHash("sha256").update(String(token)).digest("hex");
 
 export const requestPasswordReset = async (email) => {
   const user = await userRepository.findByEmailNotDeleted(email);
@@ -14,18 +18,22 @@ export const requestPasswordReset = async (email) => {
   const expiryMinutes = Number(process.env.RESET_TOKEN_EXPIRY_MINUTES) || 15;
   const resetTokenExpiry = new Date(Date.now() + expiryMinutes * 60 * 1000);
 
+  // Only the hash is stored; the raw token travels in the email link.
   await userRepository.updateUserById(user._id, {
-    resetToken,
+    resetToken: hashResetToken(resetToken),
     resetTokenExpiry,
   });
 
-  await sendResetPasswordLink(user.email, resetToken);
+  const emailResult = await sendResetPasswordLink(user.email, resetToken);
+  if (!emailResult?.success) {
+    console.error("Password reset email was not sent:", emailResult?.error);
+  }
 
   return { success: true }; 
 };
 
 export const verifyResetTokenService = async (token) => {
-  const user = await userRepository.findByResetToken(token);
+  const user = await userRepository.findByResetToken(hashResetToken(token));
 
   if (!user) {
     return { valid: false, message: "Invalid or expired reset token" };
@@ -39,7 +47,7 @@ export const verifyResetTokenService = async (token) => {
 };
 
 export const resetPasswordWithToken = async (token, newPassword) => {
-  const user = await userRepository.findByResetToken(token);
+  const user = await userRepository.findByResetToken(hashResetToken(token));
 
   if (
     !user ||
@@ -57,6 +65,9 @@ export const resetPasswordWithToken = async (token, newPassword) => {
     resetTokenExpiry: null,
   });
 
+  // A reset means the old password may be compromised: end all sessions.
+  await authTokenRepository.revokeAllByUserId(user._id);
+
   return { success: true };
 };
 
@@ -72,6 +83,9 @@ export const updateUserPassword = async (userId, newPassword) => {
   await userRepository.updateUserById(userId, {
     password: hashedPassword,
   });
+
+  // Force re-login everywhere with the new password.
+  await authTokenRepository.revokeAllByUserId(userId);
 
   return { success: true };
 };

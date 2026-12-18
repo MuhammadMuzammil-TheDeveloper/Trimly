@@ -2,7 +2,7 @@
 import crypto from "crypto";
 import * as authTokenRepository from "../../repository/authTokenRepository.js";
 
-export const logoutUser = async (refreshToken) => {
+export const logoutUser = async (refreshToken, userId = null) => {
   if (!refreshToken) {
     throw new Error("REFRESH_TOKEN_REQUIRED");
   }
@@ -12,5 +12,5 @@ export const logoutUser = async (refreshToken) => {
     .update(refreshToken)
     .digest("hex");
 
-  await authTokenRepository.revokeAuthToken(refreshTokenHash);
+  await authTokenRepository.revokeAuthToken(refreshTokenHash, userId);
 };

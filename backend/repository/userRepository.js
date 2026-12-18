@@ -9,7 +9,7 @@ export const findByIdSelect = async (userId, selectFields) => {
 };
 
 export const findByEmail = async (email) => {
-  return await User.findOne({ email });
+  return await User.findOne({ email, deletedAt: null });
 };
 
 export const findByPhone = async (phone) => {

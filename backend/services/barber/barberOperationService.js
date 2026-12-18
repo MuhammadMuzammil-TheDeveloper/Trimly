@@ -2,6 +2,7 @@ import Status from "../../model/statusModel.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import { withLock } from "../../utils/keyedLock.js";
 import { awardVisitPoints } from "../customer/loyaltyService.js";
+import { emitChatStatusUpdated } from "../chat/chatEventService.js";
 
 const getStatus = async (name) => {
   const status = await Status.findOne({ name, type: "BOOKING" });
@@ -99,6 +100,9 @@ export const completeService = async (barberUserId, bookingId) => {
     bookingId: booking._id,
     totalAmount: booking.totalAmount,
   });
+
+  // Chat becomes read-only: let both participants refresh their inbox.
+  await emitChatStatusUpdated(booking._id, "COMPLETED");
 
   // TODO: Trigger n8n webhook for review request (FYP-2)
 
