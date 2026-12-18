@@ -1,6 +1,7 @@
 
 import mongoose from "mongoose";
 import * as serviceRepository from "../../repository/serviceRepository.js";
+import { assertBranchIsPublic } from "./publicBranchGate.js";
 
 // ==========================================
 // API - Get Service Price
@@ -26,6 +27,12 @@ export const getServicePrice = async (serviceId) => {
     error.statusCode = 404;
     throw error;
   }
+
+  // A service of an unapproved salon looks like it does not exist
+  await assertBranchIsPublic(service.branchId, {
+    message: "Service not found",
+    code: "SERVICE_NOT_FOUND",
+  });
 
   // Step 3: Check Price
   if (service.price == null) {

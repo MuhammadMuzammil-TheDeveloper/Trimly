@@ -836,6 +836,12 @@ export const UpdateSalonPolicy = async (req, res) => {
         error: { code: "FORBIDDEN", message: "You do not own this salon" },
       });
     }
+    if (error.message === "BRANCH_NOT_APPROVED") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    }
     return res.status(500).json({
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },

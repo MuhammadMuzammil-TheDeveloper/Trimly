@@ -6,6 +6,8 @@ import {
 import { createReviewSchema } from "../../validation/review/reviewValidation.js";
 
 import { getSalonReviews } from "./salonService.js";
+import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
+import { isBarberBranchPublic } from "./publicBranchGate.js";
 
 // Customer-route aliases of the canonical review service (no second store).
 
@@ -17,6 +19,10 @@ const httpError = (message, statusCode) => {
 
 export const getBarberReviews = async (barberProfileId, query = {}) => {
   try {
+    const barber = await barberProfileRepository.findBarberProfile(barberProfileId);
+    if (barber?.currentBranchId && !(await isBarberBranchPublic(barber))) {
+      throw new Error("BARBER_NOT_FOUND");
+    }
     return await getReviewsForCustomer(barberProfileId, query);
   } catch (error) {
     if (error.message === "INVALID_BARBER_PROFILE_ID") {

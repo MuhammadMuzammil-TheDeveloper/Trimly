@@ -64,7 +64,6 @@ const branchSchema = new mongoose.Schema(
     city: {
       type: String,
       required: [requiredUnlessDraft, "City is required"],
-      default: "Karachi",
       trim: true,
     },
     openingHours: [

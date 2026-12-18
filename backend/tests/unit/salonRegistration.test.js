@@ -143,7 +143,9 @@ describe("owner application flow", () => {
     for (const forged of [{ ownerId: "x" }, { approvalStatus: "APPROVED" }, { cnic: "1" }, { reviewedBy: "x" }]) {
       expect((await call(owner, "PATCH", url, { revision: r, ...forged })).status).toBe(400);
     }
-    const dup = [{ day: "MONDAY", open: "09:00", close: "18:00" }, { day: "MONDAY", open: "09:00", close: "18:00" }];
+    const dup = [{ dayOfWeek: "MONDAY", openTime: "09:00", closeTime: "18:00" }, { dayOfWeek: "MONDAY", openTime: "10:00", closeTime: "17:00" }];
+    const backwards = [{ dayOfWeek: "TUESDAY", openTime: "18:00", closeTime: "09:00" }];
+    expect((await call(owner, "PATCH", url, { revision: r, openingHours: backwards })).status).toBe(400);
     expect((await call(owner, "PATCH", url, { revision: r, openingHours: dup })).status).toBe(400);
     expect((await call(owner, "PATCH", url, { revision: r, businessPhone: "123" })).status).toBe(400);
     expect((await call(owner, "PATCH", url, { revision: r, location: { type: "Point", coordinates: [200, 95] } })).status).toBe(400);
@@ -442,5 +444,74 @@ describe("persistence and legacy rules", () => {
     const _id = new mongoose.Types.ObjectId();
     await Branch.collection.insertOne({ _id, name: "Old Salon", address: "x", area: "y", city: "z", ownerId: new mongoose.Types.ObjectId(), isOpen: true, deletedAt: null });
     expect((await call(customer, "GET", `/api/customer/salons/${_id}`)).status).toBe(404);
+  });
+});
+
+describe("review fixes", () => {
+  it("a policy change on an unapproved salon is 403, not 500", async () => {
+    const owner = await makeUser(["SALON_OWNER"]);
+    const { id } = await completeDraft(owner);
+    const res = await call(owner, "PUT", `/api/owner/salon/${id}/policy`, { minBreakDuration: 20 });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("BRANCH_NOT_APPROVED");
+  });
+
+  it("guards path-parameter routes of an unapproved salon (service id only)", async () => {
+    const owner = await makeUser(["SALON_OWNER"]);
+    const { id } = await completeDraft(owner);
+    const serviceId = new mongoose.Types.ObjectId();
+    await mongoose.connection.collection("services").insertOne({ _id: serviceId, branchId: new mongoose.Types.ObjectId(id), name: "Cut", price: 100, durationMinutes: 30, isActive: true, deletedAt: null });
+    const res = await call(owner, "PUT", `/api/owner/services/${serviceId}`, { price: 200 });
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("BRANCH_NOT_APPROVED");
+  });
+
+  it("refuses to submit without a city (no silent default)", async () => {
+    const owner = await makeUser(["SALON_OWNER"]);
+    const started = await call(owner, "POST", "/api/owner/salon-applications", {});
+    expect(started.body.data.city).toBeNull();
+    expect(started.body.data.missingFields).toContain("city");
+    const { city, ...rest } = validFields;
+    const saved = await call(owner, "PATCH", `/api/owner/salon-applications/${started.body.data._id}`, { revision: started.body.data.revision, ...rest });
+    const up = await call(owner, "POST", `/api/owner/salon-applications/${started.body.data._id}/photos`, undefined, photoForm("STOREFRONT", saved.body.data.revision));
+    const submit = await call(owner, "POST", `/api/owner/salon-applications/${started.body.data._id}/submit`, { revision: up.body.data.application.revision });
+    expect(submit.status).toBe(400);
+    expect(submit.body.error.details.missingFields).toEqual(["city"]);
+  });
+
+  it("hides price, rating and reviews of an unapproved salon's service and barber", async () => {
+    const customer = await makeUser(["CUSTOMER"]);
+    const branch = new mongoose.Types.ObjectId();
+    const service = new mongoose.Types.ObjectId();
+    const profile = new mongoose.Types.ObjectId();
+    const barberUser = new mongoose.Types.ObjectId();
+    await mongoose.connection.collection("branches").insertOne({ _id: branch, name: "Pending", approvalStatus: "PENDING", ownerId: new mongoose.Types.ObjectId(), deletedAt: null });
+    await mongoose.connection.collection("services").insertOne({ _id: service, branchId: branch, name: "Cut", price: 100, durationMinutes: 30, isActive: true, deletedAt: null });
+    await mongoose.connection.collection("users").insertOne({ _id: barberUser, name: "Barber One", roles: ["BARBER"], deletedAt: null });
+    await mongoose.connection.collection("barberprofiles").insertOne({ _id: profile, userId: barberUser, currentBranchId: branch, deletedAt: null });
+    for (const path of [`/api/customer/services/${service}/price`, `/api/customer/barbers/${profile}/rating`, `/api/customer/barbers/${profile}/reviews`]) {
+      expect((await call(customer, "GET", path)).status).toBe(404);
+    }
+    await mongoose.connection.collection("branches").updateOne({ _id: branch }, { $set: { approvalStatus: "APPROVED" } });
+    for (const path of [`/api/customer/services/${service}/price`, `/api/customer/barbers/${profile}/rating`, `/api/customer/barbers/${profile}/reviews`]) {
+      const res = await call(customer, "GET", path);
+      expect([path, res.status]).toEqual([path, 200]);
+    }
+  });
+
+  it("clears optional fields", async () => {
+    const owner = await makeUser(["SALON_OWNER"]);
+    const { body } = await call(owner, "POST", "/api/owner/salon-applications", { businessPhone: "03001234567", salonType: "MEN", description: "hello" });
+    const url = `/api/owner/salon-applications/${body.data._id}`;
+    let rev = body.data.revision;
+    for (const change of [{ businessPhone: null }, { salonType: null }, { description: "" }]) {
+      const res = await call(owner, "PATCH", url, { revision: rev, ...change });
+      expect(res.status).toBe(200);
+      rev = res.body.data.revision;
+    }
+    const stored = await Branch.collection.findOne({ _id: new mongoose.Types.ObjectId(body.data._id) });
+    expect(stored.businessPhone).toBeUndefined();
+    expect(stored.salonType).toBeUndefined();
+    expect(stored.description).toBe("");
   });
 });

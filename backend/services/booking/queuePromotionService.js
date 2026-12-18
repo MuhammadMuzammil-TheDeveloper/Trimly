@@ -18,6 +18,7 @@ import {
   isBlockingStatus,
 } from "../../config/bookingRules.js";
 import { withLock } from "../../utils/keyedLock.js";
+import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
 
 // Timers and queue entries older than this are closed without telling anyone,
 // so starting the job does not flood users about old records.
@@ -112,6 +113,10 @@ const handleEntry = async (entry) => {
   const unavailable = "The barber is no longer available. Please select another barber.";
   if (!barber || barber.isAvailable === false || onOwnerLeave) {
     return drop(entry, unavailable);
+  }
+  // A salon that is no longer approved takes no new bookings, queue included.
+  if (!(await isBarberBranchPublic(barber))) {
+    return drop(entry, "This salon is no longer available. Please choose another salon.");
   }
 
   const start = toMinutes(entry.startTime);

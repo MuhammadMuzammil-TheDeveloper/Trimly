@@ -171,12 +171,18 @@ const assertUsableBreakPolicy = (policy) => {
 const toChange = (payload, current) => {
   const set = {};
   const unset = {};
-  for (const key of [
-    "name", "businessPhone", "description", "address", "area", "city", "openingHours",
-  ]) {
+  for (const key of ["name", "description", "address", "area", "city", "openingHours"]) {
     if (payload[key] !== undefined) set[key] = payload[key];
   }
-  if (payload.salonType !== undefined) set.salonType = String(payload.salonType).toUpperCase();
+  // Optional fields: null (or an empty phone) removes the value.
+  if (payload.businessPhone !== undefined) {
+    if (payload.businessPhone === null || payload.businessPhone === "") unset.businessPhone = "";
+    else set.businessPhone = payload.businessPhone;
+  }
+  if (payload.salonType !== undefined) {
+    if (payload.salonType === null) unset.salonType = "";
+    else set.salonType = String(payload.salonType).toUpperCase();
+  }
   if (payload.amenities !== undefined) set.amenities = payload.amenities;
   if (payload.location !== undefined) {
     if (payload.location === null) unset.location = "";

@@ -66,10 +66,10 @@ const policyRule = Joi.object({
 // accepted from a request.
 const fields = {
   name: Joi.string().trim().min(3).max(100),
-  businessPhone: Joi.string().trim().pattern(/^0\d{10}$/).messages({
+  businessPhone: Joi.string().trim().pattern(/^0\d{10}$/).allow("", null).messages({
     "string.pattern.base": "Business phone must be 11 digits, starting with 0",
   }),
-  salonType: Joi.string().uppercase().valid(...SALON_TYPES),
+  salonType: Joi.string().uppercase().valid(...SALON_TYPES).allow(null),
   description: Joi.string().trim().max(1000).allow(""),
   amenities: Joi.array().items(Joi.string().trim().min(1).max(40)).max(MAX_AMENITIES).unique(),
   address: Joi.string().trim().min(5).max(300),

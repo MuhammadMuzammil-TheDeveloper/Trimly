@@ -29,11 +29,11 @@ Envelope: success `{ "success": true, "message": "...", "data": {...} }`, error 
 | POST | `/owner/salon` | Kept for old clients (see §6). |
 
 Editable fields (anything else, e.g. `ownerId`, `approvalStatus`, `cnic`, `reviewedBy`, is rejected with 400):
-`name` (3–100), `address`, `area`, `city`, `location` (`{ "type":"Point", "coordinates":[lng, lat] }`, or `null` to clear), `openingHours` (`[{day, open, close | isClosed}]`, no duplicate days, open < close), `policy`, `businessPhone` (string, 11 digits starting 0, e.g. `"03001234567"`), `salonType` (`MEN|WOMEN|UNISEX`), `description` (≤ 1000), `amenities` (≤ 20, unique strings).
+`name` (3–100), `address`, `area`, `city`, `location` (`{ "type":"Point", "coordinates":[lng, lat] }`, or `null` to clear), `openingHours` (`[{dayOfWeek, openTime, closeTime}]` or `{dayOfWeek, isClosed: true}`; `dayOfWeek` is `MONDAY`..`SUNDAY`, times `HH:mm`; no duplicate days, openTime < closeTime; the array you send replaces the old one), `policy`, `businessPhone` (string, 11 digits starting 0, e.g. `"03001234567"`; `null` or `""` clears it), `salonType` (`MEN|WOMEN|UNISEX`, `null` clears it), `description` (≤ 1000), `amenities` (≤ 20, unique strings).
 
 Photo rules: `STOREFRONT` – exactly one, **private** (no URL is ever returned; read via `/content`), required to submit. `COVER` – one, public. `GALLERY` – up to 8, public. Uploading to `STOREFRONT`/`COVER` again replaces the old one (old file removed only after the new one is saved). Public photos are shown to customers only after approval. Real file content is checked, not the file name.
 
-Submit requires: name, address, area, city, map pin, CNIC on the owner account, one storefront photo. Missing items → `400 MISSING_FIELDS` with `error.details.missingFields` (e.g. `["location","storefrontPhoto"]`). `canSubmit` in the application view tells the UI in advance.
+Submit requires: name, address, area, city (no default any more), map pin, CNIC on the owner account, one storefront photo. Missing items → `400 MISSING_FIELDS` with `error.details.missingFields` (e.g. `["location","storefrontPhoto"]`). `canSubmit` in the application view tells the UI in advance.
 
 ## 3. Admin routes (role `ADMIN`)
 

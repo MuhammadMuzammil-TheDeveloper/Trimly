@@ -35,6 +35,7 @@ beforeEach(async () => {
   branch = await Branch.create({
     ownerId: id(),
     approvalStatus: "APPROVED",
+    city: "Karachi",
     name: "Style Studio",
     address: "Street 1",
     area: "Clifton",

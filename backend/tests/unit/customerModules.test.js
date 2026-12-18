@@ -60,6 +60,7 @@ beforeEach(async () => {
     _id: ids.branch,
     ownerId: ids.owner,
     name: "Test Salon",
+    approvalStatus: "APPROVED",
     avgRating: 0,
     ratingCount: 0,
     deletedAt: null,

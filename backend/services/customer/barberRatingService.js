@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { getRatingSummary } from "../review/reviewService.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
+import { isBarberBranchPublic } from "./publicBranchGate.js";
 
 // ==========================================
 // Get Barber Rating
@@ -21,7 +22,7 @@ export const getBarberRating = async (barberId) => {
   const barber =
     await barberProfileRepository.findBarberById(barberId);
 
-  if (!barber) {
+  if (!barber || (barber.currentBranchId && !(await isBarberBranchPublic(barber)))) {
     const error = new Error("Barber not found");
     error.statusCode = 404;
     throw error;

@@ -120,6 +120,11 @@ router.get("/salons", GetOwnerSalons);
 
 // Everything below works for APPROVED salons only (checked per salon).
 router.use(requireOperatingBranch);
+// Path parameters are not known to router.use above, so the same check runs
+// again once a route with one of these parameters matches.
+for (const name of ["branchId", "barberProfileId", "serviceId", "requestId", "suggestionId"]) {
+  router.param(name, (req, res, next) => requireOperatingBranch(req, res, next));
+}
 
 // ==========================================
 // Reviews
