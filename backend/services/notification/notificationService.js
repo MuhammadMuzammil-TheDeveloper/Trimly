@@ -580,3 +580,130 @@ export const cancelPendingBookingReminders = async (
     }
   );
 };
+
+// ======================================
+// RESCHEDULE NOTIFICATIONS
+// ======================================
+
+// Like sendNow, but a repeated event for the same booking replaces the old one.
+const sendRepeatable = async (userId, bookingId, type, title, message, data) => {
+  try {
+    const saved = await notificationRepository.upsertNotification({
+      userId,
+      bookingId,
+      type,
+      title,
+      message,
+      data,
+      status: "SENT",
+      sentAt: new Date(),
+    });
+
+    const plain = saved.toObject();
+    try {
+      emitNotification(plain);
+    } catch (socketError) {
+      console.error("Notification socket error:", socketError.message);
+    }
+    await sendExpoPushNotification(plain);
+  } catch (error) {
+    console.error(`${type} notification error:`, error.message);
+  }
+};
+
+const proposedDay = (booking) =>
+  new Date(booking.rescheduleProposedDate).toISOString().slice(0, 10);
+
+const rescheduleData = (booking, extra = {}) => ({
+  ...bookingData(booking),
+  proposed: {
+    date: booking.rescheduleProposedDate ? proposedDay(booking) : null,
+    startTime: booking.rescheduleProposedStartTime,
+    endTime: booking.rescheduleProposedEndTime,
+  },
+  expiresAt: booking.holdExpiresAt,
+  ...extra,
+});
+
+// Off-peak customers have until 1 hour before the appointment to answer.
+const answerBy = (booking) =>
+  booking.isOffPeakBooking
+    ? `Please answer before ${new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Karachi",
+        dateStyle: "medium",
+        timeStyle: "short",
+        hourCycle: "h23",
+      }).format(new Date(booking.holdExpiresAt))}.`
+    : "Please answer within 5 minutes.";
+
+// Call with the booking while its proposal is still stored.
+export const notifyRescheduleRequested = (booking) =>
+  sendRepeatable(
+    booking.customerId,
+    booking._id,
+    "RESCHEDULE_REQUESTED",
+    "New time proposed",
+    `The barber asks to move your appointment from ${bookingDay(booking)} ${booking.startTime} to ${proposedDay(booking)} ${booking.rescheduleProposedStartTime}. ${answerBy(booking)} If you do not answer, your appointment stays as it is.`,
+    rescheduleData(booking),
+  );
+
+// Call with the booking after the move, so startTime is the new time.
+export const notifyRescheduleAccepted = (booking) =>
+  sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "RESCHEDULE_ACCEPTED",
+    "Reschedule accepted",
+    `The customer accepted. The appointment is now ${bookingDay(booking)} at ${booking.startTime}.`,
+    bookingData(booking),
+  );
+
+export const notifyRescheduleRejected = (booking) =>
+  sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "RESCHEDULE_REJECTED",
+    "Reschedule rejected",
+    `The customer rejected the new time, so the appointment of ${bookingDay(booking)} at ${booking.startTime} is cancelled and the deposit is refunded.`,
+    bookingData(booking),
+  );
+
+// Tells both sides that nothing changed: the customer did not answer in time.
+export const notifyRescheduleExpired = async (booking) => {
+  await sendRepeatable(
+    booking.customerId,
+    booking._id,
+    "RESCHEDULE_EXPIRED",
+    "Time change expired",
+    `You did not answer in time, so your appointment stays on ${bookingDay(booking)} at ${booking.startTime}.`,
+    bookingData(booking),
+  );
+  await sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "RESCHEDULE_EXPIRED",
+    "No answer to your proposal",
+    `The customer did not answer, so the appointment stays on ${bookingDay(booking)} at ${booking.startTime}.`,
+    bookingData(booking),
+  );
+};
+
+// The customer accepted but the new time could not be applied any more.
+export const notifyRescheduleFailed = async (booking, reason) => {
+  await sendRepeatable(
+    booking.customerId,
+    booking._id,
+    "RESCHEDULE_FAILED",
+    "Time change not possible",
+    `The new time is no longer available, so your appointment stays on ${bookingDay(booking)} at ${booking.startTime}.`,
+    bookingData(booking),
+  );
+  await sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "RESCHEDULE_FAILED",
+    "Reschedule could not be applied",
+    reason,
+    bookingData(booking),
+  );
+};

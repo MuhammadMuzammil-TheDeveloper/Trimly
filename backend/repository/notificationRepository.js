@@ -21,6 +21,17 @@ export const createNotification = async (data) => {
   }
 };
 
+// For events that can repeat for one booking (a barber may propose a new time
+// more than once): replaces the earlier notification of that type.
+export const upsertNotification = async (data) => {
+  const { userId, bookingId, type, ...fields } = data;
+  return Notification.findOneAndUpdate(
+    { userId, bookingId, type },
+    { $set: { ...fields, isRead: false, readAt: null } },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+  );
+};
+
 // ==========================================
 // GET USER NOTIFICATIONS
 // Only SENT notifications

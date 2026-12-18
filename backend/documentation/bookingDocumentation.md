@@ -212,7 +212,7 @@ New fields are additive only. `serviceIds` continues to accept an array or a com
 
 `config/bookingRules.js` holds the buffer length, slot grid size, gap threshold, closing overshoot limit, the blocking/hold status lists and the helper `isBlockingStatus`. `availabilityService` and `requestBookingService` read from it.
 
-Still using their own copies (to be moved when those areas are reworked): `offPeakBookingService` (buffer and conflict list) and `barberRescheduleService` (a different, shorter conflict list that omits `COMPLETED`, `PENDING_CUSTOMER_RESCHEDULE` and hold expiry).
+Still using their own copy (to be moved when that area is reworked): `offPeakBookingService` (buffer and conflict list). `barberRescheduleService` already uses `isBlockingStatus`.
 
 Booking creation will **not** require the chosen start time to be present in the slots list. It keeps its own conflict and queue logic (otherwise a slot held by another customer would produce an error instead of a queue entry). Only the rules are shared.
 
@@ -289,22 +289,37 @@ A customer may hold one booking **or** queue entry at a time, with any barber, i
 
 ## 6. Barber reschedule (Implemented)
 
-`PATCH /api/bookings/:bookingId/barber-reschedule` with the new `startTime` and `endTime`.
+A barber can ask a customer to move a paid appointment to another time, on the same day or any other date. A working-hours customer answers within 5 minutes; an off-peak customer can answer until 1 hour before the current appointment.
 
-- Allowed from `PENDING_BARBER`, `PENDING_BARBER_APPROVAL` and `CONFIRMED`.
-- Off-peak bookings cannot be rescheduled within 1 hour of the start.
-- The new window is checked against active bookings. Conflict -> `NEW_SLOT_NOT_AVAILABLE` (409).
-- The booking moves to `PENDING_CUSTOMER_RESCHEDULE` and stores the proposed times.
-- Response window: 5 minutes for working-hours bookings, until 1 hour before the new time for off-peak bookings.
+The route is `PATCH /api/bookings/:bookingId/barber-reschedule` with `{ "newDate": "YYYY-MM-DD", "newStartTime": "HH:MM" }`. `newDate` is optional (default: the same day). The server calculates the end time: the appointment keeps its length, buffer included. The app must **not** send an end time.
 
-`PATCH /api/bookings/:bookingId/respond-reschedule` with `action`:
+**Rules for the barber's request**
 
-| Booking type | ACCEPT | REJECT |
-| --- | --- | --- |
-| Working hours | Back to `PENDING_CUSTOMER` with a 3-minute payment hold. | `CANCELLED`, no refund (nothing was paid). |
-| Off-peak | `CONFIRMED` at the new time, reminder rescheduled. | `CANCELLED` and a refund record. |
+- Only a `CONFIRMED` (paid) appointment can be moved. A request that is not accepted yet is simply rejected by the barber.
+- Not allowed when the appointment starts in less than 1 hour (less than 65 minutes for an off-peak booking, so the customer always has at least 5 minutes to answer). The new time must be at least 1 hour from now and different from the current one.
+- The new time follows the same rules as a new booking: working day and hours (closing overshoot of up to 60 minutes), one-off breaks, temporary leave, owner-set unavailability and other bookings. The weekly scheduled break (`breakStart` / `breakEnd` of the schedule) is **not** checked here: it is on hold pending a team decision.
+- The booking moves to `PENDING_CUSTOMER_RESCHEDULE`. The proposed date, start and end are stored in `rescheduleProposedDate`, `rescheduleProposedStartTime` and `rescheduleProposedEndTime`; `startTime` and `bookingDate` do not change yet.
+- **Both times are held** until the customer answers or the time to answer ends: the old one (status blocks) and the new one (other customers get `SLOT_NOT_AVAILABLE` and the slot is shown as booked).
+- The customer is notified (`RESCHEDULE_REQUESTED`).
 
-The cron job cancels unanswered reschedule requests when `holdExpiresAt` passes (with a refund record for off-peak bookings).
+Errors (envelope `error.code`): `BOOKING_NOT_FOUND` 404, `INVALID_STATE` 409, `TOO_LATE_TO_RESCHEDULE`, `NEW_TIME_TOO_SOON`, `NEW_TIME_SAME_AS_CURRENT`, `INVALID_DATE`, `INVALID_START_TIME`, `INVALID_BOOKING_DURATION` (400), `BARBER_NOT_WORKING_THIS_DAY`, `OUTSIDE_WORKING_HOURS`, `BARBER_ON_BREAK`, `BARBER_ON_LEAVE`, `BARBER_UNAVAILABLE_ON_DATE`, `NEW_SLOT_NOT_AVAILABLE` (409).
+
+**Customer answer:** `PATCH /api/bookings/:bookingId/respond-reschedule` with `{ "action": "ACCEPT" | "REJECT" }`.
+
+| Answer | Result |
+| --- | --- |
+| `ACCEPT` | The appointment is `CONFIRMED` at the new date and time. No new payment: the deposit already paid carries over. The 1-hour reminder moves to the new time, the old time is freed (queue advances) and the barber is notified (`RESCHEDULE_ACCEPTED`). The new time is checked again first: if it is no longer possible the customer gets `RESCHEDULE_SLOT_UNAVAILABLE` (409), the appointment stays as it was and both sides are notified (`RESCHEDULE_FAILED`). |
+| `REJECT` | The appointment is `CANCELLED` and the **whole deposit is refunded** (refund record), because the barber asked for the change. This applies to working-hours and off-peak bookings alike. The barber is notified (`RESCHEDULE_REJECTED`). |
+| No answer | The appointment **stays as it was** (`CONFIRMED`, old time) once the time to answer ends: 5 minutes for a working-hours booking, 1 hour before the current appointment for an off-peak booking. Both sides are notified (`RESCHEDULE_EXPIRED`). Answering late returns `RESCHEDULE_REQUEST_EXPIRED` (400). |
+
+The cron job checks for unanswered requests every 10 seconds.
+
+Notes:
+
+- A refund needs a payment record. Deposits paid through the timer flow are not recorded yet, so on reject the backend records the (mock) payment first. Phase 9 should record it when the customer pays.
+- If the barber proposes again after an expired request, the customer's earlier `RESCHEDULE_REQUESTED` notification is replaced, not duplicated.
+- `holdExpiresAt` (and `expiresAt` in the notification) is the deadline to answer: 5 minutes ahead, or hours ahead for an off-peak booking. The app should show a countdown or the deadline from it, not a fixed 5 minutes.
+- Owner-initiated reschedule and cancel (the buttons on the owner's appointment details screen) are not part of this phase. There is no owner route for them yet, so nothing in the backend is affected.
 
 ---
 
@@ -333,14 +348,13 @@ Known inconsistency (phase 8): the eligibility endpoint accepts `PENDING`, `PEND
 
 `startCronJobs` is called from `app.js` (it was not before 2026-12-17, so none of these jobs had ever run). On the first start, old unanswered records are closed; timers and queue entries older than 10 minutes are closed without a notification.
 
-Every 10 seconds: expire `PENDING_BARBER` and `PENDING_CUSTOMER` holds and advance the queue (section 5).
+Every 10 seconds: expire `PENDING_BARBER` and `PENDING_CUSTOMER` holds, advance the queue (section 5) and return unanswered reschedule requests to `CONFIRMED` (section 6).
 
 Every minute (`utils/cronJob.js`):
 
 1. Cancel `PENDING_BARBER_APPROVAL` bookings that reach the 1-hour mark unanswered, with a refund record when a payment exists.
-2. Cancel `PENDING_CUSTOMER_RESCHEDULE` bookings whose hold has ended (refund record for off-peak).
-3. Expire schedule-change requests older than 7 days.
-4. Apply approved schedule changes.
+2. Expire schedule-change requests older than 7 days.
+3. Apply approved schedule changes.
 
 A second cron job (`jobs/inAppNotificationJob.js`, every minute) delivers due in-app notifications, including the 1-hour appointment reminder scheduled when a booking is confirmed. WhatsApp reminders run from `jobs/whatsappReminderJob.js`.
 
@@ -426,8 +440,8 @@ Every phase follows the same steps: read the code and report gaps, agree the rul
 | 4 | Barber breaks | Done |
 | 5 | Off-peak flow, break-now refusal, break reminder, temporary leave check | Done |
 | 6 | Queue, one booking per customer, booking cron started | Done |
-| 7 | Barber reschedule (shared conflict rules, timers, refunds on reject) | Next |
-| 8 | Cancellation and refunds (rules from `Trimly.md`, refund records, edge cases) | Pending |
+| 7 | Barber reschedule (any date, same rules as a new booking, held times, refund on reject) | Done |
+| 8 | Cancellation and refunds (rules from `Trimly.md`, refund records, edge cases) | Next |
 | 9 | Payment and confirmation (mock JazzCash, deposit, hold expiry, accept / reject / no-show / complete transitions) | Pending |
 | 10 | Notifications for booking events (socket, push, in-app, WhatsApp) | Pending |
 | 11 | Substitute barber (rules to be agreed before any code) | Pending |
@@ -521,7 +535,7 @@ A break that simply runs out sends no event; the app already knows `endTime` and
 
 - Breaks can only be booked for today.
 - Existing bookings are never moved or cancelled by a break; the break is refused instead.
-- Barber reschedule does not check breaks or temporary leave yet (reschedule phase).
+- Barber reschedule does not check the weekly scheduled break either (same hold).
 - The weekly scheduled break is on hold pending a team decision. It is unchanged: its slots are still hidden, the buffer still counts against it, and it does not use the daily limit.
 - The socket events are broadcast to everyone for now.
 
@@ -581,6 +595,15 @@ Tested once, after all backend phases are done.
 | 23 | With one active booking, try to book any other slot or barber. | Refused until the first booking ends. | `POST /api/bookings` |
 | 24 | Join a queue with two or three services, then leave it. | The slot screen opens again with the same salon, barber and services. | `GET /api/bookings/queue`<br>`DELETE /api/bookings/queue/:queueId` |
 | 25 | As the barber, start a second service before completing the first. | Refused with "complete your current service first". | `PATCH /api/bookings/:bookingId/start`<br>`PATCH /api/bookings/:bookingId/complete` |
+| 26 | Barber moves a confirmed appointment to another date. | The customer is notified at once with the old and new time. | `PATCH /api/bookings/:bookingId/barber-reschedule` |
+| 27 | While it waits, open the new time as another customer. | It shows as booked; the old time is booked too. | `GET /api/customer/barbers/:barberId/available-slots` |
+| 28 | Customer accepts. | The appointment shows the new date and time, no payment is asked, the barber is notified. | `PATCH /api/bookings/:bookingId/respond-reschedule` |
+| 29 | Customer rejects. | The appointment is cancelled and the full deposit is refunded. | `PATCH /api/bookings/:bookingId/respond-reschedule`<br>`GET /api/bookings/:bookingId/refund-status` |
+| 30 | Customer does not answer for 5 minutes. | The appointment stays at the old time; both are told nothing changed. | `GET /api/bookings/:bookingId` |
+| 31 | Barber proposes a time in a one-off break, on leave, outside working hours or in under 1 hour. | Refused with the reason from the server. | `PATCH /api/bookings/:bookingId/barber-reschedule` |
+| 32 | Barber moves an off-peak (paid in advance) appointment that is more than 65 minutes away. | The customer gets the deadline "answer before HH:MM", not 5 minutes. | `PATCH /api/bookings/:bookingId/barber-reschedule`<br>`GET /api/notifications` |
+| 33 | Off-peak customer accepts or rejects hours later, before the deadline. | Accept moves the booking; reject cancels it and refunds the deposit. | `PATCH /api/bookings/:bookingId/respond-reschedule` |
+| 34 | Off-peak customer does not answer until 1 hour before the appointment. | The booking stays as it was; both are told nothing changed. | `GET /api/bookings/:bookingId` |
 
 Booking a later break, cancelling, ending early and the greyed break slots need the work in 13.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
 
@@ -617,7 +640,10 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | "Set a reminder" button on that card (`break-reminder`). | Ready | `POST /api/customer/barbers/:barberId/break-reminder` |
 | Recommended barbers screen with the headings in section 12 (the app does not call the recommendation endpoints yet). | Ready | `GET /api/customer/me/recommended-barbers`<br>`GET /api/customer/me/recommendations`<br>`POST /api/customer/barbers/:barberId/break-reminder` |
 | Customer "Cancel booking" button (`PATCH /api/bookings/:bookingId/cancel`). The app has none, so test 12 needs it. | Ready | `PATCH /api/bookings/:bookingId/cancel`<br>`GET /api/bookings/:bookingId/cancellation-eligibility` |
-| Customer accept or reject of a barber reschedule (`respond-reschedule`). The app has none. | Backend exists, to be reviewed in phase 7 | `PATCH /api/bookings/:bookingId/respond-reschedule` |
+| Customer screen for a barber's reschedule: show old and new date and time with a countdown to the deadline (`expiresAt`: 5 minutes, or hours away for an off-peak booking) and Accept / Reject buttons. Reject must say the appointment is cancelled and the deposit refunded. | Ready | `PATCH /api/bookings/:bookingId/respond-reschedule`<br>`GET /api/bookings/:bookingId` |
+| Barber: "Reschedule" action on a confirmed appointment with a date picker and a time picker (send `newDate` and `newStartTime` only; the server calculates the end). Show the server message for the refusal codes in section 6. | Ready | `PATCH /api/bookings/:bookingId/barber-reschedule` |
+| Handle notification types `RESCHEDULE_REQUESTED` (open the customer screen above), `RESCHEDULE_ACCEPTED`, `RESCHEDULE_REJECTED`, `RESCHEDULE_EXPIRED`, `RESCHEDULE_FAILED`. The first has `data.proposed` and `data.expiresAt`. | Ready | `GET /api/notifications`<br>socket `new_notification` |
+| Handle `RESCHEDULE_REQUEST_EXPIRED` and `RESCHEDULE_SLOT_UNAVAILABLE` on the customer's answer: show the message and reload the booking. | Ready | `PATCH /api/bookings/:bookingId/respond-reschedule` |
 | Slots with `canJoinQueue: true`: show "Already in progress, join queue" and send the normal booking request. The app now hides them. | Ready | `GET /api/customer/barbers/:barberId/available-slots`<br>`POST /api/bookings` |
 | Show queue position and a "Leave queue" button (`GET /api/bookings/queue`, `DELETE /api/bookings/queue/:queueId`). | Ready | `GET /api/bookings/queue`<br>`DELETE /api/bookings/queue/:queueId` |
 | After leaving the queue, or on tapping a rejected, timeout or queue notification, open the slot screen using `rebook`. | Ready | `DELETE /api/bookings/queue/:queueId`<br>`GET /api/notifications`<br>`GET /api/customer/barbers/:barberId/available-slots` |

@@ -67,7 +67,7 @@ export const findOverlappingBookings = async ({
   startTime,
   endTime,
 }) => {
-  return Booking.find({
+  const own = await Booking.find({
     barberId: barberUserId,
     bookingDate: {
       $gte: dateStart,
@@ -79,6 +79,67 @@ export const findOverlappingBookings = async ({
   })
     .populate("statusId", "name type")
     .lean();
+
+  // A time proposed by a barber is held for the customer until they answer.
+  const holds = await findRescheduleHoldsOnDate({
+    barberUserId,
+    dateStart,
+    dateEnd,
+  });
+  const heldHere = holds.filter(
+    (h) => h.startTime < endTime && h.endTime > startTime,
+  );
+
+  return [...own, ...heldHere];
+};
+
+// Pending reschedules whose proposed time falls in the range, shaped like the
+// booking they would become (proposed date and times in place of the current).
+export const findRescheduleHoldsOnDate = async ({
+  barberUserId,
+  dateStart,
+  dateEnd,
+}) => {
+  const pending = await Booking.find({
+    barberId: barberUserId,
+    rescheduleProposedDate: { $gte: dateStart, $lt: dateEnd },
+    deletedAt: null,
+  })
+    .populate("statusId", "name type")
+    .lean();
+
+  return pending.map((b) => ({
+    ...b,
+    bookingDate: b.rescheduleProposedDate,
+    startTime: b.rescheduleProposedStartTime,
+    endTime: b.rescheduleProposedEndTime,
+  }));
+};
+
+// A customer's own booking, with its status, for answering a reschedule.
+export const findBookingForCustomerAction = async (bookingId, customerId) => {
+  return Booking.findOne({
+    _id: bookingId,
+    customerId,
+    deletedAt: null,
+  }).populate("statusId", "name type");
+};
+
+// Reschedule proposals whose answer time has run out.
+export const findDueReschedules = async (now = new Date()) => {
+  const pending = await Status.findOne({
+    type: "BOOKING",
+    name: "PENDING_CUSTOMER_RESCHEDULE",
+  })
+    .select("_id")
+    .lean();
+  if (!pending) return [];
+
+  return Booking.find({
+    statusId: pending._id,
+    holdExpiresAt: { $lt: now },
+    deletedAt: null,
+  }).populate("statusId", "name type");
 };
 
 // Fetch booking request details for the logged-in barber

@@ -467,36 +467,69 @@ export const respondToOffPeakBookingHandler = async (req, res) => {
   }
 };
 
+// Reschedule errors: [HTTP status, message].
+const RESCHEDULE_REFUSALS = {
+  BOOKING_NOT_FOUND: [404, "Booking not found."],
+  BARBER_NOT_FOUND: [404, "Barber not found."],
+  INVALID_STATE: [409, "This booking cannot be rescheduled in its current state."],
+  TOO_LATE_TO_RESCHEDULE: [
+    400,
+    "An appointment cannot be rescheduled less than 1 hour before it starts.",
+  ],
+  NEW_TIME_TOO_SOON: [400, "The new time must be at least 1 hour from now."],
+  NEW_TIME_SAME_AS_CURRENT: [400, "The new time is the same as the current time."],
+  INVALID_DATE: [400, "Valid date is required (YYYY-MM-DD)."],
+  INVALID_START_TIME: [400, "Valid start time is required (HH:MM)."],
+  INVALID_BOOKING_DURATION: [400, "The appointment would run past midnight."],
+  BARBER_NOT_WORKING_THIS_DAY: [409, "The barber does not work on that day."],
+  OUTSIDE_WORKING_HOURS: [409, "The new time is outside the barber's working hours."],
+  BARBER_ON_BREAK: [409, "The barber has a break at the new time."],
+  BARBER_ON_LEAVE: [409, "The barber is on leave at the new time."],
+  BARBER_UNAVAILABLE_ON_DATE: [409, "The barber is unavailable on that date."],
+  NEW_SLOT_NOT_AVAILABLE: [409, "The new time is already booked or on hold."],
+  RESCHEDULE_REQUEST_EXPIRED: [
+    400,
+    "The time to answer has passed. Your appointment stays as it was.",
+  ],
+  RESCHEDULE_SLOT_UNAVAILABLE: [
+    409,
+    "The new time is no longer available. Your appointment stays as it was.",
+  ],
+};
+
+const rescheduleFailure = (res, error) => {
+  const refusal = RESCHEDULE_REFUSALS[error.message];
+  if (!refusal) {
+    console.error("Reschedule error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: { code: "INTERNAL_ERROR", message: "Internal server error" },
+    });
+  }
+  const [status, message] = refusal;
+  return res.status(status).json({
+    success: false,
+    message,
+    error: { code: error.message, message, details: error.details },
+  });
+};
+
 export const barberRequestReschedule = async (req, res) => {
   try {
     const barberUserId = getAuthUserId(req);
     if (!barberUserId) return unauthorized(res);
-    const { newStartTime, newEndTime } = req.body;
+    const { newDate, newStartTime } = req.body;
     const result = await barberRescheduleService.barberRescheduleRequest(
       barberUserId,
       req.params.bookingId,
-      newStartTime,
-      newEndTime,
+      { newDate, newStartTime },
     );
-    return res.status(200).json({ success: true, message: result.message });
-  } catch (error) {
-    if (error.message === "TOO_LATE_TO_RESCHEDULE")
-      return res.status(400).json({
-        success: false,
-        message: "Cannot reschedule less than 1 hour before booking.",
-      });
-    if (error.message === "NEW_SLOT_NOT_AVAILABLE")
-      return res
-        .status(409)
-        .json({ success: false, message: "New time is already booked." });
-    if (error.message === "INVALID_STATE")
-      return res.status(400).json({
-        success: false,
-        message: "Booking state invalid for reschedule.",
-      });
     return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+      .status(200)
+      .json({ success: true, message: result.message, data: result });
+  } catch (error) {
+    return rescheduleFailure(res, error);
   }
 };
 
@@ -509,19 +542,11 @@ export const customerRespondReschedule = async (req, res) => {
       req.params.bookingId,
       req.body.action,
     );
-    return res.status(200).json({ success: true, message: result.message });
-  } catch (error) {
-    if (error.message === "INVALID_STATE")
-      return res
-        .status(400)
-        .json({ success: false, message: "No pending reschedule request." });
-    if (error.message === "RESCHEDULE_REQUEST_EXPIRED")
-      return res
-        .status(400)
-        .json({ success: false, message: "Reschedule request timer expired." });
     return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+      .status(200)
+      .json({ success: true, message: result.message, data: result });
+  } catch (error) {
+    return rescheduleFailure(res, error);
   }
 };
 

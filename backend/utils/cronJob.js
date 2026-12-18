@@ -5,6 +5,7 @@ import Refund from "../model/refundModel.js";
 import Payment from "../model/paymentModel.js";
 import * as requestRepo from "../repository/scheduleUpdateRequestRepository.js";
 import { runQueueCycle } from "../services/booking/queuePromotionService.js";
+import { expireReschedules } from "../services/booking/barberRescheduleService.js";
 import { notifyOffPeakCancelled } from "../services/notification/notificationService.js";
 
 export const startCronJobs = () => {
@@ -15,6 +16,7 @@ export const startCronJobs = () => {
     running = true;
     try {
       await runQueueCycle();
+      await expireReschedules();
     } catch (error) {
       console.error("Queue cron error:", error);
     } finally {
@@ -32,11 +34,7 @@ export const startCronJobs = () => {
           {
             type: "BOOKING",
             name: {
-              $in: [
-                "CANCELLED",
-                "PENDING_BARBER_APPROVAL",
-                "PENDING_CUSTOMER_RESCHEDULE",
-              ],
+              $in: ["CANCELLED", "PENDING_BARBER_APPROVAL"],
             },
           },
           { type: "REFUND", name: "PENDING" },
@@ -89,36 +87,7 @@ export const startCronJobs = () => {
         }
       }
 
-      // 3. Expire PENDING_CUSTOMER_RESCHEDULE
-      const expiredReschedules = await Booking.find({
-        statusId: getStatusId("PENDING_CUSTOMER_RESCHEDULE"),
-        holdExpiresAt: { $lt: now },
-        deletedAt: null,
-      });
-
-      for (const b of expiredReschedules) {
-        await Booking.findByIdAndUpdate(b._id, {
-          statusId: getStatusId("CANCELLED"),
-          holdExpiresAt: null,
-          rescheduleProposedStartTime: null,
-          rescheduleProposedEndTime: null,
-          isActive: false,
-        });
-        if (b.isOffPeakBooking) {
-          const payment = await Payment.findOne({ bookingId: b._id });
-          if (payment) {
-            await Refund.create({
-              bookingId: b._id,
-              paymentId: payment._id,
-              amount: b.depositAmount,
-              reason: "Customer did not respond to reschedule request",
-              statusId: getStatusId("PENDING", "REFUND"),
-            });
-          }
-        }
-      }
-
-      // 4. SCHEDULE REQUEST: Auto-Expire after 7 days
+      // 3. SCHEDULE REQUEST: Auto-Expire after 7 days
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const expiredRequests =
         await requestRepo.findExpiredRequests(sevenDaysAgo);
@@ -134,7 +103,7 @@ export const startCronJobs = () => {
         await req.save();
       }
 
-      // 5. SCHEDULE REQUEST: Apply Approved Changes
+      // 4. SCHEDULE REQUEST: Apply Approved Changes
       const readyRequests = await requestRepo.findReadyToApplyRequests(now);
       const appliedOverallStatusId = getStatusId("APPLIED", "SCHEDULE_REQUEST");
 

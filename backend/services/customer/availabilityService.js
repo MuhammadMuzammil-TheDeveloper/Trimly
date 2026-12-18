@@ -283,11 +283,18 @@ export const computeDayAvailability = async (context, date) => {
   const dateStart = selectedDate;
   const dateEnd = new Date(selectedDate.getTime() + 24 * 60 * 60 * 1000);
 
-  const rawBookings = await bookingRepository.findBookingsForDate(
+  const ownBookings = await bookingRepository.findBookingsForDate(
     barber.userId,
     dateStart,
     dateEnd,
   );
+  // A time the barber proposed to a customer stays held until they answer.
+  const rescheduleHolds = await bookingRepository.findRescheduleHoldsOnDate({
+    barberUserId: barber.userId,
+    dateStart,
+    dateEnd,
+  });
+  const rawBookings = [...ownBookings, ...rescheduleHolds];
 
   const rawBreaks = await barberBreakRepository.findBreaksByDate(
     barber._id,

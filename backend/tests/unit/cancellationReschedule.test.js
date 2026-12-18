@@ -1,13 +1,7 @@
 import { describe, it, expect } from "@jest/globals";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
-import Payment from "../../model/paymentModel.js";
-import Refund from "../../model/refundModel.js";
 
-import {
-  barberRescheduleRequest,
-  customerRespondToReschedule,
-} from "../../services/booking/barberRescheduleService.js";
 import { barberRespondToOffPeak } from "../../services/booking/offPeakBookingService.js";
 import { cancelBooking } from "../../services/booking/cancelBookingService.js";
 
@@ -68,26 +62,11 @@ const createBooking = async (overrides = {}) => {
   });
 };
 
-const createPayment = async (booking) => {
-  const successStatus = await Status.findOne({
-    name: "SUCCESS",
-    type: "PAYMENT",
-  });
-  return await Payment.create({
-    bookingId: booking._id,
-    customerId: booking.customerId,
-    amount: booking.depositAmount,
-    paymentGateway: "JAZZCASH",
-    statusId: successStatus._id,
-    transactionId: `TXN-${Date.now()}`,
-  });
-};
-
 // ─────────────────────────────────────────────
 // TESTS
 // ─────────────────────────────────────────────
 
-describe("P4-33 — Cancellation & Reschedule Policy Engine", () => {
+describe("P4-33 — Cancellation & off-peak policy (reschedule: rescheduleBooking.test.js)", () => {
   beforeEach(async () => {
     await seedStatuses();
   });
@@ -122,33 +101,6 @@ describe("P4-33 — Cancellation & Reschedule Policy Engine", () => {
 
     expect(result.cancelReason).not.toContain("LATE_CANCEL");
     expect(result.cancelReason).toBe("Plans changed");
-  });
-
-  // ══════════════════════════════════════════
-  // RULE 2 — Working hours reschedule (5-min window)
-  // ══════════════════════════════════════════
-
-  it("Rule 2: barber reschedule on CONFIRMED booking → PENDING_CUSTOMER_RESCHEDULE with ~5 min hold", async () => {
-    const booking = await createBooking({ statusName: "CONFIRMED" });
-
-    const before = new Date();
-    const result = await barberRescheduleRequest(
-      booking.barberId.toString(),
-      booking._id.toString(),
-      "14:00",
-      "14:30",
-    );
-
-    expect(result.message).toContain("Reschedule request sent");
-
-    const updated = await Booking.findById(booking._id).populate("statusId");
-    expect(updated.statusId.name).toBe("PENDING_CUSTOMER_RESCHEDULE");
-    expect(updated.rescheduleProposedStartTime).toBe("14:00");
-    expect(updated.rescheduleProposedEndTime).toBe("14:30");
-
-    const holdDiffMs = updated.holdExpiresAt.getTime() - before.getTime();
-    expect(holdDiffMs).toBeGreaterThan(4.5 * 60 * 1000);
-    expect(holdDiffMs).toBeLessThan(5.5 * 60 * 1000);
   });
 
   // ══════════════════════════════════════════
@@ -196,71 +148,4 @@ describe("P4-33 — Cancellation & Reschedule Policy Engine", () => {
     expect(updated.statusId.name).toBe("CONFIRMED");
   });
 
-  // ══════════════════════════════════════════
-  // RULE 4 — Customer rejects reschedule
-  //   (4a) Off-peak → CANCELLED + Refund
-  //   (4b) Working hours → CANCELLED, no refund
-  // ══════════════════════════════════════════
-
-  it("Rule 4a: customer rejects reschedule on OFF-PEAK booking → CANCELLED + Refund created", async () => {
-    const booking = await createBooking({
-      statusName: "CONFIRMED",
-      isOffPeakBooking: true,
-    });
-
-    await createPayment(booking);
-
-    await barberRescheduleRequest(
-      booking.barberId.toString(),
-      booking._id.toString(),
-      "14:00",
-      "14:30",
-    );
-
-    const result = await customerRespondToReschedule(
-      booking.customerId.toString(),
-      booking._id.toString(),
-      "REJECT",
-    );
-
-    expect(result.message).toContain("refunded");
-
-    const cancelled = await Booking.findById(booking._id).populate("statusId");
-    expect(cancelled.statusId.name).toBe("CANCELLED");
-    expect(cancelled.holdExpiresAt).toBeNull();
-
-    const refund = await Refund.findOne({ bookingId: booking._id });
-    expect(refund).not.toBeNull();
-    expect(refund.amount).toBe(booking.depositAmount);
-    expect(refund.reason).toContain("rejected reschedule");
-  });
-
-  it("Rule 4b: customer rejects reschedule on WORKING-HOURS booking → CANCELLED, NO refund", async () => {
-    const booking = await createBooking({
-      statusName: "CONFIRMED",
-      isOffPeakBooking: false,
-    });
-
-    await barberRescheduleRequest(
-      booking.barberId.toString(),
-      booking._id.toString(),
-      "14:00",
-      "14:30",
-    );
-
-    const result = await customerRespondToReschedule(
-      booking.customerId.toString(),
-      booking._id.toString(),
-      "REJECT",
-    );
-
-    expect(result.message).not.toContain("refunded");
-
-    const cancelled = await Booking.findById(booking._id).populate("statusId");
-    expect(cancelled.statusId.name).toBe("CANCELLED");
-    expect(cancelled.holdExpiresAt).toBeNull();
-
-    const refund = await Refund.findOne({ bookingId: booking._id });
-    expect(refund).toBeNull();
-  });
 });

@@ -29,9 +29,13 @@ export const startServiceSchema = Joi.object({
       "any.only": "Customer must be present before starting the service",
     }),
 });
+// The end time is calculated by the server. newDate is optional: without it
+// the appointment moves to a new time on the same day.
 export const barberRescheduleSchema = Joi.object({
+  newDate: Joi.string()
+    .pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .messages({ "string.pattern.base": "newDate must be YYYY-MM-DD" }),
   newStartTime: Joi.string().pattern(timePattern).required(),
-  newEndTime: Joi.string().pattern(timePattern).required(),
 });
 
 export const respondRescheduleSchema = Joi.object({
