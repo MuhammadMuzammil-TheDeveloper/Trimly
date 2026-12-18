@@ -18,6 +18,65 @@ const normalizeServiceIds = (serviceIds) => {
 const serializeServiceIds = (serviceIds) =>
   normalizeServiceIds(serviceIds).join(',');
 
+// Keep the server ranking inside each group. The salon list can omit disabled
+// barbers, so only add recommendation-only rows that explicitly match the branch.
+const groups = ['available', 'onBreak', 'onLeave'];
+const profile = row => row?.barberProfileId || row?._id;
+
+export function rankBarbers(rows, recommended, branchId) {
+  if (!Array.isArray(rows)) throw new Error('Unable to read salon barbers.');
+  const members = new Map();
+  for (const row of rows) {
+    const id = profile(row);
+    if (id && (!row.currentBranchId || (row.currentBranchId._id || row.currentBranchId) === branchId)) {
+      members.set(id, row);
+    }
+  }
+  const ranked = new Map();
+  for (const group of groups) {
+    if (!Array.isArray(recommended?.[group])) continue;
+    for (const row of recommended[group]) {
+      const id = row?.barberId;
+      const salon = row?.salon?.salonId;
+      if (!id || ranked.has(id) || (salon && salon !== branchId)) continue;
+      if (!members.has(id) && salon === branchId && group !== 'available') {
+        members.set(id, { ...row, _id: id });
+      }
+      ranked.set(id, { group, row, order: ranked.size });
+    }
+  }
+  return [...members].map(([id, barber]) => {
+    const match = ranked.get(id);
+    const availability = match?.row.availability;
+    const currentBreak = barber.currentBreak || (match?.group === 'onBreak'
+      ? { endTime: availability?.backAt, reason: availability?.reason } : null);
+    const group = currentBreak ? 'onBreak' : barber.isAvailable === false ? 'onLeave'
+      : match?.group || 'available';
+    const bookable = !currentBreak && barber.isAvailable !== false &&
+      (group === 'onLeave' ? availability?.isBookable === true : availability?.isBookable !== false);
+    return { ...barber, group, isAvailable: bookable, currentBreak, recommendation: match?.row };
+  }).sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) ||
+    (ranked.get(profile(a))?.order ?? Infinity) - (ranked.get(profile(b))?.order ?? Infinity));
+}
+
+// A held slot may take queue requests. A break or unknown state cannot.
+export function slotOptions(data, barberId, date, branchId, serviceIds) {
+  if (!Array.isArray(data?.availableSlots) ||
+      data.barberId !== barberId || (branchId && data.branchId !== branchId) ||
+      data.date !== date || (serviceIds && data.services && (!Array.isArray(data.services) ||
+        data.services.length !== serviceIds.length || !serviceIds.every(id => data.services.some(s => s?.serviceId === id)))) ||
+      (data.availableSlots.length > 0 && !['TIMER', 'OFF_PEAK'].includes(data.bookingFlow))) {
+    throw new Error('Refresh this date to check available times.');
+  }
+  return data.availableSlots.filter(slot => slot && /^([01]\d|2[0-3]):[0-5]\d$/.test(slot.startTime) &&
+    /^(?:([01]\d|2[0-3]):[0-5]\d|24:00)$/.test(slot.endTime) && slot.startTime < slot.endTime).map(slot => {
+    const canJoinQueue = data.bookingFlow === 'TIMER' && slot.isAvailable === false &&
+      !slot.break && slot.unavailableReason === 'SLOT_IN_PROGRESS' && slot.canJoinQueue === true;
+    const isAvailable = slot.isAvailable === true && !slot.unavailableReason && !slot.canJoinQueue && !slot.break;
+    return { ...slot, bookingFlow: data.bookingFlow, isAvailable, canJoinQueue };
+  });
+}
+
 const bookingService = {
   // Get barbers for a salon branch
   getSalonBarbers: async (branchId, token) => {
@@ -31,9 +90,6 @@ const bookingService = {
 
   // Get available dates for multiple selected services
   getAvailableDates: async (barberId, serviceIds, token) => {
-    console.log('BARBER ID:', barberId);
-    console.log('SERVICE IDS:', normalizeServiceIds(serviceIds));
-
     const response = await api.get(
       `/api/customer/barbers/${barberId}/available-dates`,
       {
@@ -45,9 +101,55 @@ const bookingService = {
       }
     );
 
-    console.log('AVAILABLE DATES RESPONSE:', response.data);
+    const data = response.data.data;
+    if (response.data.success !== true || data?.barberId !== barberId || !Array.isArray(data.availableDates)) {
+      throw new Error('Could not verify the available dates.');
+    }
+    return data;
+  },
+
+  // Recommended barbers grouped by availability; narrowed to one salon
+  getRecommendedBarbers: async (branchId, token) => {
+    const response = await api.get('/api/customer/me/recommended-barbers', {
+      params: { branchId, limit: 20 },
+      ...getAuthConfig(token),
+    });
 
     return response.data.data;
+  },
+
+  // Ask to be told when a barber's current break ends
+  remindWhenBreakEnds: async (barberProfileId, token) => {
+    const response = await api.post(
+      `/api/customer/barbers/${barberProfileId}/break-reminder`,
+      {},
+      getAuthConfig(token)
+    );
+
+    return response.data;
+  },
+
+  // All bookings, including a visit that has already started today
+  getAllBookings: async (token, page = 1, limit = 20) => {
+    const response = await api.get('/api/bookings', {
+      params: { page, limit },
+      ...getAuthConfig(token),
+    });
+
+    return response.data.data;
+  },
+
+  // The current queue place. data is null when the customer is not queued.
+  getMyQueue: async (token) => {
+    const response = await api.get('/api/bookings/queue', getAuthConfig(token));
+
+    return response.data;
+  },
+
+  leaveQueue: async (queueId, token) => {
+    const response = await api.delete(`/api/bookings/queue/${queueId}`, getAuthConfig(token));
+
+    return response.data;
   },
 
   // Get available time slots for multiple selected services
@@ -63,6 +165,7 @@ const bookingService = {
       }
     );
 
+    if (response.data.success !== true) throw new Error('Could not verify available slots.');
     return response.data.data;
   },
 

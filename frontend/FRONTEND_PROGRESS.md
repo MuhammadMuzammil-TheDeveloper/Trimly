@@ -1,8 +1,8 @@
 # Trimly frontend progress
 
-Updated 18 December 2026 · Milestone 5 · Reviewed against main at `7881117` and the accompanying P4-31 changes.
+Updated 18 December 2026 · Milestone 5 · Reviewed against main at `0dd8cc5` and the accompanying P4-27 changes.
 
-**Current priority** — Test customer rewards with paid and unpaid bookings. Test Staff with two approved salons. Keep schedule changes, leave updates and full barber history on hold until the backend fixes below land.
+**Current priority** — Test availability and queue on phones, then reconcile P4-33. Test Staff with two approved salons. Keep schedule changes, leave updates and full barber history on hold until the backend fixes below land.
 
 ## Start a ticket here
 
@@ -21,12 +21,28 @@ Updated 18 December 2026 · Milestone 5 · Reviewed against main at `7881117` an
 | **P4-28 · Staff** | `7881117` connects salon selection, server search and paging, add, detail, schedule reads, scoped upcoming visits, substitution, salon cancellation and guarded removal. Partial until the blockers below are resolved. |
 | P4-29 · Pricing | `dcd057a` connected per-salon service lists, categories, validation and price history. Test a newly approved salon with no categories and verify existing bookings retain their original price. |
 | P4-30 · Reviews | `3e2b9ef` includes create and edit, customer history, salon and barber review lists and owner feed. Use the booking's server-provided review permissions. Verify the server's creation and edit windows with test data. |
-| **P4-31 · Loyalty** | Customer Profile now reads balance, bonus progress and history in this change. Redemption remains disabled. The quote service returns 409 for positive `redeemPoints`. |
+| **P4-31 · Loyalty** | Commit `35b8212` connects balance, bonus progress and history. Redemption remains disabled. The quote service returns 409 for positive `redeemPoints`. |
 | P4-32 · Chat | Customer–barber chat is the agreed scope. Check Upcoming and Completed tabs, unread counts and chat ownership after a substitution. Owner–customer chat is outside this scope. |
 | P4-33 · Booking changes | Reconcile customer cancellation, queue, rebooking and new-time proposals with phases 7–11 before sign-off. The Phase 8 customer cancellation policy and the Phase 11 salon cancellation policy differ. |
 | P4-34/35 · Notifications | `f2d0730` integrates the Phase 10 notification flow. Verify push delivery, tap routing, duplicate handling, account switching and the customer reminder in a development build. Android export alone cannot verify push. |
 
 The customer guide describes a different branch. Its older Rewards implementation depends on helpers absent from main. Its review checklist predates P4-30. Use its API examples alongside current code.
+
+## P4-27 availability and next steps for Claude
+
+Baseline `35b8212` plus the P4-27 frontend changes. Compared with GitHub `0dd8cc5`, which adds booking documentation and backend tests only. Check the current commit and remote before starting another ticket.
+
+- Customers see ranked groups in the existing booking picker. Breaks block selection and offer reminders. Leave allows future bookings only with server permission. The dates endpoint can omit days with only held slots, so the picker checks today and a rebooking date, and allows an explicit check of another date in the 30-day window. Slot eligibility and flow are rechecked before POST.
+- Upcoming bookings can reopen a waiting queue. Only a promoted entry fetches its new booking. Leaving uses the server's rebook selection and fresh salon services. Expired or removed entries can return 404. The uncertain submission guard lives in memory and the server remains responsible for duplicate prevention.
+- Barber dashboard supports immediate and scheduled breaks, ending and cancelling. Owner Profile sets daily and minimum break minutes for the selected salon. No backend, configuration, payment or navigation definitions changed.
+- In a separate checkout, 328 frontend tests passed including 32 new availability cases. Reviews now stub the queue card in the existing Past screen test, with its assertions intact. Android export passed. No live API, push or phone testing. Test a held slot with two customers, promotion versus exit, off-peak approval without a second deposit, a real break reminder, and switching salons before saving policy.
+
+### Continue from main after P4-27
+
+1. Follow the project instructions above. Compare the latest booking guide with actual routes, validation and services before editing. Work frontend only. Keep local config and all stashes intact. No whole-branch merge from the old milestone branch. Check teammate overlap first.
+2. Prioritize P4-33. Audit current cancellation eligibility, previews, saved details, refund status, barber proposals, deadlines, notification reasons and rebooking. Preserve Phase 10 payment and proposal checks, Phase 11 substitution and P4-30 reviews. Distinguish customer cancellation with a retained paid deposit from salon cancellation. Never infer money moved. Implement only verified missing behavior and document unsupported cases.
+3. Check P4-26 barber request recovery and timeline, P4-32 customer-barber Upcoming and Completed inbox tabs, and P4-34/35 notification taps after substitutions, queue expiry and booking rejection. Keep owner chat out of scope. Revisit P4-28 blockers and P4-31 redemption only after verifying updated server support.
+4. Reuse existing screens, components, services and hooks. Add regression tests, run all suites and Android export, update this file and give Hassan explicit Windows CMD commands per ticket. Leave changes unstaged and let Hassan commit and push. Keep live-device sign-off separate.
 
 ## P4-31 · Customer loyalty
 
@@ -74,7 +90,7 @@ From the repository root in Windows CMD, rerun the checked suites and export wit
 
 ```bat
 cd frontend
-node --test tests/loyalty.test.cjs tests/ownerStaff.test.cjs tests/salonOnboarding.test.cjs tests/notificationDelivery.test.cjs tests/ownerPricing.test.cjs tests/reviews.test.cjs
+node --test tests/availability.test.cjs tests/loyalty.test.cjs tests/ownerStaff.test.cjs tests/salonOnboarding.test.cjs tests/notificationDelivery.test.cjs tests/ownerPricing.test.cjs tests/reviews.test.cjs
 npx --no-install expo export --platform android --output-dir "%TEMP%\trimly-staff-%RANDOM%"
 cd ..
 ```

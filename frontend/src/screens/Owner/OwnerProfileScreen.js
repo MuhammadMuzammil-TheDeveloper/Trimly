@@ -22,11 +22,13 @@ import {
 
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
+import BreakPolicyPanel from './BreakPolicyPanel';
 import { supports } from '../../utils/featureFlags';
 
 const OwnerProfileScreen = () => {
   const navigation = useNavigation();
-  const { user, logout } = useAuthStore();
+  const { user, logout, token } = useAuthStore();
+  const [showBreakLimits, setShowBreakLimits] = React.useState(false);
 
   // Salon information from the authenticated user
   const salon = user?.salon || {};
@@ -319,6 +321,22 @@ const OwnerProfileScreen = () => {
             </View>
           ))}
         </View>
+
+        <TouchableOpacity style={styles.galleryCard} accessibilityRole="button"
+          onPress={() => setShowBreakLimits(true)}>
+          <View style={styles.galleryHeader}>
+            <View style={styles.galleryIconBox}>
+              <Ionicons name="cafe-outline" size={18} color={Colors.secondary} />
+            </View>
+            <View style={styles.galleryTextBox}>
+              <Text style={styles.galleryTitle}>Barber break limits</Text>
+              <Text style={styles.gallerySubtitle}>Set daily minutes and the shortest break</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+          </View>
+        </TouchableOpacity>
+        {showBreakLimits && !!token && <BreakPolicyPanel key={user?._id || user?.id}
+          token={token} onClose={() => setShowBreakLimits(false)} />}
 
         {/* Services */}
         <TouchableOpacity

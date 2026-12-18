@@ -21,6 +21,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
 import { accountId } from '../../../utils/noticeRoute';
 import { getBarberSocket } from '../../../services/barberSocket';
+import { QueueCard } from '../Explore/QueueStatus';
 import { paymentOpen } from '../../../services/appointmentActions';
 
 const BookingsScreen = () => {
@@ -410,6 +411,11 @@ const BookingList = ({ account }) => {
             Waiting for barber to accept your booking.
           </Text>
         )}
+        {activeTab === 'upcoming' && status === 'PENDING_BARBER_APPROVAL' && (
+          <Text style={styles.statusRefreshText}>
+            Awaiting barber approval. Your off-peak deposit is recorded.
+          </Text>
+        )}
         {/* EXPIRED NOTICE */}
         {isExpired && (
           <View style={styles.expiredNotice}>
@@ -706,6 +712,9 @@ const BookingList = ({ account }) => {
         </TouchableOpacity>
       </View>
 
+      {activeTab === 'upcoming' && !!token && (
+        <QueueCard token={token} refreshing={refreshing} refreshBookings={() => fetchBookings(true)} />
+      )}
       {/* BOOKINGS LIST */}
       {loading ? (
         <View style={styles.centerState}>
