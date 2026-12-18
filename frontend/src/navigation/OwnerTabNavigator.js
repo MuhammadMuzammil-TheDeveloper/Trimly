@@ -5,6 +5,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../constants/Colors';
+import { supports } from '../utils/featureFlags';
+
+// Salon registration (salonOnboarding flag)
+import OwnerGate from '../screens/Owner/Onboarding/OwnerGate';
+import SalonApplicationsScreen from '../screens/Owner/Onboarding/SalonApplicationsScreen';
+import SalonApplicationFormScreen from '../screens/Owner/Onboarding/SalonApplicationFormScreen';
 
 // Main tab screens
 import OwnerHubScreen from '../screens/Owner/OwnerHubScreen';
@@ -70,7 +76,7 @@ const OwnerTabs = () => {
   );
 };
 
-const OwnerTabNavigator = () => (
+const OwnerStack = () => (
   <Stack.Navigator initialRouteName="OwnerTabs" screenOptions={{ headerShown: false }}>
     {/* Main tabs */}
     <Stack.Screen name="OwnerTabs" component={OwnerTabs} />
@@ -92,7 +98,28 @@ const OwnerTabNavigator = () => (
     <Stack.Screen name="OwnerBarberBookings" component={OwnerBarberBookingsScreen} />
     <Stack.Screen name="OwnerAddBarber" component={AddBarberModal} options={{ presentation: 'modal' }} />
     <Stack.Screen name="OwnerBarberSchedule" component={BarberScheduleModal} options={{ presentation: 'modal' }} />
+
+    {/* Salon applications: reached from Profile > My salons */}
+    {supports('salonOnboarding') && <>
+      <Stack.Screen name="OwnerApplications" component={SalonApplicationsScreen} />
+      <Stack.Screen name="OwnerApplicationForm" component={SalonApplicationFormScreen} />
+    </>}
   </Stack.Navigator>
+);
+
+// Before any salon is approved only registration is reachable, so back and deep links
+// cannot land on an operational screen.
+const OnboardingStack = () => (
+  <Stack.Navigator initialRouteName="OwnerApplications" screenOptions={{ headerShown: false }}>
+    <Stack.Screen name="OwnerApplications" component={SalonApplicationsScreen} />
+    <Stack.Screen name="OwnerApplicationForm" component={SalonApplicationFormScreen} />
+  </Stack.Navigator>
+);
+
+const OwnerTabNavigator = () => (
+  supports('salonOnboarding')
+    ? <OwnerGate operating={<OwnerStack />} onboarding={<OnboardingStack />} />
+    : <OwnerStack />
 );
 
 export default OwnerTabNavigator;
