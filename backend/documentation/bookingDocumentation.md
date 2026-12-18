@@ -140,7 +140,7 @@ Temporary leave (`barberLeave`) also removes the slots inside it in both flows (
 4. Accept: `CONFIRMED`, confirmation notification and 1-hour reminder.
 5. Reject: `REJECTED`, slot released, refund record, customer notified.
 6. No answer 60 minutes before the start: cron cancels, creates a refund record and notifies the customer.
-7. Customer cancels (before or after acceptance): **no refund**. `calculate-refund` returns 0 for off-peak bookings.
+7. Customer cancels (before or after acceptance): the paid deposit is **forfeited**, whenever it happens (section 7). `calculate-refund` returns 0 and the amount lost.
 
 Errors: `OFF_PEAK_DATE_NOT_ALLOWED` (`details.date`), `OFF_PEAK_TOO_SOON`, `BARBER_ON_LEAVE`, `BARBER_UNAVAILABLE_ON_DATE`.
 
@@ -270,7 +270,7 @@ C1 does not pay              -> slot released, next in queue goes to the barber
 
 Whenever a queue entry or request ends without an appointment, the backend returns `rebook: { salonId, barberId, date, serviceIds }` so the app can reopen the slot screen with the same selection. It is in the response of leaving the queue, in `GET /api/bookings/queue` and `/queue/:queueId`, and in `data.rebook` of the rejected, timeout, cancelled, slot-taken and removed-from-queue notifications.
 
-Phase 8 will do the same after a customer cancels: the 30% deposit is forfeited, the record is kept and the slot screen opens with the same selection. The refund estimate for a normal booking still says 100% until then.
+The response of `PATCH /api/bookings/:bookingId/cancel` carries the same `rebook` object, so the app can reopen the slot screen after a cancel too (phase 8).
 
 ### One service at a time
 
@@ -323,24 +323,62 @@ Notes:
 
 ---
 
-## 7. Customer cancellation and refunds (Implemented)
+## 7. Customer cancellation and the deposit (Implemented, phase 8)
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/bookings/:bookingId/cancellation-eligibility` | Whether the booking can still be cancelled. |
-| `GET` | `/api/bookings/:bookingId/calculate-refund` | Estimated refund (100% when eligible, otherwise 0%). |
+| `GET` | `/api/bookings/:bookingId/cancellation-eligibility` | Whether the booking can be cancelled now, and what it would cost. |
+| `GET` | `/api/bookings/:bookingId/calculate-refund` | What the customer would get back and what would be forfeited. |
 | `PATCH` | `/api/bookings/:bookingId/cancel` | Cancel with a reason (1 to 500 characters). |
-| `GET` | `/api/bookings/:bookingId/cancellation-details` | Details after cancellation. |
+| `GET` | `/api/bookings/:bookingId/cancellation-details` | Details after cancellation, including whether the deposit was forfeited. |
 | `GET` | `/api/bookings/:bookingId/refund-status` | Refund state for the booking. |
 
-Rules:
+All three decisions (eligibility, estimate, cancel) come from one function (`cancellationPolicy.js`), so they cannot disagree.
 
-- Cancellable statuses in the cancel endpoint: `PENDING`, `PENDING_BARBER`, `PENDING_CUSTOMER`, `PENDING_BARBER_APPROVAL`, `CONFIRMED`. A customer cancelling an off-peak booking gets no refund.
-- Not cancellable once the appointment start time has passed.
-- Within 60 minutes of the start, the stored reason is prefixed with `LATE_CANCEL:`.
-- Cancelling sets the status to `CANCELLED`, stores the reason and deactivates the booking. This service does **not** create a refund record.
+### 7.1 Rules
 
-Known inconsistency (phase 8): the eligibility endpoint accepts `PENDING`, `PENDING_BARBER_APPROVAL` and `CONFIRMED`, while the cancel endpoint also allows `PENDING_BARBER` and `PENDING_CUSTOMER`.
+| Situation | Result |
+| --- | --- |
+| Deposit **not paid yet** (`PENDING_BARBER`, `PENDING_CUSTOMER`) | Cancel is allowed. Nothing is charged, nothing is forfeited. The slot is released. |
+| Deposit **paid** (`CONFIRMED`, or an off-peak booking in `PENDING_BARBER_APPROVAL`) | Cancel is allowed until the appointment starts. The **whole deposit is forfeited**, however early the customer cancels. No refund record is created. |
+| 60 minutes or less before the start | The stored reason gets the prefix `LATE_CANCEL:`, which feeds the no-show risk score. Earlier cancels are normal cancels (the deposit is still forfeited if it was paid). |
+| `PENDING_CUSTOMER_RESCHEDULE` | **Cannot be cancelled** (`RESCHEDULE_PENDING`). The customer answers the barber's new time first; rejecting it cancels the booking and refunds the whole deposit (section 6). |
+| After the start time | Refused (`ALREADY_STARTED`). |
+| Already `CANCELLED` or `COMPLETED` | Refused (`ALREADY_CANCELLED`, `ALREADY_COMPLETED`). |
+| Any other status | Refused (`INVALID_STATE`). |
+
+Who can end a paid booking, and what happens to the deposit:
+
+| Who and when | Deposit |
+| --- | --- |
+| Customer cancels (paid) | Forfeited |
+| Barber rejects during the 2-minute window | Nothing was paid |
+| Barber rejects an off-peak booking | Refunded |
+| Barber does not answer an off-peak booking by 1 hour before the start (cron) | Refunded |
+| Customer rejects a barber's reschedule | Refunded |
+| Customer does not pay within 3 minutes of the barber accepting | Nothing was paid; the request ends and the next in the queue moves up |
+| Barber after payment | Cannot cancel or reject, only reschedule (section 6) |
+
+The customer cannot reschedule. They talk to the barber in the chat; the barber reschedules, or the customer cancels (losing the deposit) and books again.
+
+### 7.2 What cancel does
+
+1. Sets `CANCELLED`, stores the reason (with `LATE_CANCEL:` when late) and deactivates the booking.
+2. If the deposit was paid, marks the booking's **payment record** as forfeited (`forfeitedAt`, `forfeitReason`: "Customer cancelled" or "Customer cancelled late"). The payment stays a `SUCCESS` payment; no refund record is written. Timer-flow deposits have no payment record yet, so a mock one is written first (the same helper the reschedule reject uses). Phase 9 will write it at pay time.
+3. Moves the queue on for that barber.
+
+Response (`data`): `bookingId`, `appointmentCode`, `status`, `cancelReason`, `isLateCancel`, `depositForfeited`, `forfeitedAmount`, `rebook: { salonId, barberId, date, serviceIds }`, `message`.
+
+Refusals use `{ success: false, message, error: { code, message } }` with status 409: `ALREADY_CANCELLED`, `ALREADY_COMPLETED`, `RESCHEDULE_PENDING`, `ALREADY_STARTED`, `INVALID_STATE`. A missing or empty reason is 400; an unknown booking is 404.
+
+### 7.3 Other endpoints
+
+- `cancellation-eligibility` returns `eligible`, `code` (why not), `reason`, `depositPaid`, `forfeitsDeposit`, `isLateCancel`.
+- `calculate-refund` returns `refundPercentage: 0`, `estimatedRefundAmount: 0`, `forfeitedAmount` (the deposit when it is paid, otherwise 0), `isLateCancel`, `depositPaid`, `reason`. Show the warning before the customer confirms.
+- `cancellation-details` has `payment.depositForfeited` and `payment.forfeitReason`.
+- `refund-status` now reads the real refund records (it used to look in the wrong collection and never found one). Values: `NOT_APPLICABLE` (not cancelled), `PENDING` / `PROCESSED` (a refund exists), `NOT_REFUNDABLE` (deposit forfeited, with `forfeitedAmount`), `NOT_INITIATED`.
+
+Not covered by this phase: reasons for barber and owner actions in the notifications (phase 10), owner-side cancel (no route exists), refunds paid out by a real gateway (phase 9 is mock only).
 
 ---
 
@@ -441,7 +479,7 @@ Every phase follows the same steps: read the code and report gaps, agree the rul
 | 5 | Off-peak flow, break-now refusal, break reminder, temporary leave check | Done |
 | 6 | Queue, one booking per customer, booking cron started | Done |
 | 7 | Barber reschedule (any date, same rules as a new booking, held times, refund on reject) | Done |
-| 8 | Cancellation and refunds (rules from `Trimly.md`, refund records, edge cases) | Next |
+| 8 | Cancellation and refunds (paid deposit forfeited on customer cancel, late-cancel tag, one policy function) | Done |
 | 9 | Payment and confirmation (mock JazzCash, deposit, hold expiry, accept / reject / no-show / complete transitions) | Pending |
 | 10 | Notifications for booking events (socket, push, in-app, WhatsApp) | Pending |
 | 11 | Substitute barber (rules to be agreed before any code) | Pending |
@@ -581,7 +619,7 @@ Tested once, after all backend phases are done.
 | 9 | Try a break on a day off or after duty hours. | Refused. | `POST /api/barber/break` |
 | 10 | After duty hours, open a barber. | Only the next duty date is offered. | `GET /api/customer/barbers/:barberId/available-dates`<br>`GET /api/customer/barbers/:barberId/available-slots` |
 | 11 | Book that slot. | Booking is paid at once and waits for the barber; the barber can accept or reject it. | `POST /api/bookings`<br>`PATCH /api/bookings/:bookingId/accept`<br>`PATCH /api/bookings/:bookingId/reject` |
-| 12 | Cancel that booking as the customer. | Cancelled, no refund. | `PATCH /api/bookings/:bookingId/cancel` |
+| 12 | Cancel that booking as the customer. | Cancelled; the paid deposit is not refunded (`depositForfeited: true`). | `PATCH /api/bookings/:bookingId/cancel` |
 | 13 | Barber takes a temporary leave for two hours. | Those slots disappear. | `GET /api/customer/barbers/:barberId/available-slots` |
 | 14 | While a break runs, try to book that barber. | Refused with "book after HH:MM". | `POST /api/bookings` |
 | 15 | Open recommended barbers while one is on a break and one on leave (after 13.3 is built). | Three headings: Available, On break, On leave. A favourite on leave is still listed. | `GET /api/customer/me/recommended-barbers` |
@@ -604,6 +642,12 @@ Tested once, after all backend phases are done.
 | 32 | Barber moves an off-peak (paid in advance) appointment that is more than 65 minutes away. | The customer gets the deadline "answer before HH:MM", not 5 minutes. | `PATCH /api/bookings/:bookingId/barber-reschedule`<br>`GET /api/notifications` |
 | 33 | Off-peak customer accepts or rejects hours later, before the deadline. | Accept moves the booking; reject cancels it and refunds the deposit. | `PATCH /api/bookings/:bookingId/respond-reschedule` |
 | 34 | Off-peak customer does not answer until 1 hour before the appointment. | The booking stays as it was; both are told nothing changed. | `GET /api/bookings/:bookingId` |
+| 35 | Open a paid, confirmed booking and look at the cancel screen. | It warns that the deposit is not refunded (`forfeitedAmount`), and shows the late-cancel note when 60 minutes or less are left. | `GET /api/bookings/:bookingId/cancellation-eligibility`<br>`GET /api/bookings/:bookingId/calculate-refund` |
+| 36 | Cancel it more than 1 hour before the start. | Cancelled, deposit forfeited, no `LATE_CANCEL`. The slot screen opens with the same salon, barber, date and services. | `PATCH /api/bookings/:bookingId/cancel` |
+| 37 | Cancel another paid booking 30 minutes before the start. | Same, but the reason starts with `LATE_CANCEL:` (the barber's no-show risk for that customer goes up). | `PATCH /api/bookings/:bookingId/cancel` |
+| 38 | Cancel while still waiting for the barber or the payment. | Cancelled with nothing lost (`depositForfeited: false`). | `PATCH /api/bookings/:bookingId/cancel` |
+| 39 | While the barber's new time is waiting, try to cancel. | Refused with `RESCHEDULE_PENDING`; the screen shows Accept / Reject only. | `PATCH /api/bookings/:bookingId/cancel`<br>`GET /api/bookings/:bookingId/cancellation-eligibility` |
+| 40 | After a cancel, open the booking's refund info. | "Deposit not refunded" for a customer cancel; the refund amount for a rejected reschedule or off-peak rejection. | `GET /api/bookings/:bookingId/refund-status`<br>`GET /api/bookings/:bookingId/cancellation-details` |
 
 Booking a later break, cancelling, ending early and the greyed break slots need the work in 13.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
 
@@ -639,7 +683,10 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | Barber card: "On break (reason), back at HH:MM" from `currentBreak`; do not open the barber while it is set. | Ready | `GET /api/customer/salons/:branchId/barbers` |
 | "Set a reminder" button on that card (`break-reminder`). | Ready | `POST /api/customer/barbers/:barberId/break-reminder` |
 | Recommended barbers screen with the headings in section 12 (the app does not call the recommendation endpoints yet). | Ready | `GET /api/customer/me/recommended-barbers`<br>`GET /api/customer/me/recommendations`<br>`POST /api/customer/barbers/:barberId/break-reminder` |
-| Customer "Cancel booking" button (`PATCH /api/bookings/:bookingId/cancel`). The app has none, so test 12 needs it. | Ready | `PATCH /api/bookings/:bookingId/cancel`<br>`GET /api/bookings/:bookingId/cancellation-eligibility` |
+| Customer "Cancel booking" button with a confirmation that shows the deposit warning (`forfeitedAmount`, `isLateCancel`) from `calculate-refund` and a required reason field. Hide or disable it when `eligible` is false and show `reason` (for `RESCHEDULE_PENDING` show the Accept / Reject screen instead). | Ready | `GET /api/bookings/:bookingId/cancellation-eligibility`<br>`GET /api/bookings/:bookingId/calculate-refund`<br>`PATCH /api/bookings/:bookingId/cancel` |
+| After a successful cancel, open the slot screen with `data.rebook` and show `data.message` (the deposit is not refunded when `depositForfeited` is true). Handle `ALREADY_STARTED`, `ALREADY_CANCELLED`, `RESCHEDULE_PENDING` from `data.error.code`. | Ready | `PATCH /api/bookings/:bookingId/cancel` |
+| Booking details after a cancel: show "Deposit not refunded" for `refundStatus: NOT_REFUNDABLE`, the amount for `PENDING` / `PROCESSED`. | Ready | `GET /api/bookings/:bookingId/refund-status`<br>`GET /api/bookings/:bookingId/cancellation-details` |
+| The customer cannot reschedule: show "Message the barber" (opens the booking chat) instead of a reschedule button. | Ready | `GET /api/chat/:bookingId/access` |
 | Customer screen for a barber's reschedule: show old and new date and time with a countdown to the deadline (`expiresAt`: 5 minutes, or hours away for an off-peak booking) and Accept / Reject buttons. Reject must say the appointment is cancelled and the deposit refunded. | Ready | `PATCH /api/bookings/:bookingId/respond-reschedule`<br>`GET /api/bookings/:bookingId` |
 | Barber: "Reschedule" action on a confirmed appointment with a date picker and a time picker (send `newDate` and `newStartTime` only; the server calculates the end). Show the server message for the refusal codes in section 6. | Ready | `PATCH /api/bookings/:bookingId/barber-reschedule` |
 | Handle notification types `RESCHEDULE_REQUESTED` (open the customer screen above), `RESCHEDULE_ACCEPTED`, `RESCHEDULE_REJECTED`, `RESCHEDULE_EXPIRED`, `RESCHEDULE_FAILED`. The first has `data.proposed` and `data.expiresAt`. | Ready | `GET /api/notifications`<br>socket `new_notification` |

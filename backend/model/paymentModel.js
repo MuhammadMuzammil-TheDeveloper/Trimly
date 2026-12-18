@@ -33,6 +33,16 @@ const paymentSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.Mixed,
       default: {},
     },
+    // Set when the customer cancelled after paying, so the salon keeps it.
+    forfeitedAt: {
+      type: Date,
+      default: null,
+    },
+    forfeitReason: {
+      type: String,
+      default: null,
+      trim: true,
+    },
     deletedAt: {
       type: Date,
       default: null,

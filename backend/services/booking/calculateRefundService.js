@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 import { findBookingForCancellation } from "../../repository/bookingRepository.js";
@@ -11,11 +10,10 @@ const createError = (message, statusCode = 400) => {
   return error;
 };
 
-export const calculateRefund = async (
-  userId,
-  bookingId
-) => {
-  // 1. Validate IDs
+// What the customer would get back if they cancelled now. A deposit that has
+// been paid is never refunded on a customer cancel; before it is paid there
+// is nothing to refund and nothing is lost.
+export const calculateRefund = async (userId, bookingId) => {
   if (!mongoose.isValidObjectId(userId)) {
     throw createError("Invalid customer ID", 401);
   }
@@ -24,23 +22,14 @@ export const calculateRefund = async (
     throw createError("Invalid booking ID");
   }
 
-  // 2. Check cancellation eligibility
-  const eligibility = await checkCancellationEligibility(
-    userId,
-    bookingId
-  );
+  const eligibility = await checkCancellationEligibility(userId, bookingId);
 
-  // 3. Get booking
-  const booking = await findBookingForCancellation(
-    bookingId,
-    userId
-  );
+  const booking = await findBookingForCancellation(bookingId, userId);
 
   if (!booking) {
     throw createError("Booking not found", 404);
   }
 
-  // 4. Calculate estimated refund
   const depositAmount = booking.depositAmount ?? 0;
 
   if (
@@ -51,16 +40,14 @@ export const calculateRefund = async (
     throw createError("Invalid booking deposit amount", 500);
   }
 
-  // An off-peak deposit is kept when the customer is the one who cancels.
-  const refundPercentage =
-    eligibility.eligible && !booking.isOffPeakBooking ? 100 : 0;
+  const forfeits = eligibility.eligible && eligibility.forfeitsDeposit;
 
-  const refundAmount = Number(
-    (
-      (depositAmount * refundPercentage) /
-      100
-    ).toFixed(2)
-  );
+  let reason = eligibility.reason;
+  if (forfeits) {
+    reason = "The deposit is non-refundable if you cancel";
+  } else if (eligibility.eligible) {
+    reason = "You have not paid the deposit yet, so nothing is charged";
+  }
 
   return {
     bookingId: booking._id,
@@ -69,13 +56,15 @@ export const calculateRefund = async (
     totalAmount: booking.totalAmount,
     depositAmount,
     cancellationEligible: eligibility.eligible,
-    refundPercentage,
-    estimatedRefundAmount: refundAmount,
+    code: eligibility.code,
+    depositPaid: eligibility.depositPaid,
+    // Nothing comes back when a paid deposit is forfeited.
+    refundPercentage: 0,
+    estimatedRefundAmount: 0,
+    forfeitedAmount: forfeits ? depositAmount : 0,
+    isLateCancel: eligibility.isLateCancel,
     currency: "PKR",
-    reason:
-      eligibility.eligible && booking.isOffPeakBooking
-        ? "The deposit of an off-peak booking is not refunded when you cancel"
-        : eligibility.reason,
+    reason,
     message: eligibility.eligible
       ? "Estimated refund calculated successfully"
       : "Booking is not eligible for cancellation",

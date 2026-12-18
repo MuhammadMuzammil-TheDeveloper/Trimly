@@ -43,6 +43,7 @@ const handleError = (res, error, feature) => {
     return res.status(error.statusCode).json({
       success: false,
       message: error.message,
+      ...(error.code && { error: { code: error.code, message: error.message } }),
     });
   }
 

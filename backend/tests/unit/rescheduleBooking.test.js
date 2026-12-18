@@ -11,7 +11,7 @@ import BarberSchedule from "../../model/barberScheduleModel.js";
 import BarberBreak from "../../model/barberBreakModel.js";
 import BarberLeave from "../../model/barberLeaveModel.js";
 import Service from "../../model/serviceModel.js";
-import "../../model/branchModel.js";
+import { insertApprovedBranch } from "../helpers/approvedBranch.js";
 
 import {
   barberRescheduleRequest,
@@ -57,6 +57,7 @@ const seed = async () => {
   status = Object.fromEntries(docs.filter((s) => s.type === "BOOKING").map((s) => [s.name, s]));
 
   branchId = id();
+  await insertApprovedBranch(branchId);
   customerId = id();
   barber = await BarberProfile.create({
     userId: id(),

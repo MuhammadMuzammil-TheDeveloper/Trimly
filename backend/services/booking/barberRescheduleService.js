@@ -1,10 +1,8 @@
-import { randomUUID } from "node:crypto";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import * as barberLeaveRepository from "../../repository/barberLeaveRepository.js";
-import * as paymentRepository from "../../repository/paymentRepository.js";
 import * as refundRepository from "../../repository/refundRepository.js";
 import * as notifications from "../notification/notificationService.js";
 import { leaveWindowsOn, overlapsLeave } from "./bookingFlowService.js";
@@ -19,6 +17,7 @@ import {
   isBlockingStatus,
 } from "../../config/bookingRules.js";
 import { withLock } from "../../utils/keyedLock.js";
+import { ensureDepositPayment } from "./depositPaymentService.js";
 
 // How long the customer has to answer a proposed time (working-hours bookings).
 export const RESCHEDULE_RESPONSE_MINUTES = 5;
@@ -329,23 +328,6 @@ const accept = async (booking) => {
     startTime: updated.startTime,
     endTime: updated.endTime,
   };
-};
-
-// Deposits paid through the timer flow have no payment record yet (the mock
-// payment is saved only for off-peak bookings), but a refund needs one.
-const ensureDepositPayment = async (booking) => {
-  const existing = await paymentRepository.findPaymentByBookingId(booking._id);
-  if (existing) return existing;
-
-  const paid = await getStatus("SUCCESS", "PAYMENT");
-  return paymentRepository.createPayment({
-    bookingId: booking._id,
-    statusId: paid._id,
-    paymentGateway: "JAZZCASH",
-    transactionId: `MOCK-${randomUUID()}`,
-    amount: booking.depositAmount,
-    rawGatewayResponse: { mock: true, recordedAtRefund: true },
-  });
 };
 
 const reject = async (booking) => {

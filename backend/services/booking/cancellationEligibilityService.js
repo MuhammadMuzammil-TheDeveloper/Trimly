@@ -1,9 +1,7 @@
-
 import mongoose from "mongoose";
-
 import { findBookingForCancellation } from "../../repository/bookingRepository.js";
-
 import { STATUS_TYPES } from "../../config/status.js";
+import { evaluateCancellation } from "./cancellationPolicy.js";
 
 const createError = (message, statusCode = 400) => {
   const error = new Error(message);
@@ -11,11 +9,7 @@ const createError = (message, statusCode = 400) => {
   return error;
 };
 
-export const checkCancellationEligibility = async (
-  userId,
-  bookingId
-) => {
-  // 1. Validate IDs
+export const checkCancellationEligibility = async (userId, bookingId) => {
   if (!mongoose.isValidObjectId(userId)) {
     throw createError("Invalid customer ID", 401);
   }
@@ -24,58 +18,31 @@ export const checkCancellationEligibility = async (
     throw createError("Invalid booking ID");
   }
 
-  // 2. Fetch customer's booking
-  const booking = await findBookingForCancellation(
-    bookingId,
-    userId
-  );
+  const booking = await findBookingForCancellation(bookingId, userId);
 
   if (!booking) {
     throw createError("Booking not found", 404);
   }
 
-  const status = booking.statusId?.name;
-
-  // 3. Validate booking status
   if (booking.statusId?.type !== STATUS_TYPES.BOOKING) {
     throw createError("Invalid booking status", 409);
   }
 
-  let eligible = true;
-  let reason = "Booking can be cancelled";
-
-  // 4. Check status
-  if (status === "CANCELLED") {
-    eligible = false;
-    reason = "Booking is already cancelled";
-  } else if (status === "COMPLETED") {
-    eligible = false;
-    reason = "Completed booking cannot be cancelled";
-  } else if (!["PENDING", "PENDING_BARBER_APPROVAL", "CONFIRMED"].includes(status)) {
-    eligible = false;
-    reason = "Booking cannot be cancelled in its current status";
-  }
-
-  // 5. Check appointment start time
-  const date = booking.bookingDate
-    .toISOString()
-    .slice(0, 10);
-
-  const appointmentStart = new Date(
-    `${date}T${booking.startTime}:00+05:00`
-  );
-
-  if (eligible && appointmentStart <= new Date()) {
-    eligible = false;
-    reason = "Appointment has already started";
-  }
+  // Same decision the cancel action makes, so the two can never disagree.
+  const decision = evaluateCancellation(booking);
 
   return {
     bookingId: booking._id,
     appointmentCode: booking.appointmentCode,
-    status,
-    eligible,
-    reason,
+    status: decision.status,
+    eligible: decision.eligible,
+    // Why it cannot be cancelled (null when it can), e.g. RESCHEDULE_PENDING.
+    code: decision.code,
+    reason: decision.reason,
+    depositPaid: decision.depositPaid,
+    forfeitsDeposit: decision.forfeitsDeposit,
+    // True when cancelling now counts as a late cancel (60 minutes or less).
+    isLateCancel: decision.eligible && decision.isLateCancel,
     bookingDate: booking.bookingDate,
     startTime: booking.startTime,
   };
