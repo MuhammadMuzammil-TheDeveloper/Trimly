@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, TextInput, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StatusBar } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -6,7 +6,8 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 
 import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
-import bookingService from '../../../services/bookingService';
+import { customerAction, paymentOpen, actionError } from '../../../services/appointmentActions';
+import { accountId } from '../../../utils/noticeRoute';
 
 const ERROR = '#B33A3A';
 const money = (n) => `Rs ${Number(n || 0).toLocaleString('en-PK')}`;
@@ -49,6 +50,9 @@ const PaymentScreen = () => {
   const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.token);
 
+  const owner = useRef(route.params?.account || accountId(useAuthStore.getState().user)).current;
+  const locked = useRef(false);
+  const [uncertain, setUncertain] = useState(false);
   const booking = route.params?.booking;
   const bookingId = booking?._id || booking?.bookingId;
   const holdExpiresAt = booking?.holdExpiresAt;
@@ -77,7 +81,7 @@ const PaymentScreen = () => {
     return () => clearInterval(interval);
   }, [holdExpiresAt]);
 
-  const paymentExpired = remainingSeconds !== null && remainingSeconds <= 0;
+  const paymentExpired = !paymentOpen(booking) || (remainingSeconds !== null && remainingSeconds <= 0);
   const countdown =
     remainingSeconds === null
       ? '--:--'
@@ -110,33 +114,33 @@ const PaymentScreen = () => {
       return;
     }
 
-    const status = String(booking.status || booking.statusId?.name || '').toUpperCase();
-    if (status !== 'PENDING_CUSTOMER') {
-      Alert.alert('Payment Unavailable', 'Your booking is not waiting for payment. Please refresh your bookings.');
-      return;
-    }
-    if (paymentExpired) {
-      Alert.alert('Payment Time Expired', 'Your payment time has expired. Please check your bookings for the latest status.');
+    const current = () => navigation.isFocused() && accountId(useAuthStore.getState().user) === owner;
+    if (locked.current || !current()) return;
+    if (!paymentOpen(booking)) {
+      Alert.alert('Payment unavailable', 'Check the latest status in My Bookings.');
       return;
     }
     if (!validate()) return;
-
+    locked.current = true;
     setPaying(true);
+    setCardholder('');
+    setCardNumber('');
+    setExpiry('');
+    setCvv('');
     try {
-      const response = await bookingService.payForBooking(bookingId, token);
-      if (!response?.success) throw new Error(response?.message || 'Payment failed.');
-
-      const appointmentCode = response?.data?.appointmentCode;
-
-      // Do not retain demo card details.
-      setCardholder('');
-      setCardNumber('');
-      setExpiry('');
-      setCvv('');
-
-      navigation.replace('BookingConfirmation', { bookingId, appointmentCode, booking });
+      const result = await customerAction(booking, owner, 'PAY', current);
+      if (current()) navigation.replace('BookingConfirmation', {
+        bookingId, appointmentCode: result.appointmentCode,
+      });
     } catch (error) {
-      Alert.alert('Payment Failed', error.response?.data?.message || error.message || 'Unable to complete payment. Please try again.');
+      if (current()) {
+        setUncertain(true);
+        Alert.alert('Check payment status', actionError(error) + ' Check My Bookings before paying again.', [
+          { text: 'My Bookings', onPress: () => {
+            if (current()) navigation.navigate('Customer', { screen: 'CustomerTabs', params: { screen: 'Bookings' } });
+          } },
+        ]);
+      }
     } finally {
       setPaying(false);
     }
@@ -208,7 +212,7 @@ const PaymentScreen = () => {
             <View style={styles.divider} />
             <Row label="Total" value={money(totalAmount)} />
             <Row label="Remaining at the salon" value={money(totalAmount - depositAmount)} />
-            <Row label="Deposit (30%)" value={money(depositAmount)} bold />
+            <Row label="Deposit" value={money(depositAmount)} bold />
           </View>
 
           {/* Card details */}
@@ -273,13 +277,13 @@ const PaymentScreen = () => {
 
         {/* Pay bar */}
         <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-          <TouchableOpacity style={[styles.payButton, (paying || paymentExpired) && styles.disabled]} onPress={handlePayment} disabled={paying || paymentExpired} activeOpacity={0.85}>
+          <TouchableOpacity style={[styles.payButton, (paying || uncertain || paymentExpired) && styles.disabled]} onPress={handlePayment} disabled={paying || uncertain || paymentExpired} activeOpacity={0.85}>
             {paying ? (
               <ActivityIndicator color={Colors.accent} />
             ) : (
               <>
                 <Ionicons name="lock-closed" size={16} color={Colors.accent} />
-                <Text style={styles.payText}>{paymentExpired ? 'Payment expired' : `Pay ${money(depositAmount)}`}</Text>
+                <Text style={styles.payText}>{uncertain ? 'Check My Bookings' : paymentExpired ? 'Payment expired' : `Pay ${money(depositAmount)}`}</Text>
               </>
             )}
           </TouchableOpacity>

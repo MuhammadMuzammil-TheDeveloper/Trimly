@@ -197,7 +197,8 @@ const BookingReviewScreen = ({ navigation, route }) => {
 
       setBookingConfirmation({
         appointmentCode:
-          booking?.appointmentCode || 'Not available',
+          (booking?.statusId?.name || booking?.status) === 'CONFIRMED' && booking?.appointmentCode
+            ? booking.appointmentCode : 'Available after confirmation',
 
         status:
           booking?.status ||

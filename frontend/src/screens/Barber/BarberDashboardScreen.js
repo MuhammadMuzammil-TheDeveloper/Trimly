@@ -286,7 +286,9 @@ export default function BarberDashboardScreen({ navigation }) {
                 <TodayAppointmentCard
                   key={a._id || a.id}
                   appointment={a}
-                  onPress={() => navigation.navigate('AppointmentDetails', { appointmentId: a._id || a.id })}
+                  onPress={() => navigation.navigate('Appointments', {
+                    screen: 'AppointmentDetails', initial: false, params: { appointmentId: a._id || a.id },
+                  })}
                 />
               ))
             ) : (

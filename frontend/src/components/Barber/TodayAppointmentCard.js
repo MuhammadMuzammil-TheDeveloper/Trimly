@@ -92,7 +92,7 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
             </Text>
 
             <Text style={styles.appointmentCode}>
-              {appointment.appointmentCode || 'Appointment'}
+              {appointment._id ? 'Ref ' + String(appointment._id).slice(-8) : 'Appointment'}
             </Text>
           </View>
         </View>

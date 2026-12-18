@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     View,
     Text,
@@ -16,94 +16,64 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../../constants/Colors';
-import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
+import useBarberAction from '../../hooks/useBarberAction';
+import { actionError, atSalon, barberDetail } from '../../services/appointmentActions';
 import formatDuration from '../../utils/formatDuration';
 
 export default function ServiceInProgressScreen({ route, navigation }) {
     const { booking } = route.params;
-    console.log('Service booking:', JSON.stringify(booking, null, 2));
-    const {
-        startService,
-        completeService,
-        fetchAppointments,
-        actionId,
-    } = useBarberAppointmentsStore();
-
-    const isAlreadyInProgress =
-        booking.status === 'IN_PROGRESS' ||
-        booking.statusId?.name === 'IN_PROGRESS';
-
-    const [serviceStarted, setServiceStarted] = useState(
-        isAlreadyInProgress
-    );
-
+    const id = booking._id || booking.bookingId;
+    const { run, working: isBusy, owner, current } = useBarberAction(id);
+    const [detail, setDetail] = useState(null);
+    const [problem, setProblem] = useState('');
+    const [reload, setReload] = useState(0);
+    const [now, setNow] = useState(Date.now());
     const [customerPresent, setCustomerPresent] = useState(false);
-    const [starting, setStarting] = useState(false);
-    const [completing, setCompleting] = useState(false);
+    const serviceStarted = detail?.status === 'IN_PROGRESS';
+    const tooEarly = !(atSalon(detail?.date, detail?.startTime) <= now);
+    const locked = isBusy || (serviceStarted
+        ? !(Number.isFinite(detail.remainingAmount) && detail.remainingAmount >= 0)
+        : detail?.status !== 'CONFIRMED' || tooEarly || !customerPresent);
 
-    const isBusy =
-        starting || completing || actionId === booking._id;
+    useEffect(() => {
+        let active = true;
+        setDetail(null);
+        setProblem('');
+        setCustomerPresent(false);
+        barberDetail(id, owner).then(row => {
+            if (active) setDetail(row);
+        }).catch(error => {
+            if (active) setProblem(actionError(error));
+        });
+        const timer = setInterval(() => setNow(Date.now()), 1000);
+        return () => { active = false; clearInterval(timer); };
+    }, [id, owner, reload]);
 
-    const handleStart = async () => {
-        if (!customerPresent) {
-            Alert.alert(
-                'Confirmation Required',
-                'Please confirm that the customer is present.'
-            );
-            return;
-        }
-
-        setStarting(true);
-
-        const result = await startService(booking._id);
-
-        setStarting(false);
-
-        if (!result.success) {
-            Alert.alert(
-                'Error',
-                result.message || 'Could not start service.'
-            );
-            return;
-        }
-
-        setServiceStarted(true);
-
-        Alert.alert(
-            'Service Started',
-            'The service has started successfully.'
-        );
+    const handleStart = () => {
+        if (locked) return;
+        run('START', customerPresent, result => {
+            setDetail({ ...detail, ...result });
+            Alert.alert('Service started', result.message);
+        });
     };
 
-    const handleComplete = async () => {
-        setCompleting(true);
-
-        const result = await completeService(booking._id);
-
-        if (!result.success) {
-            setCompleting(false);
-
-            Alert.alert(
-                'Error',
-                result.message || 'Could not complete booking.'
-            );
-            return;
-        }
-
-        await fetchAppointments();
-
-        setCompleting(false);
-
-        Alert.alert(
-            'Service Completed',
-            'The booking has been completed successfully.',
-            [
-                {
-                    text: 'OK',
-                    onPress: () => navigation.goBack(),
-                },
-            ]
-        );
+    const handleComplete = () => {
+        if (locked) return;
+        const amount = detail.remainingAmount;
+        const finish = paid => {
+            if (!current()) return;
+            run('COMPLETE', { paid, amount }, result => {
+                setDetail(result);
+                Alert.alert('Service completed', result.message);
+                navigation.goBack();
+            });
+        };
+        Alert.alert('Did the customer pay PKR ' + amount + '?',
+            'Confirm the remaining balance paid at the salon. Unpaid visits earn no loyalty points.', [
+                { text: 'Back', style: 'cancel' },
+                { text: 'No, unpaid', onPress: () => finish(false) },
+                { text: 'Yes, paid', onPress: () => finish(true) },
+            ]);
     };
 
     const services =
@@ -114,7 +84,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
         booking.service?.name ||
         'Service';
 
-    const customer = booking.customer || {};
+    const customer = detail?.customer || booking.customer || {};
     const formatTime = (time) => {
         if (!time) return 'Not available';
 
@@ -170,13 +140,14 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                     />
 
                     <Text style={styles.statusTitle}>
-                        {serviceStarted
+                        {!detail ? 'Checking service' : detail.status !== 'CONFIRMED' && !serviceStarted
+                            ? detail.status.replace(/_/g, ' ') : serviceStarted
                             ? 'Service in Progress'
                             : 'Ready to Start?'}
                     </Text>
 
                     <Text style={styles.statusSubtitle}>
-                        {serviceStarted
+                        {!detail || (detail.status !== 'CONFIRMED' && !serviceStarted) ? 'Check the current appointment status below.' : serviceStarted
                             ? 'Complete the service when you are finished.'
                             : 'Confirm that the customer is physically present before starting.'}
                     </Text>
@@ -223,13 +194,13 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                     <DetailRow label="Service" value={services} />
 
                     <DetailRow
-                        label="Appointment"
-                        value={booking.appointmentCode || 'Not available'}
+                        label="Booking reference"
+                        value={String(id).slice(-8)}
                     />
 
                     <DetailRow
                         label="Time"
-                        value={formatTime(booking.startTime)}
+                        value={formatTime(detail?.startTime || booking.startTime)}
                     />
 
                     <DetailRow
@@ -243,8 +214,16 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                     />
                 </View>
 
-                {/* Customer Presence Confirmation */}
-                {!serviceStarted && (
+                <TouchableOpacity disabled={isBusy} onPress={() => setReload(r => r + 1)}>
+                    <Text style={{ marginVertical: 12 }}>
+                        {problem || (!detail ? 'Checking appointment...' : serviceStarted
+                            ? Number.isFinite(detail.remainingAmount) ? 'Balance: PKR ' + detail.remainingAmount : 'Balance unavailable'
+                            : detail.status !== 'CONFIRMED' ? 'Status: ' + detail.status
+                            : tooEarly ? 'Start available at ' + detail.date + ' ' + detail.startTime + ' PKT' : 'Customer arrival')}
+                        {'  -  Refresh'}
+                    </Text>
+                </TouchableOpacity>
+                {detail?.status === 'CONFIRMED' && (
                     <TouchableOpacity
                         style={styles.confirmationRow}
                         onPress={() =>
@@ -277,7 +256,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                 <TouchableOpacity
                     style={[
                         styles.completeButton,
-                        ((!serviceStarted && !customerPresent) || isBusy) &&
+                        locked &&
                         styles.disabled,
                     ]}
                     onPress={
@@ -285,10 +264,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                             ? handleComplete
                             : handleStart
                     }
-                    disabled={
-                        isBusy ||
-                        (!serviceStarted && !customerPresent)
-                    }
+                    disabled={locked}
                 >
                     {isBusy ? (
                         <ActivityIndicator color={Colors.primary} />

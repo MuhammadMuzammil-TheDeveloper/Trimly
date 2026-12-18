@@ -1,10 +1,11 @@
 const bookingEvents = [
   'RESCHEDULE_REQUESTED', 'RESCHEDULE_EXPIRED', 'RESCHEDULE_FAILED',
+  'BOOKING_ACCEPTED', 'BOOKING_NO_SHOW', 'BOOKING_COMPLETED',
   'BOOKING_CONFIRMED', 'APPOINTMENT_REMINDER_1H', 'QUEUE_PROMOTED',
   // A refused or lapsed request opens its current state without replaying a booking.
   'BOOKING_REJECTED', 'BOOKING_TIMEOUT', 'OFF_PEAK_REJECTED', 'OFF_PEAK_CANCELLED',
 ];
-const barberRequests = ['BOOKING_REQUEST', 'NEW_BOOKING_REQUEST', 'BOOKING_PENDING'];
+const barberRequests = ['OFF_PEAK_REQUEST', 'BOOKING_REQUEST', 'NEW_BOOKING_REQUEST', 'BOOKING_PENDING'];
 // In the same order RootNavigator uses to choose a home screen.
 const supportedRoles = ['SALON_OWNER', 'BARBER', 'CUSTOMER'];
 export const roleRoots = { Owner: 'SALON_OWNER', Barber: 'BARBER', Customer: 'CUSTOMER' };
@@ -63,7 +64,7 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
 
   if (role === 'BARBER') {
     return validBooking && barberRequests.includes(data.type)
-      ? ['Barber', { screen: 'BookingRequestDetails', initial: false, params: { bookingId } }]
+      ? ['Barber', { screen: 'BookingRequestDetails', initial: false, params: target }]
       : ['Barber', { screen: 'Notifications', initial: false }];
   }
   if (role === 'SALON_OWNER') return inboxRoute(role);

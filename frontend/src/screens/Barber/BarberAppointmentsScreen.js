@@ -163,7 +163,6 @@ export default function BarberAppointmentsScreen({ navigation }) {
     loading,
     actionId,
     fetchAppointments,
-    confirmAppointment,
   } = useBarberAppointmentsStore();
 
   const [tab, setTab] = useState('upcoming');
@@ -248,13 +247,14 @@ export default function BarberAppointmentsScreen({ navigation }) {
     let config = null;
 
     if (
+      item.status === 'PENDING_BARBER' ||
       item.status === 'PENDING' ||
       item.status === 'PENDING_BARBER_APPROVAL'
     ) {
       config = {
         icon: 'checkmark',
-        label: 'Confirm',
-        onPress: () => confirmAppointment(item._id),
+        label: 'Review request',
+        onPress: () => navigation.navigate('BookingRequestDetails', { bookingId: item._id }),
       };
     } else if (item.status === 'CONFIRMED') {
       config = {

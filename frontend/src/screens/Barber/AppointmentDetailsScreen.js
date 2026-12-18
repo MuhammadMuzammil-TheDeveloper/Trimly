@@ -7,15 +7,13 @@ import {
   TouchableOpacity,
   StyleSheet,
   StatusBar,
-  Alert,
-  ActivityIndicator,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../../constants/Colors';
-import useAuthStore from '../../store/useAuthStore';
+import AppointmentOptions from '../../components/Barber/AppointmentOptions';
 import useBarberStore from '../../store/useBarberStore';
 import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
 import formatDuration from '../../utils/formatDuration';
@@ -72,6 +70,8 @@ const getInitials = (name = '') =>
     .join('');
 
 const STATUS_LABELS = {
+  PENDING_CUSTOMER_RESCHEDULE: 'Awaiting customer response',
+  NO_SHOW: 'No-show',
   PENDING_BARBER: 'New Request',
   PENDING_BARBER_APPROVAL: 'New Request',
   PENDING_CUSTOMER: 'Waiting for Payment',
@@ -85,6 +85,8 @@ const STATUS_LABELS = {
 };
 
 const STATUS_COLORS = {
+  PENDING_CUSTOMER_RESCHEDULE: '#C18D4E',
+  NO_SHOW: Colors.error,
   PENDING_BARBER: '#C18D4E',
   PENDING_BARBER_APPROVAL: '#C18D4E',
   PENDING_CUSTOMER: '#C18D4E',
@@ -102,15 +104,9 @@ const STATUS_COLORS = {
 export default function AppointmentDetailsScreen({ navigation, route }) {
   const appointmentId = route?.params?.appointmentId;
 
-  const user = useAuthStore((s) => s.user);
   const dashboardAppointments = useBarberStore((s) => s.appointments);
 
-  const {
-    appointments,
-    actionId,
-    confirmAppointment,
-    _setStatus,
-  } = useBarberAppointmentsStore();
+  const appointments = useBarberAppointmentsStore(s => s.appointments);
 
   const base = useMemo(
     () =>
@@ -121,30 +117,15 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
     [appointments, dashboardAppointments, appointmentId, route?.params?.booking]
   );
 
-  const [localStatus, setLocalStatus] = useState(null);
-
   const status =
-    localStatus ||
     base?.statusId?.name ||
     base?.status?.name ||
     base?.status ||
     'UNKNOWN';
 
-  const busy = actionId === base?._id;
-
   const fetchAppointments = useBarberAppointmentsStore(
     (s) => s.fetchAppointments
   );
-
-  const baseStatus =
-    base?.statusId?.name ||
-    base?.status?.name ||
-    (typeof base?.status === 'string' ? base.status : null);
-
-  // A fresh status from the server replaces the optimistic local one
-  useEffect(() => {
-    setLocalStatus(null);
-  }, [baseStatus]);
 
   const isWaitingPayment =
     status === 'PENDING_CUSTOMER' || status === 'ACCEPTED';
@@ -174,14 +155,14 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
 
   // Keep checking while waiting, so a payment shows up on this screen
   useEffect(() => {
-    if (!isWaitingPayment) return undefined;
+    if (!isWaitingPayment && status !== 'PENDING_CUSTOMER_RESCHEDULE') return undefined;
 
     const poll = setInterval(() => {
       fetchAppointments();
     }, 15000);
 
     return () => clearInterval(poll);
-  }, [isWaitingPayment, fetchAppointments]);
+  }, [isWaitingPayment, status, fetchAppointments]);
 
   // One more check as soon as the timer ends
   useEffect(() => {
@@ -229,33 +210,6 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
 
   /* Actions */
 
-  const handleAccept = async () => {
-    try {
-      await confirmAppointment(base._id);
-      setLocalStatus('PENDING_CUSTOMER');
-    } catch (error) {
-      Alert.alert('Error', error.message || 'Unable to accept booking.');
-    }
-  };
-
-  const handleReject = () => {
-    Alert.alert(
-      'Reject Booking',
-      'Are you sure you want to reject this appointment?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Reject',
-          style: 'destructive',
-          onPress: () => {
-            _setStatus(base._id, 'REJECTED');
-            setLocalStatus('REJECTED');
-          },
-        },
-      ]
-    );
-  };
-
   const handleOpenService = () => {
     navigation.navigate('ServiceInProgress', {
       booking: {
@@ -276,27 +230,10 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
   const renderActions = () => {
     if (status === 'PENDING_BARBER' || status === 'PENDING_BARBER_APPROVAL') {
       return (
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={styles.rejectButton}
-            onPress={handleReject}
-            disabled={busy}
-          >
-            <Text style={styles.rejectText}>Reject</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.primaryButton, busy && styles.disabled]}
-            onPress={handleAccept}
-            disabled={busy}
-          >
-            {busy ? (
-              <ActivityIndicator color={Colors.primary} />
-            ) : (
-              <Text style={styles.primaryText}>Accept Booking</Text>
-            )}
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity style={styles.primaryButton}
+          onPress={() => navigation.navigate('BookingRequestDetails', { bookingId: base._id })}>
+          <Text style={styles.primaryText}>Review request</Text>
+        </TouchableOpacity>
       );
     }
 
@@ -566,14 +503,7 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
             value={branchName}
           />
 
-          {base.appointmentCode ? (
-            <InfoRow
-              icon="qr-code-outline"
-              label="Appointment Code"
-              value={base.appointmentCode}
-              highlight
-            />
-          ) : null}
+          <InfoRow icon="bookmark-outline" label="Booking reference" value={String(appointmentId).slice(-8)} />
         </View>
 
         {/* Services */}
@@ -624,6 +554,7 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
             </Text>
           </View>
         </View>
+        {status === 'CONFIRMED' && <AppointmentOptions id={appointmentId} key={appointmentId} />}
       </ScrollView>
 
       {/* Bottom Action */}

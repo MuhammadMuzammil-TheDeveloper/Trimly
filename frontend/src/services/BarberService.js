@@ -107,10 +107,10 @@ const barberService = {
     return response.data;
   },
 
-  completeBooking: async (bookingId, token) => {
+  completeBooking: async (bookingId, token, customerPaid) => {
     const response = await api.patch(
       `/api/bookings/${bookingId}/complete`,
-      {},
+      { customerPaid },
       authHeader(token)
     );
 
