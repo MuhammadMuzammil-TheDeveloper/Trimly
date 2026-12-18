@@ -291,7 +291,7 @@ A customer may hold one booking **or** queue entry at a time, with any barber, i
 
 A barber can ask a customer to move a paid appointment to another time, on the same day or any other date. A working-hours customer answers within 5 minutes; an off-peak customer can answer until 1 hour before the current appointment.
 
-The route is `PATCH /api/bookings/:bookingId/barber-reschedule` with `{ "newDate": "YYYY-MM-DD", "newStartTime": "HH:MM" }`. `newDate` is optional (default: the same day). The server calculates the end time: the appointment keeps its length, buffer included. The app must **not** send an end time.
+The route is `PATCH /api/bookings/:bookingId/barber-reschedule` with `{ "newDate": "YYYY-MM-DD", "newStartTime": "HH:MM", "reason": "..." }`. `newDate` is optional (default: the same day). **`reason` is required** (3 to 500 characters): it is stored on the booking (`rescheduleReason`, cleared when the customer answers), returned in the response and shown to the customer in the `RESCHEDULE_REQUESTED` notification (`data.reason`). Without it the route answers `400 VALIDATION_ERROR`. The server calculates the end time: the appointment keeps its length, buffer included. The app must **not** send an end time.
 
 **Rules for the barber's request**
 
@@ -445,8 +445,61 @@ Socket events:
 | Event | Room | When |
 | --- | --- | --- |
 | `booking:new-request` | `barber:<barberUserId>` | A new `PENDING_BARBER` booking was created. |
-| `new_notification` | `user:<userId>` | Queue moves and request results (types in section 5 and 13.3). Replaces `queue:promoted`, which was sent to a room nobody joined. |
+| `booking:status-changed` | `user:<userId>` | A booking changed status for that user (section 8A). Payload `{ bookingId, status, type? }`. |
+| `new_notification` | `user:<userId>` | Queue moves and request results (types in section 5, 8A and 13.3). Replaces `queue:promoted`, which was sent to a room nobody joined. |
 | `barber:break-started`, `barber:break-ended` | see section 11 | A break starts, ends early or is cancelled. |
+
+---
+
+## 8A. Booking notifications and live status (Implemented, phase 10)
+
+### 8A.1 New notifications
+
+Each is saved, sent live (`new_notification`) and pushed (Expo). They are sent once per booking and user, so repeating an action never sends a second one.
+
+| Type | To | When | Useful `data` |
+| --- | --- | --- | --- |
+| `BOOKING_ACCEPTED` | Customer | The barber accepted a timer-flow request: "pay the deposit of PKR X within 3 minutes". | `depositAmount`, `expiresAt` (the payment deadline) |
+| `BOOKING_REQUEST` | Barber | A new timer-flow request. Before phase 10 only the live card was sent, so a barber with the app in the background heard nothing during the 2-minute window. | `bookingId`, `startTime` |
+| `BOOKING_CANCELLED` | Barber | The customer cancelled: reason and "slot is free again". | `reason` (without the internal `LATE_CANCEL:` prefix), `isLateCancel` |
+| `BOOKING_NO_SHOW` | Customer | The barber marked a no-show: the deposit is not refunded. | `depositForfeited` |
+| `BOOKING_COMPLETED` | Customer | The visit is completed: points earned, or "PKR X is still unpaid, no points". | `pointsAwarded`, `remainingPaid`, `remainingAmount` |
+
+### 8A.2 Reasons are shown
+
+- `BOOKING_REJECTED` and `OFF_PEAK_REJECTED` now include the barber's reason ("Reason: ..."). It was required but never shown.
+- `RESCHEDULE_REQUESTED` includes the barber's reason (section 6).
+- `BOOKING_CANCELLED` includes the customer's reason.
+
+### 8A.3 Live event `booking:status-changed`
+
+The barber app already listened for this event ("planned backend event" in `BookingStatusToast.js`) but the backend never sent it. It is now sent to `user:<userId>` with `{ bookingId, status, type }` (`type` is the notification type behind it, missing when a service starts):
+
+| Status | Sent for |
+| --- | --- |
+| `PENDING_BARBER`, `PENDING_BARBER_APPROVAL` | `BOOKING_REQUEST`, `OFF_PEAK_REQUEST` (to the barber) |
+| `PENDING_CUSTOMER` | `BOOKING_ACCEPTED` (to the customer) |
+| `CONFIRMED` | `BOOKING_CONFIRMED` (both) |
+| `REJECTED` | `BOOKING_REJECTED`, `OFF_PEAK_REJECTED` (customer) |
+| `EXPIRED` | `BOOKING_TIMEOUT` (customer), `BOOKING_EXPIRED` (barber) |
+| `CANCELLED` | `BOOKING_CANCELLED` (barber), `OFF_PEAK_CANCELLED`, `RESCHEDULE_REJECTED` |
+| `PENDING_CUSTOMER_RESCHEDULE` | `RESCHEDULE_REQUESTED` (customer) |
+| `IN_PROGRESS` | a service started (both) |
+| `NO_SHOW`, `COMPLETED` | `BOOKING_NO_SHOW`, `BOOKING_COMPLETED` (customer) |
+
+Reschedule outcomes that put the booking back to `CONFIRMED` (accepted, expired, failed) do **not** send this event, because the barber toast treats `CONFIRMED` as "customer paid". They arrive as `new_notification` types `RESCHEDULE_ACCEPTED`, `RESCHEDULE_EXPIRED`, `RESCHEDULE_FAILED`; refresh the lists on those. The person who performs an action gets the answer in the HTTP response.
+
+### 8A.4 Push notifications were not being sent (found and fixed)
+
+The `pushTokens` field was removed from the user model by a merge on 2026-12-14. Mongoose silently ignores unknown fields, so since then **push tokens were not saved and no push notification was sent** (in-app and socket notifications were unaffected). The field is restored. Devices must register their token again on next launch (`POST /api/notifications/push-token`); tokens saved before 14 December are still in the database and work again.
+
+### 8A.5 Push token hygiene
+
+- When Expo answers `DeviceNotRegistered` for a token (app removed, permission off, new phone), the token is deleted from every account.
+- A token belongs to one account: registering it for a user removes it from any other user, so a booking's push cannot reach the next person signed in on the same phone.
+- Other Expo errors are only logged; delivery receipts are not read (they need a separate job).
+
+Not covered: notifications to salon owners (none exist yet), a barber reminder before the appointment, WhatsApp (FYP-2, not verified).
 
 ---
 
@@ -486,7 +539,7 @@ Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and dis
 | `PATCH` | `/api/bookings/:bookingId/accept` | Accept (starts the 3-minute payment hold). |
 | `PATCH` | `/api/bookings/:bookingId/reject` | Reject with a reason (min. 3 characters). |
 | `PATCH` | `/api/bookings/:bookingId/off-peak-respond` | Off-peak accept or reject (same as accept and reject). |
-| `PATCH` | `/api/bookings/:bookingId/barber-reschedule` | Propose a new time. |
+| `PATCH` | `/api/bookings/:bookingId/barber-reschedule` | Propose a new time (`newStartTime`, optional `newDate`, required `reason`). |
 | `PATCH` | `/api/bookings/:bookingId/start` | Start the service (`customerPresent: true`), not before the appointment time. Returns `remainingAmount`. |
 | `PATCH` | `/api/bookings/:bookingId/complete` | Complete the service. Body `{ customerPaid: boolean }` is required (did the customer pay the rest?). |
 | `PATCH` | `/api/bookings/:bookingId/no-show` | Mark no-show, from 10 minutes after the start time. The deposit is forfeited. |
@@ -525,8 +578,8 @@ Every phase follows the same steps: read the code and report gaps, agree the rul
 | 7 | Barber reschedule (any date, same rules as a new booking, held times, refund on reject) | Done |
 | 8 | Cancellation and refunds (paid deposit forfeited on customer cancel, late-cancel tag, one policy function) | Done |
 | 9 | Payment and confirmation (deposit payment record at pay time, idempotent pay, start and no-show timing, remaining cash at completion) | Done |
-| 10 | Notifications for booking events (socket, push, in-app, WhatsApp) | **Next** |
-| 11 | Substitute barber (rules to be agreed before any code) | Pending |
+| 10 | Notifications for booking events (accepted, request push, cancelled, no-show, completed, reasons, live status event, push token repair) | Done |
+| 11 | Substitute barber (rules to be agreed before any code) | **Next** |
 | 12 | Full-lifecycle automated tests and final frontend checklist for Zain | Pending |
 
 ### Frontend impact (draft, finalised when the backend work is done)
@@ -699,6 +752,14 @@ Tested once, after all backend phases are done.
 | 45 | Complete it and answer "Yes, the customer paid". | Completed; the customer earns loyalty points. | `PATCH /api/bookings/:bookingId/complete`<br>`GET /api/customer/me/loyalty` |
 | 46 | Complete another and answer "No". | Completed with the unpaid amount shown; no points. | `PATCH /api/bookings/:bookingId/complete` |
 | 47 | Mark a no-show before 10 minutes past the start, then after. | Refused with the time, then allowed; the customer loses the deposit. | `PATCH /api/bookings/:bookingId/no-show` |
+| 48 | Barber accepts a request while the customer's app is in the background. | The customer gets a push "pay the deposit within 3 minutes". Tapping it opens the payment screen. | `PATCH /api/bookings/:bookingId/accept`<br>`GET /api/notifications` |
+| 49 | A customer requests a slot while the barber's app is in the background. | The barber gets a push within seconds (2-minute window). | `POST /api/bookings` |
+| 50 | The customer cancels a confirmed booking. | The barber gets "Booking cancelled" with the reason, and the bookings list refreshes. | `PATCH /api/bookings/:bookingId/cancel` |
+| 51 | The barber marks a no-show; then completes another visit (paid, then unpaid). | The customer gets the no-show notice, then the "points earned" or "PKR X still unpaid" notice. | `PATCH /api/bookings/:bookingId/no-show`<br>`PATCH /api/bookings/:bookingId/complete` |
+| 52 | The barber rejects a request with a reason. | The customer's notification shows "Reason: ...". | `PATCH /api/bookings/:bookingId/reject` |
+| 53 | The barber proposes a new time without a reason, then with one. | 400 without it; with it the customer's notification shows the reason. | `PATCH /api/bookings/:bookingId/barber-reschedule` |
+| 54 | While the barber has the app open, the customer pays. | The "customer paid" toast appears and the list refreshes without pulling. | socket `booking:status-changed` |
+| 55 | Sign in on a phone, sign out, sign in as someone else, create a booking for the first user. | The push goes to the first user's devices only. | `POST /api/notifications/push-token` |
 
 Booking a later break, cancelling, ending early and the greyed break slots need the work in 13.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
 
@@ -737,12 +798,16 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | Payment screen: send nothing (works as before) or `paymentMethod` (`JAZZCASH` / `EASYPAISA`) if a choice is shown. Treat `alreadyPaid: true` as success. Read `data.error.code` for `TIMER_EXPIRED`, `INVALID_STATE` (status is now 409). | Ready | `PATCH /api/bookings/:bookingId/pay` |
 | Barber: **Complete must ask "Did the customer pay PKR X?"** (X = `remainingAmount` from the start response or the request details) with Yes / No, and send `{ customerPaid: true | false }`. Completing without it now fails with 400. Show the returned message (unpaid amount, no points). | Ready | `PATCH /api/bookings/:bookingId/start`<br>`PATCH /api/bookings/:bookingId/complete` |
 | Barber: show the server message for `TOO_EARLY_TO_START` and `TOO_EARLY_FOR_NO_SHOW` (`details.startsAt` / `details.allowedAt`); disable Start before the appointment time and No-show until 10 minutes after it. | Ready | `PATCH /api/bookings/:bookingId/start`<br>`PATCH /api/bookings/:bookingId/no-show` |
+| **Re-register the push token on app start** (`POST /api/notifications/push-token`): push tokens were not stored from 14 December until this fix, so every device must register again. | Ready | `POST /api/notifications/push-token` |
+| Handle notification types `BOOKING_ACCEPTED` (open the payment screen, countdown to `data.expiresAt`), `BOOKING_CANCELLED`, `BOOKING_NO_SHOW`, `BOOKING_COMPLETED` on tap. | Ready | `GET /api/notifications`<br>socket `new_notification` |
+| Listen to `booking:status-changed` (`{ bookingId, status, type }`) on both apps and refresh the booking lists. Do not show the "paid" toast for it unless `status` is `CONFIRMED`. | Ready | socket `booking:status-changed` |
+| Barber reschedule form: add a required **reason** field. Customer reschedule screen: show `data.reason` from the `RESCHEDULE_REQUESTED` notification. Rejection and off-peak rejection notifications now include the barber's reason in `message`. | Ready | `PATCH /api/bookings/:bookingId/barber-reschedule`<br>`GET /api/notifications` |
 | Customer "Cancel booking" button with a confirmation that shows the deposit warning (`forfeitedAmount`, `isLateCancel`) from `calculate-refund` and a required reason field. Hide or disable it when `eligible` is false and show `reason` (for `RESCHEDULE_PENDING` show the Accept / Reject screen instead). | Ready | `GET /api/bookings/:bookingId/cancellation-eligibility`<br>`GET /api/bookings/:bookingId/calculate-refund`<br>`PATCH /api/bookings/:bookingId/cancel` |
 | After a successful cancel, open the slot screen with `data.rebook` and show `data.message` (the deposit is not refunded when `depositForfeited` is true). Handle `ALREADY_STARTED`, `ALREADY_CANCELLED`, `RESCHEDULE_PENDING` from `data.error.code`. | Ready | `PATCH /api/bookings/:bookingId/cancel` |
 | Booking details after a cancel: show "Deposit not refunded" for `refundStatus: NOT_REFUNDABLE`, the amount for `PENDING` / `PROCESSED`. | Ready | `GET /api/bookings/:bookingId/refund-status`<br>`GET /api/bookings/:bookingId/cancellation-details` |
 | The customer cannot reschedule: show "Message the barber" (opens the booking chat) instead of a reschedule button. | Ready | `GET /api/chat/:bookingId/access` |
 | Customer screen for a barber's reschedule: show old and new date and time with a countdown to the deadline (`expiresAt`: 5 minutes, or hours away for an off-peak booking) and Accept / Reject buttons. Reject must say the appointment is cancelled and the deposit refunded. | Ready | `PATCH /api/bookings/:bookingId/respond-reschedule`<br>`GET /api/bookings/:bookingId` |
-| Barber: "Reschedule" action on a confirmed appointment with a date picker and a time picker (send `newDate` and `newStartTime` only; the server calculates the end). Show the server message for the refusal codes in section 6. | Ready | `PATCH /api/bookings/:bookingId/barber-reschedule` |
+| Barber: "Reschedule" action on a confirmed appointment with a date picker, a time picker and a **required reason field** (send `newDate`, `newStartTime` and `reason`; the server calculates the end). Show the server message for the refusal codes in section 6. | Ready | `PATCH /api/bookings/:bookingId/barber-reschedule` |
 | Handle notification types `RESCHEDULE_REQUESTED` (open the customer screen above), `RESCHEDULE_ACCEPTED`, `RESCHEDULE_REJECTED`, `RESCHEDULE_EXPIRED`, `RESCHEDULE_FAILED`. The first has `data.proposed` and `data.expiresAt`. | Ready | `GET /api/notifications`<br>socket `new_notification` |
 | Handle `RESCHEDULE_REQUEST_EXPIRED` and `RESCHEDULE_SLOT_UNAVAILABLE` on the customer's answer: show the message and reload the booking. | Ready | `PATCH /api/bookings/:bookingId/respond-reschedule` |
 | Slots with `canJoinQueue: true`: show "Already in progress, join queue" and send the normal booking request. The app now hides them. | Ready | `GET /api/customer/barbers/:barberId/available-slots`<br>`POST /api/bookings` |

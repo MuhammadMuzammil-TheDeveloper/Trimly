@@ -6,6 +6,13 @@ export const registerPushToken = async (
   token,
   platform
 ) => {
+  // A token belongs to one device, so one user. If another account was last
+  // signed in on this phone, take the token away from it.
+  await User.updateMany(
+    { _id: { $ne: userId }, "pushTokens.token": token },
+    { $pull: { pushTokens: { token } } }
+  );
+
   // Update platform if this token is already registered.
   const existing = await User.updateOne(
     {
@@ -35,6 +42,14 @@ export const registerPushToken = async (
         },
       },
     }
+  );
+};
+
+// For a token Expo reports as dead: nobody should keep it.
+export const removePushTokenEverywhere = async (token) => {
+  return User.updateMany(
+    { "pushTokens.token": token },
+    { $pull: { pushTokens: { token } } }
   );
 };
 

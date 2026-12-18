@@ -58,6 +58,7 @@ export const notifyBookingConfirmed = async (booking) => {
 
       if (result) {
         emitNotification(result);
+        emitStatusChange(result.userId, result.bookingId, result.type);
         await sendExpoPushNotification(result);
       }
     }
@@ -223,6 +224,7 @@ const sendNow = async (userId, bookingId, type, title, message, data) => {
     const plain = notification.toObject();
     try {
       emitNotification(plain);
+      emitStatusChange(userId, bookingId, type);
     } catch (socketError) {
       console.error("Notification socket error:", socketError.message);
     }
@@ -266,13 +268,13 @@ const queueData = async (entry) => ({
   rebook: await getRebookInfo(entry),
 });
 
-export const notifyOffPeakRejected = async (booking) =>
+export const notifyOffPeakRejected = async (booking, reason) =>
   sendNow(
     booking.customerId,
     booking._id,
     "OFF_PEAK_REJECTED",
     "Booking rejected",
-    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected. Your deposit will be refunded.`,
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected.${reasonText(reason ?? booking.cancelReason)} Your deposit will be refunded.`,
     await rebookData(booking),
   );
 
@@ -306,7 +308,7 @@ export const notifyBookingRejected = async (booking) =>
     booking._id,
     "BOOKING_REJECTED",
     "Booking rejected",
-    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected. Please choose another slot or barber.`,
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected.${reasonText(booking.cancelReason)} Please choose another slot or barber.`,
     await rebookData(booking),
   );
 
@@ -616,6 +618,7 @@ const sendRepeatable = async (userId, bookingId, type, title, message, data) => 
     const plain = saved.toObject();
     try {
       emitNotification(plain);
+      emitStatusChange(userId, bookingId, type);
     } catch (socketError) {
       console.error("Notification socket error:", socketError.message);
     }
@@ -636,6 +639,7 @@ const rescheduleData = (booking, extra = {}) => ({
     endTime: booking.rescheduleProposedEndTime,
   },
   expiresAt: booking.holdExpiresAt,
+  reason: booking.rescheduleReason ?? null,
   ...extra,
 });
 
@@ -657,7 +661,7 @@ export const notifyRescheduleRequested = (booking) =>
     booking._id,
     "RESCHEDULE_REQUESTED",
     "New time proposed",
-    `The barber asks to move your appointment from ${bookingDay(booking)} ${booking.startTime} to ${proposedDay(booking)} ${booking.rescheduleProposedStartTime}. ${answerBy(booking)} If you do not answer, your appointment stays as it is.`,
+    `The barber asks to move your appointment from ${bookingDay(booking)} ${booking.startTime} to ${proposedDay(booking)} ${booking.rescheduleProposedStartTime}.${reasonText(booking.rescheduleReason)} ${answerBy(booking)} If you do not answer, your appointment stays as it is.`,
     rescheduleData(booking),
   );
 
@@ -721,3 +725,112 @@ export const notifyRescheduleFailed = async (booking, reason) => {
     bookingData(booking),
   );
 };
+
+// ======================================
+// BOOKING EVENT NOTIFICATIONS AND LIVE STATUS
+// ======================================
+
+// " Reason: ..." for a message, or nothing when there is no reason.
+const reasonText = (reason) => {
+  const text = typeof reason === "string" ? reason.trim() : "";
+  return text ? ` Reason: ${text.replace(/\.+$/, "")}.` : "";
+};
+
+// The booking status a notification type stands for, sent live to the app as
+// "booking:status-changed" so lists and toasts refresh without polling.
+// Reschedule outcomes that return to CONFIRMED are left out on purpose: the
+// barber app shows a "paid" toast for CONFIRMED, and those already arrive as
+// new_notification.
+const STATUS_BY_TYPE = {
+  BOOKING_REQUEST: "PENDING_BARBER",
+  OFF_PEAK_REQUEST: "PENDING_BARBER_APPROVAL",
+  BOOKING_ACCEPTED: "PENDING_CUSTOMER",
+  BOOKING_CONFIRMED: "CONFIRMED",
+  BOOKING_REJECTED: "REJECTED",
+  OFF_PEAK_REJECTED: "REJECTED",
+  BOOKING_TIMEOUT: "EXPIRED",
+  BOOKING_EXPIRED: "EXPIRED",
+  OFF_PEAK_CANCELLED: "CANCELLED",
+  BOOKING_CANCELLED: "CANCELLED",
+  RESCHEDULE_REQUESTED: "PENDING_CUSTOMER_RESCHEDULE",
+  RESCHEDULE_REJECTED: "CANCELLED",
+  BOOKING_NO_SHOW: "NO_SHOW",
+  BOOKING_COMPLETED: "COMPLETED",
+};
+
+const emitStatus = (userId, bookingId, status, type = null) => {
+  try {
+    getIO()
+      .to(`user:${userId}`)
+      .emit("booking:status-changed", {
+        bookingId: String(bookingId),
+        status,
+        ...(type && { type }),
+      });
+  } catch (error) {
+    console.error("Booking status event error:", error.message);
+  }
+};
+
+const emitStatusChange = (userId, bookingId, type) => {
+  const status = STATUS_BY_TYPE[type];
+  if (status) emitStatus(userId, bookingId, status, type);
+};
+
+// For transitions that send no notification (a service starting).
+export const emitBookingStatusChanged = (booking, status) => {
+  for (const userId of getRecipients(booking)) {
+    emitStatus(userId, booking._id, status);
+  }
+};
+
+// The barber accepted: the customer has a few minutes to pay the deposit.
+export const notifyBookingAccepted = (booking) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_ACCEPTED",
+    "Booking accepted",
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was accepted. Please pay the deposit of PKR ${booking.depositAmount} within 3 minutes.`,
+    {
+      ...bookingData(booking),
+      depositAmount: booking.depositAmount,
+      expiresAt: booking.holdExpiresAt,
+    },
+  );
+
+// The customer cancelled. Pass the reason without the LATE_CANCEL prefix.
+export const notifyBookingCancelled = (booking, { reason, isLateCancel }) =>
+  sendNow(
+    booking.barberId,
+    booking._id,
+    "BOOKING_CANCELLED",
+    "Booking cancelled",
+    `The customer cancelled the appointment of ${bookingDay(booking)} at ${booking.startTime}.${reasonText(reason)} The slot is free again.`,
+    { ...bookingData(booking), reason, isLateCancel: Boolean(isLateCancel) },
+  );
+
+export const notifyBookingNoShow = (booking) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_NO_SHOW",
+    "Missed appointment",
+    `You did not show up for your appointment on ${bookingDay(booking)} at ${booking.startTime}, so the deposit of PKR ${booking.depositAmount} is not refunded.`,
+    { ...bookingData(booking), depositForfeited: true },
+  );
+
+export const notifyBookingCompleted = (
+  booking,
+  { pointsAwarded, remainingPaid, remainingAmount },
+) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_COMPLETED",
+    "Visit completed",
+    remainingPaid
+      ? `Thank you for visiting. You earned ${pointsAwarded} loyalty points.`
+      : `Your visit is completed. PKR ${remainingAmount} is still unpaid, so no loyalty points were added.`,
+    { ...bookingData(booking), pointsAwarded, remainingPaid, remainingAmount },
+  );

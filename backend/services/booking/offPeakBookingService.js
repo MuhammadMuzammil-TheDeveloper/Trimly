@@ -110,7 +110,7 @@ export const barberRespondToOffPeak = async (
       statusId: refundStatus._id,
     });
   }
-  await notifyOffPeakRejected(updated);
+  await notifyOffPeakRejected(updated, reason);
 
   return {
     bookingId: updated._id,

@@ -10,6 +10,7 @@ import { advanceQueue } from "./queuePromotionService.js";
 import { getRebookInfo } from "./rebookService.js";
 import { ensureDepositPayment } from "./depositPaymentService.js";
 import { evaluateCancellation } from "./cancellationPolicy.js";
+import { notifyBookingCancelled } from "../notification/notificationService.js";
 
 const createError = (message, statusCode = 400, code = null) => {
   const error = new Error(message);
@@ -90,6 +91,11 @@ export const cancelBooking = async (userId, bookingId, payload = {}) => {
   }
 
   await advanceQueue(booking.barberId);
+
+  await notifyBookingCancelled(booking, {
+    reason,
+    isLateCancel: decision.isLateCancel,
+  });
 
   return {
     bookingId: updatedBooking._id,

@@ -66,6 +66,8 @@ const bookingSchema = new mongoose.Schema(
     remainingAmount: { type: Number, default: null },
     // A barber's reschedule proposal, kept until the customer answers.
     rescheduleProposedDate: { type: Date, default: null },
+    // Why the barber asked to move the appointment (shown to the customer).
+    rescheduleReason: { type: String, default: null },
     rescheduleProposedStartTime: { type: String, default: null },
     rescheduleProposedEndTime: { type: String, default: null },
     holdExpiresAt: {

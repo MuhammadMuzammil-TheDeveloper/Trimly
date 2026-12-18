@@ -27,7 +27,10 @@ import {
   processBarberQueue,
   releaseExpiredHolds,
 } from "./queuePromotionService.js";
-import { emitNewBookingRequest } from "../notification/notificationService.js";
+import {
+  emitNewBookingRequest,
+  notifyBookingRequest,
+} from "../notification/notificationService.js";
 import { addToQueue } from "./queueService.js";
 import { withLock } from "../../utils/keyedLock.js";
 
@@ -383,6 +386,8 @@ const createRequest = async (customerId, payload) => {
   }
 
   await emitNewBookingRequest(booking);
+  // Also saved and pushed, so a barber whose app is in the background still hears.
+  await notifyBookingRequest(booking);
 
   return {
     bookingId: booking._id,

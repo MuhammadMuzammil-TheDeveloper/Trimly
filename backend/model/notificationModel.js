@@ -40,6 +40,14 @@ const notificationSchema = new mongoose.Schema(
         "RESCHEDULE_REJECTED",
         "RESCHEDULE_EXPIRED",
         "RESCHEDULE_FAILED",
+        // Sent to the customer when the barber accepts: pay the deposit in time.
+        "BOOKING_ACCEPTED",
+        // Sent to the barber when the customer cancels.
+        "BOOKING_CANCELLED",
+        // Sent to the customer when the barber marks a no-show.
+        "BOOKING_NO_SHOW",
+        // Sent to the customer when the service is completed.
+        "BOOKING_COMPLETED",
       ],
       required: true,
     },

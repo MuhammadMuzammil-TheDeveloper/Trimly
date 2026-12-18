@@ -51,6 +51,13 @@ export const barberRescheduleSchema = Joi.object({
     .pattern(/^\d{4}-\d{2}-\d{2}$/)
     .messages({ "string.pattern.base": "newDate must be YYYY-MM-DD" }),
   newStartTime: Joi.string().pattern(timePattern).required(),
+  // Shown to the customer with the new time.
+  reason: Joi.string()
+    .trim()
+    .min(3)
+    .max(500)
+    .required()
+    .messages({ "any.required": "Please say why the appointment must move" }),
 });
 
 export const respondRescheduleSchema = Joi.object({

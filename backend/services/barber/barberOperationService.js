@@ -10,6 +10,11 @@ import {
   ensureRemainingPayment,
 } from "../booking/depositPaymentService.js";
 import { NO_SHOW_GRACE_MINUTES } from "../../config/bookingRules.js";
+import {
+  emitBookingStatusChanged,
+  notifyBookingNoShow,
+  notifyBookingCompleted,
+} from "../notification/notificationService.js";
 
 const roundMoney = (value) => Math.round(value * 100) / 100;
 
@@ -73,6 +78,8 @@ const beginService = async (barberUserId, bookingId, customerPresent) => {
     bookingId,
     inProgressStatus._id,
   );
+
+  emitBookingStatusChanged(booking, "IN_PROGRESS");
 
   return {
     bookingId,
@@ -159,6 +166,12 @@ const finishService = async (barberUserId, bookingId, { customerPaid } = {}) => 
   // Chat becomes read-only: let both participants refresh their inbox.
   await emitChatStatusUpdated(booking._id, "COMPLETED");
 
+  await notifyBookingCompleted(booking, {
+    pointsAwarded: pointsEarned,
+    remainingPaid,
+    remainingAmount,
+  });
+
   // TODO: Trigger n8n webhook for review request (FYP-2)
 
   return {
@@ -204,6 +217,8 @@ export const markNoShow = async (barberUserId, bookingId) => {
     payment._id,
     "Customer did not show up",
   );
+
+  await notifyBookingNoShow(booking);
 
   return {
     bookingId,

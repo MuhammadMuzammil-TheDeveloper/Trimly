@@ -129,6 +129,31 @@ describe("barber reschedule", () => {
       expect(minutes).toBeLessThanOrEqual(5);
     });
 
+    it("keeps the barber's reason and shows it to the customer", async () => {
+      const booking = await makeBooking();
+
+      const result = await propose(booking, {
+        newDate: D2,
+        newStartTime: "14:00",
+        reason: "Barber has a family emergency",
+      });
+
+      expect(result.reason).toBe("Barber has a family emergency");
+      expect((await Booking.findById(booking._id)).rescheduleReason).toBe(
+        "Barber has a family emergency",
+      );
+      const note = await Notification.findOne({
+        userId: customerId,
+        type: "RESCHEDULE_REQUESTED",
+      });
+      expect(note.message).toMatch(/Reason: Barber has a family emergency\./);
+      expect(note.data.reason).toBe("Barber has a family emergency");
+
+      // The reason is cleared with the proposal once the customer answers.
+      await answer(booking, "ACCEPT");
+      expect((await Booking.findById(booking._id)).rescheduleReason).toBeNull();
+    });
+
     it("keeps the same day when no date is given", async () => {
       const booking = await makeBooking();
       const result = await propose(booking, { newStartTime: "15:00" });

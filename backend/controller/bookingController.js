@@ -535,11 +535,11 @@ export const barberRequestReschedule = async (req, res) => {
   try {
     const barberUserId = getAuthUserId(req);
     if (!barberUserId) return unauthorized(res);
-    const { newDate, newStartTime } = req.body;
+    const { newDate, newStartTime, reason } = req.body;
     const result = await barberRescheduleService.barberRescheduleRequest(
       barberUserId,
       req.params.bookingId,
-      { newDate, newStartTime },
+      { newDate, newStartTime, reason },
     );
     return res
       .status(200)

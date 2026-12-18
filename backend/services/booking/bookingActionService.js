@@ -4,6 +4,7 @@ import Status from "../../model/statusModel.js";
 import {
   notifyBookingConfirmed,
   notifyBookingRejected,
+  notifyBookingAccepted,
 } from "../notification/notificationService.js";
 import { advanceQueue, closeQueueForBooking } from "./queuePromotionService.js";
 import { barberRespondToOffPeak } from "./offPeakBookingService.js";
@@ -93,6 +94,8 @@ export const acceptBooking = async (barberUserId, bookingId) => {
   if (!updatedBooking) {
     throw new Error("INVALID_STATE");
   }
+
+  await notifyBookingAccepted(updatedBooking);
 
   return {
     bookingId: updatedBooking._id,

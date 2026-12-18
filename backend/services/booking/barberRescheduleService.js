@@ -57,6 +57,7 @@ const getStatus = async (name, type = "BOOKING") => {
 };
 
 const clearedProposal = {
+  rescheduleReason: null,
   rescheduleProposedDate: null,
   rescheduleProposedStartTime: null,
   rescheduleProposedEndTime: null,
@@ -169,7 +170,11 @@ const validateNewSlot = async ({ booking, date, startTime, leadMinutes }) => {
 // BARBER PROPOSES A NEW TIME
 // ==========================================
 
-const propose = async (barberUserId, bookingId, { newDate, newStartTime }) => {
+const propose = async (
+  barberUserId,
+  bookingId,
+  { newDate, newStartTime, reason },
+) => {
   const booking = await bookingRepository.findBookingByIdAndBarber(
     bookingId,
     barberUserId,
@@ -218,6 +223,7 @@ const propose = async (barberUserId, bookingId, { newDate, newStartTime }) => {
               RESCHEDULE_CUTOFF_MINUTES * 60000,
           )
         : new Date(Date.now() + RESCHEDULE_RESPONSE_MINUTES * 60000),
+      rescheduleReason: reason,
       rescheduleProposedDate: new Date(`${date}T00:00:00.000Z`),
       rescheduleProposedStartTime: newStartTime,
       rescheduleProposedEndTime: slot.endTime,
@@ -242,6 +248,7 @@ export const barberRescheduleRequest = async (
     message: "Reschedule request sent to the customer.",
     bookingId: updated._id,
     status: "PENDING_CUSTOMER_RESCHEDULE",
+    reason: updated.rescheduleReason,
     proposed: {
       date: dayOf(updated.rescheduleProposedDate),
       startTime: updated.rescheduleProposedStartTime,

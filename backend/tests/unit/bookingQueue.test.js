@@ -228,7 +228,8 @@ describe("moving the queue", () => {
     expect((await getMyQueueEntry(third)).position).toBe(1);
     expect(await noticesFor(first)).toEqual(["BOOKING_REJECTED"]);
     expect(await noticesFor(second)).toEqual(["QUEUE_PROMOTED"]);
-    expect(await noticesFor(barber.userId)).toEqual(["BOOKING_REQUEST"]);
+    // One for the first request and one for the customer moved up the queue.
+    expect(await noticesFor(barber.userId)).toEqual(["BOOKING_REQUEST", "BOOKING_REQUEST"]);
   });
 
   it("moves on when the barber does not answer in two minutes", async () => {

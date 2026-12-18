@@ -97,6 +97,26 @@ const userSchema = new mongoose.Schema(
       reviewedAt: { type: Date, default: null },
       rejectionReason: { type: String, default: null, maxlength: 500 },
     },
+    // Expo push tokens, one per device. The field was lost in a merge on
+    // 2026-12-14, which silently stopped tokens being saved (Mongoose drops
+    // unknown fields) and so stopped all push notifications.
+    pushTokens: [
+      {
+        token: {
+          type: String,
+          required: true,
+        },
+        platform: {
+          type: String,
+          enum: ["android", "ios"],
+          required: true,
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
     loyaltyPoints: {
       type: Number,
       default: 0,
