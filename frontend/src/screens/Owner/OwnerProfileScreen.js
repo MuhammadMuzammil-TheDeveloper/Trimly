@@ -22,6 +22,7 @@ import {
 
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
+import { supports } from '../../utils/featureFlags';
 
 const OwnerProfileScreen = () => {
   const navigation = useNavigation();
@@ -487,6 +488,30 @@ const OwnerProfileScreen = () => {
             </TouchableOpacity>
           </View>
         </View>
+
+        {/* My salons: applications and extra locations (salonOnboarding flag) */}
+        {supports('salonOnboarding') && (
+          <TouchableOpacity
+            style={styles.galleryCard}
+            onPress={() => navigation.navigate('OwnerApplications')}
+            accessibilityRole="button"
+            accessibilityLabel="My salons. Add another salon or check an application"
+            activeOpacity={0.8}
+          >
+            <View style={styles.galleryHeader}>
+              <View style={styles.galleryIconBox}>
+                <Ionicons name="storefront-outline" size={18} color={Colors.secondary} />
+              </View>
+              <View style={styles.galleryTextBox}>
+                <Text style={styles.galleryTitle}>My salons</Text>
+                <Text style={styles.gallerySubtitle}>
+                  Add another salon or check an application
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+            </View>
+          </TouchableOpacity>
+        )}
 
         {/* Logout */}
         <TouchableOpacity
