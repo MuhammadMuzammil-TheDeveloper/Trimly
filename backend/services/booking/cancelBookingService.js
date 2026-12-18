@@ -5,6 +5,7 @@ import {
   updateBookingCancellation,
 } from "../../repository/bookingRepository.js";
 import * as paymentRepository from "../../repository/paymentRepository.js";
+import * as refundRepository from "../../repository/refundRepository.js";
 import { STATUS_TYPES } from "../../config/status.js";
 import { advanceQueue } from "./queuePromotionService.js";
 import { getRebookInfo } from "./rebookService.js";
@@ -90,6 +91,22 @@ export const cancelBooking = async (userId, bookingId, payload = {}) => {
     );
   }
 
+  // The salon changed the barber and the customer cancelled in time: the whole
+  // deposit goes back.
+  if (decision.refundsDeposit) {
+    const payment = await ensureDepositPayment(booking);
+    const refundStatus = await findBookingStatus("PENDING", STATUS_TYPES.REFUND);
+    if (!refundStatus)
+      throw createError("PENDING refund status not found in database", 500);
+    await refundRepository.createRefund({
+      bookingId: booking._id,
+      paymentId: payment._id,
+      amount: booking.depositAmount,
+      reason: "Customer cancelled after the salon changed the barber",
+      statusId: refundStatus._id,
+    });
+  }
+
   await advanceQueue(booking.barberId);
 
   await notifyBookingCancelled(booking, {
@@ -105,6 +122,8 @@ export const cancelBooking = async (userId, bookingId, payload = {}) => {
     isLateCancel: decision.isLateCancel,
     depositForfeited: decision.forfeitsDeposit,
     forfeitedAmount: decision.forfeitsDeposit ? booking.depositAmount : 0,
+    depositRefunded: decision.refundsDeposit,
+    refundedAmount: decision.refundsDeposit ? booking.depositAmount : 0,
     // So the app can reopen the slot screen with the same selection.
     rebook: await getRebookInfo({
       barberId: booking.barberId,
@@ -116,6 +135,8 @@ export const cancelBooking = async (userId, bookingId, payload = {}) => {
     }),
     message: decision.forfeitsDeposit
       ? "Booking cancelled. Your deposit is not refunded."
-      : "Booking cancelled successfully",
+      : decision.refundsDeposit
+        ? "Booking cancelled. Your deposit will be refunded."
+        : "Booking cancelled successfully",
   };
 };

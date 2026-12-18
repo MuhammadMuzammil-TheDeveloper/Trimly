@@ -985,3 +985,62 @@ export const expireStaleHolds = async (barberUserId) => {
   }
   return changed;
 };
+
+// ==========================================
+// PHASE 11: SUBSTITUTE BARBER
+// ==========================================
+
+// Paid bookings that have not started and could be given to another barber.
+// `branchId` and `barberUserId` are optional filters.
+export const findSubstitutableBookings = async ({
+  branchId = null,
+  barberUserId = null,
+  fromDate,
+  toDate = null,
+}) => {
+  const statuses = await Status.find({
+    type: "BOOKING",
+    name: { $in: ["CONFIRMED", "PENDING_BARBER_APPROVAL"] },
+  }).select("_id");
+
+  const query = {
+    statusId: { $in: statuses.map((s) => s._id) },
+    bookingDate: toDate ? { $gte: fromDate, $lte: toDate } : { $gte: fromDate },
+    deletedAt: null,
+  };
+  if (branchId) query.branchId = branchId;
+  if (barberUserId) query.barberId = barberUserId;
+
+  return Booking.find(query)
+    .populate("statusId", "name type")
+    .populate("customerId", "name phone profilePhoto")
+    .populate("barberId", "name phone")
+    .sort({ bookingDate: 1, startTime: 1 })
+    .lean();
+};
+
+export const findBookingInBranchWithStatus = async (bookingId, branchId) => {
+  return Booking.findOne({ _id: bookingId, branchId, deletedAt: null })
+    .populate("statusId", "name type")
+    .populate("customerId", "name phone profilePhoto");
+};
+
+// How many visits this customer has completed with each barber.
+export const countCompletedVisitsByBarber = async (
+  customerId,
+  barberUserIds,
+  completedStatusId,
+) => {
+  const rows = await Booking.aggregate([
+    {
+      $match: {
+        customerId,
+        barberId: { $in: barberUserIds },
+        statusId: completedStatusId,
+        deletedAt: null,
+      },
+    },
+    { $group: { _id: "$barberId", visits: { $sum: 1 } } },
+  ]);
+  return Object.fromEntries(rows.map((r) => [String(r._id), r.visits]));
+};

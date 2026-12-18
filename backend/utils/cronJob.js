@@ -6,6 +6,7 @@ import Payment from "../model/paymentModel.js";
 import * as requestRepo from "../repository/scheduleUpdateRequestRepository.js";
 import { runQueueCycle } from "../services/booking/queuePromotionService.js";
 import { expireReschedules } from "../services/booking/barberRescheduleService.js";
+import { processUnassignedBookings } from "../services/booking/unassignedBookingService.js";
 import { notifyOffPeakCancelled } from "../services/notification/notificationService.js";
 
 export const startCronJobs = () => {
@@ -21,6 +22,16 @@ export const startCronJobs = () => {
       console.error("Queue cron error:", error);
     } finally {
       running = false;
+    }
+  });
+
+  // Paid bookings of a barber who cannot serve them: remind the owner, then
+  // cancel with a full refund 2 hours before the start.
+  cron.schedule("* * * * *", async () => {
+    try {
+      await processUnassignedBookings();
+    } catch (error) {
+      console.error("Unassigned bookings cron error:", error);
     }
   });
 

@@ -41,9 +41,13 @@ export const calculateRefund = async (userId, bookingId) => {
   }
 
   const forfeits = eligibility.eligible && eligibility.forfeitsDeposit;
+  const refunds = eligibility.eligible && eligibility.refundsDeposit;
 
   let reason = eligibility.reason;
-  if (forfeits) {
+  if (refunds) {
+    reason =
+      "The salon changed your barber, so your deposit is refunded if you cancel more than 1 hour before the appointment";
+  } else if (forfeits) {
     reason = "The deposit is non-refundable if you cancel";
   } else if (eligibility.eligible) {
     reason = "You have not paid the deposit yet, so nothing is charged";
@@ -59,8 +63,8 @@ export const calculateRefund = async (userId, bookingId) => {
     code: eligibility.code,
     depositPaid: eligibility.depositPaid,
     // Nothing comes back when a paid deposit is forfeited.
-    refundPercentage: 0,
-    estimatedRefundAmount: 0,
+    refundPercentage: refunds ? 100 : 0,
+    estimatedRefundAmount: refunds ? depositAmount : 0,
     forfeitedAmount: forfeits ? depositAmount : 0,
     isLateCancel: eligibility.isLateCancel,
     currency: "PKR",

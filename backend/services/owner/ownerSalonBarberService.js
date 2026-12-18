@@ -12,9 +12,11 @@ import * as statusRepository from "../../repository/statusRepository.js";
 import * as scheduleUpdateRequestRepository from "../../repository/scheduleUpdateRequestRepository.js";
 import { ROLES } from "../../config/role.js";
 import { isBranchApproved } from "../../config/branchVisibility.js";
+import { appointmentStartOf } from "../booking/cancellationPolicy.js";
+import { karachiDayStart } from "../booking/unassignedBookingService.js";
 
 // HELPER FUNCTION
-const verifyBranchOwnership = async (ownerId, branchId) => {
+export const verifyBranchOwnership = async (ownerId, branchId) => {
   const branch = await branchRepository.findBranchById(branchId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
   if (String(branch.ownerId) !== String(ownerId)) {
@@ -98,6 +100,22 @@ export const removeBarberFromSalon = async (
   // 3. Verify barber belongs to this owner's branch
   if (String(barberProfile.currentBranchId) !== String(branch._id)) {
     throw new Error("UNAUTHORIZED");
+  }
+
+  // 3b. A barber with upcoming paid bookings cannot be removed: the owner
+  // gives those bookings to another barber (or cancels them) first.
+  const now = new Date();
+  const upcoming = (
+    await bookingRepository.findSubstitutableBookings({
+      branchId: branch._id,
+      barberUserId: barberProfile.userId,
+      fromDate: karachiDayStart(now),
+    })
+  ).filter((booking) => appointmentStartOf(booking) > now);
+  if (upcoming.length > 0) {
+    const error = new Error("BARBER_HAS_UPCOMING_BOOKINGS");
+    error.details = { count: upcoming.length };
+    throw error;
   }
 
   // 4. Update Profile: set currentBranchId to null, update history
@@ -733,85 +751,6 @@ export const setBarberUnavailability = async (
       affectedBookings.length > 0
         ? `Barber marked unavailable. ${affectedBookings.length} existing booking(s) need substitution.`
         : "Barber marked unavailable with no conflicting bookings.",
-  };
-};
-
-export const substituteBarberBooking = async (
-  ownerId,
-  branchId,
-  { bookingId, substituteBarberProfileId },
-) => {
-  const branch = await verifyBranchOwnership(ownerId, branchId);
-
-  const subBarber = await barberProfileRepository.findBarberProfileById(
-    substituteBarberProfileId,
-  );
-  if (!subBarber) throw new Error("SUBSTITUTE_BARBER_NOT_FOUND");
-
-  if (
-    !subBarber.currentBranchId ||
-    String(subBarber.currentBranchId) !== String(branch._id)
-  ) {
-    throw new Error("UNAUTHORIZED");
-  }
-
-  // FIXED: Removed dynamic import, used repository
-  const targetBooking = await bookingRepository.findBookingByIdAndBranch(
-    bookingId,
-    branch._id,
-  );
-
-  if (!targetBooking) throw new Error("BOOKING_NOT_FOUND");
-
-  if (String(targetBooking.barberId) === String(subBarber.userId)) {
-    throw new Error("SAME_BARBER");
-  }
-
-  // Check if substitute barber is unavailable on that booking date
-  const bDate = new Date(targetBooking.bookingDate);
-  if (
-    subBarber.unavailableFrom &&
-    subBarber.unavailableTo &&
-    bDate >= new Date(subBarber.unavailableFrom) &&
-    bDate <= new Date(subBarber.unavailableTo)
-  ) {
-    throw new Error("SUBSTITUTE_BARBER_UNAVAILABLE");
-  }
-
-  // Check time slot conflict on substitute barber
-  const dateEnd = new Date(bDate.getTime() + 24 * 60 * 60 * 1000);
-  const conflicts = await bookingRepository.findOverlappingBookings({
-    barberUserId: subBarber.userId,
-    dateStart: bDate,
-    dateEnd,
-    startTime: targetBooking.startTime,
-    endTime: targetBooking.endTime,
-  });
-
-  const hasConflict = conflicts.some((c) =>
-    [
-      "CONFIRMED",
-      "IN_PROGRESS",
-      "PENDING_BARBER",
-      "PENDING_CUSTOMER",
-      "PENDING_BARBER_APPROVAL",
-      "PENDING_CUSTOMER_RESCHEDULE",
-    ].includes(c.statusId?.name),
-  );
-
-  if (hasConflict) {
-    throw new Error("SUBSTITUTE_SLOT_CONFLICT");
-  }
-
-  const updatedBooking = await bookingRepository.reassignBookingBarber(
-    bookingId,
-    branch._id,
-    subBarber.userId,
-  );
-
-  return {
-    booking: updatedBooking,
-    message: "Booking successfully reassigned to substitute barber.",
   };
 };
 

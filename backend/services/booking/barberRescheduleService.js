@@ -66,7 +66,13 @@ const clearedProposal = {
 // Applies the same rules as a new booking (working day and hours, breaks,
 // leave, other bookings) to a proposed time. The appointment keeps its length,
 // including the cleanup buffer. Returns the new end time.
-const validateNewSlot = async ({ booking, date, startTime, leadMinutes }) => {
+const validateNewSlot = async ({
+  booking,
+  date,
+  startTime,
+  leadMinutes,
+  barberUserId = booking.barberId,
+}) => {
   if (
     typeof date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
@@ -94,7 +100,7 @@ const validateNewSlot = async ({ booking, date, startTime, leadMinutes }) => {
   if (end > 24 * 60) throw slotError("INVALID_BOOKING_DURATION");
 
   const barber = await barberProfileRepository.findProfileByUserId(
-    booking.barberId,
+    barberUserId,
   );
   if (!barber) throw slotError("BARBER_NOT_FOUND");
 
@@ -150,7 +156,7 @@ const validateNewSlot = async ({ booking, date, startTime, leadMinutes }) => {
   const startTimeText = startTime;
   const endTime = toTime(end);
   const overlapping = await bookingRepository.findOverlappingBookings({
-    barberUserId: booking.barberId,
+    barberUserId,
     dateStart,
     dateEnd: new Date(dateStart.getTime() + 24 * 60 * 60 * 1000),
     startTime: startTimeText,
@@ -164,6 +170,24 @@ const validateNewSlot = async ({ booking, date, startTime, leadMinutes }) => {
   if (taken) throw slotError("NEW_SLOT_NOT_AVAILABLE");
 
   return { endTime, exceedsWorkingHours: serviceEnd > closes };
+};
+
+// Can this barber take the booking at its current date and time? Same rules as
+// a new booking. Used when the owner substitutes the barber (phase 11).
+export const checkSlotForBarber = async (booking, barberUserId) => {
+  try {
+    const slot = await validateNewSlot({
+      booking,
+      date: dayOf(booking.bookingDate),
+      startTime: booking.startTime,
+      leadMinutes: 0,
+      barberUserId,
+    });
+    return { ok: true, ...slot };
+  } catch (error) {
+    if (error.slotRule) return { ok: false, code: error.message };
+    throw error;
+  }
 };
 
 // ==========================================

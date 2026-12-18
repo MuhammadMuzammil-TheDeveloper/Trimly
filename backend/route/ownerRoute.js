@@ -17,6 +17,9 @@ import {
   GetServicePriceHistory,
   SetBarberUnavailability,
   SubstituteBarberBooking,
+  GetBookingsNeedingSubstitute,
+  GetSubstituteOptions,
+  OwnerCancelBooking,
   UpdateSalonPolicy,
   GetOwnerSalons,
   GetSalonStatistics,
@@ -77,6 +80,10 @@ import {
   ownerEditScheduleSchema,
   setBarberUnavailabilitySchema,
   substituteBookingSchema,
+  needsSubstituteQuerySchema,
+  substituteOptionsQuerySchema,
+  bookingIdParamSchema,
+  ownerCancelBookingSchema,
 } from "../validation/owner/barberManagementValidation.js";
 import { ownerStatisticsQuerySchema } from "../validation/statistics/statisticsValidation.js";
 import { listServicesQuerySchema, createServiceSchema, updateServiceSchema, serviceIdParamSchema} from "../validation/owner/ownerServiceValidation.js";
@@ -193,6 +200,29 @@ router.patch(
   "/bookings/substitute",
   validateBody(substituteBookingSchema),
   SubstituteBarberBooking,
+);
+
+// Paid bookings whose barber cannot serve them (unavailable, left the salon).
+router.get(
+  "/bookings/needs-substitute",
+  validateQuery(needsSubstituteQuerySchema),
+  GetBookingsNeedingSubstitute,
+);
+
+// Recommendation-style list of the barbers who can take one booking.
+router.get(
+  "/bookings/:bookingId/substitute-options",
+  validateParams(bookingIdParamSchema),
+  validateQuery(substituteOptionsQuerySchema),
+  GetSubstituteOptions,
+);
+
+// No substitute available: cancel the booking, the deposit is refunded.
+router.patch(
+  "/bookings/:bookingId/cancel",
+  validateParams(bookingIdParamSchema),
+  validateBody(ownerCancelBookingSchema),
+  OwnerCancelBooking,
 );
 
 // ==========================================

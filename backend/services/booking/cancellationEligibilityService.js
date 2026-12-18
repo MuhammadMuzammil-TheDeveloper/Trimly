@@ -41,6 +41,8 @@ export const checkCancellationEligibility = async (userId, bookingId) => {
     reason: decision.reason,
     depositPaid: decision.depositPaid,
     forfeitsDeposit: decision.forfeitsDeposit,
+    // True when the salon changed the barber and cancelling now refunds the deposit.
+    refundsDeposit: decision.refundsDeposit,
     // True when cancelling now counts as a late cancel (60 minutes or less).
     isLateCancel: decision.eligible && decision.isLateCancel,
     bookingDate: booking.bookingDate,

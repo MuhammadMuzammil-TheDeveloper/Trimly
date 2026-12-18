@@ -341,6 +341,7 @@ All three decisions (eligibility, estimate, cancel) come from one function (`can
 | --- | --- |
 | Deposit **not paid yet** (`PENDING_BARBER`, `PENDING_CUSTOMER`) | Cancel is allowed. Nothing is charged, nothing is forfeited. The slot is released. |
 | Deposit **paid** (`CONFIRMED`, or an off-peak booking in `PENDING_BARBER_APPROVAL`) | Cancel is allowed until the appointment starts. The **whole deposit is forfeited**, however early the customer cancels. No refund record is created. |
+| Deposit paid, but **the salon changed the barber** (section 7B), cancelled **more than 60 minutes** before the start | The **whole deposit is refunded** (a `Refund` record, status `PENDING`). Normal cancel, not a late cancel. |
 | 60 minutes or less before the start | The stored reason gets the prefix `LATE_CANCEL:`, which feeds the no-show risk score. Earlier cancels are normal cancels (the deposit is still forfeited if it was paid). |
 | `PENDING_CUSTOMER_RESCHEDULE` | **Cannot be cancelled** (`RESCHEDULE_PENDING`). The customer answers the barber's new time first; rejecting it cancels the booking and refunds the whole deposit (section 6). |
 | After the start time | Refused (`ALREADY_STARTED`). |
@@ -352,6 +353,9 @@ Who can end a paid booking, and what happens to the deposit:
 | Who and when | Deposit |
 | --- | --- |
 | Customer cancels (paid) | Forfeited |
+| Customer cancels (paid) after the salon changed the barber, more than 60 minutes before the start | Refunded in full |
+| Salon owner cancels a paid booking (no substitute found) | Refunded in full |
+| Nobody assigned a substitute 2 hours before the start (cron) | Refunded in full |
 | Barber rejects during the 2-minute window | Nothing was paid |
 | Barber rejects an off-peak booking | Refunded |
 | Barber does not answer an off-peak booking by 1 hour before the start (cron) | Refunded |
@@ -423,6 +427,49 @@ Not covered by this phase: reasons for barber and owner actions in the notificat
 - The 30% deposit is calculated in one place (`calculateDeposit`, `config/bookingRules.js`) and rounded to 2 decimals. Booking creation, the queue and the quote all use it, so the three always agree.
 - `Payment.kind` separates the app deposit (`DEPOSIT`) from the cash paid at the salon (`REMAINING`). The cancellation and refund code only reads the deposit.
 - Known limits: owner revenue statistics still add the full price of every completed booking, including unpaid remainders (`remainingPaid: false`). The `discountPercentage` set by discount suggestions is still not applied to prices (the remaining amount is total minus deposit). The lock behind "safe to repeat" is single-process.
+
+---
+
+## 7B. Substitute barber and salon cancellation (Implemented, phase 11)
+
+When a barber cannot serve their paid bookings (the owner marks them unavailable, or they leave the salon), the **owner decides**. There is no accept or reject step for the customer or the barbers.
+
+### 7B.1 The flow
+
+1. The owner marks a barber unavailable (`POST /api/owner/barbers/:barberProfileId/unavailability`). The response already lists the affected bookings. The same list is available at any time from `GET /api/owner/bookings/needs-substitute`. **The owner app must take the owner straight to this list** and must not let them continue until each booking is substituted or cancelled.
+2. For each booking, `GET /api/owner/bookings/:bookingId/substitute-options?branchId=` returns the other barbers of the salon as a recommendation list: barbers who are **free** at that date and time first (customer's earlier barbers, then higher rating and more reviews), each with a `why` list; the rest follow with `reasonCode` and `reason` (day off, outside working hours, on a break, on leave, unavailable that date, already booked). The same checks as a new booking apply. The weekly scheduled break is not checked (on hold).
+3. `PATCH /api/owner/bookings/substitute` with `{ branchId, bookingId, substituteBarberProfileId, reason }` (**reason required**, 3 to 500 characters). The booking is moved at once. It stays `CONFIRMED` (an unanswered off-peak booking becomes `CONFIRMED` as well). Price, services and deposit stay the same; no new payment.
+4. The booking chat follows the booking: the old barber leaves it, the new barber joins, the customer sees the new barber. Earlier messages stay in the thread.
+5. Notifications (sent again if the booking is substituted twice): customer `BOOKING_SUBSTITUTED` (new barber, reason, "you can cancel up to 1 hour before for a refund"), new barber `BOOKING_ASSIGNED`, old barber `BOOKING_REASSIGNED`.
+6. If the customer does not like it they cancel. More than 60 minutes before the start: **full refund**, normal `CANCELLED`. 60 minutes or less: late cancel, the deposit is forfeited, as in section 7. `GET .../cancellation-eligibility` and `refund-estimate` already return `refundsDeposit` and `refundPercentage: 100` in this case; `POST .../cancel` returns `depositRefunded` and `refundedAmount`. If the customer does nothing the booking stays confirmed (a no-show is handled as usual).
+7. The barbers cannot accept, reject or cancel a substitution.
+
+### 7B.2 No substitute: the owner cancels
+
+`PATCH /api/owner/bookings/:bookingId/cancel` with `{ branchId, reason }` (reason required). Status `CANCELLED`, the **whole deposit is refunded**, the customer gets `BOOKING_CANCELLED_BY_SALON` (the barber too).
+
+### 7B.3 Safety net: the owner does nothing
+
+A cron job (every minute) looks at upcoming paid bookings whose barber is marked unavailable on that day or is no longer in the salon:
+
+- **4 hours or less before the start:** the owner gets `SUBSTITUTE_NEEDED` once ("assign a substitute, or it is cancelled and refunded automatically at HH:MM").
+- **2 hours or less before the start:** the booking is cancelled, the deposit is refunded in full, the customer gets `BOOKING_CANCELLED_BY_SALON` and the owner `BOOKING_AUTO_CANCELLED`.
+
+If the owner marks a barber unavailable when the appointment is already less than 2 hours away, the booking is cancelled by the next cron run (within a minute). A booking already substituted is never touched.
+
+### 7B.4 Removing a barber
+
+`PATCH /api/owner/barbers/:barberProfileId/remove` is refused with `409 BARBER_HAS_UPCOMING_BOOKINGS` (`error.details.count`) while the barber has upcoming paid bookings. The owner lists them with `GET /api/owner/bookings/needs-substitute?branchId=&barberProfileId=` (every upcoming booking of that barber), substitutes or cancels each, then removes the barber. If a barber still ends up outside the salon (for example moved to another salon), the cron job above cancels their bookings.
+
+### 7B.5 Errors (owner routes)
+
+`BRANCH_NOT_FOUND` 404, `BOOKING_NOT_FOUND` 404, `SUBSTITUTE_BARBER_NOT_FOUND` 404, `UNAUTHORIZED` 403, `INVALID_STATE` 409 (the booking is not a paid, waiting booking), `ALREADY_STARTED` 409, `SAME_BARBER` 409, `SUBSTITUTE_BARBER_UNAVAILABLE` 409 (`error.details.reason` is the rule that failed, `error.message` says it in words), `SUBSTITUTE_SLOT_CONFLICT` 409 (someone took the slot a moment earlier). The old `branchId` problem is fixed: the substitute route did not accept `branchId`, so it could never be called.
+
+### 7B.6 Known limits
+
+- Notifications to the owner exist only for this flow so far.
+- Barbers do not get a reminder before an appointment (customer only).
+- Timer-flow bookings that are not paid yet (`PENDING_BARBER`, `PENDING_CUSTOMER`) are not substituted; they expire in minutes.
 
 ---
 
@@ -551,6 +598,15 @@ Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and dis
 
 Barber errors: `BOOKING_NOT_FOUND` (404), `INVALID_STATE` (400), `TIMER_EXPIRED` (400, the booking is moved to `EXPIRED`), `CUSTOMER_NOT_PRESENT` (400).
 
+### Owner (booking related, section 7B)
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/owner/bookings/needs-substitute?branchId=&barberProfileId=` | Bookings whose barber cannot serve them; with `barberProfileId`, every upcoming booking of that barber. |
+| `GET` | `/api/owner/bookings/:bookingId/substitute-options?branchId=` | Barbers who can take the booking, free ones first, with the reason for the others. |
+| `PATCH` | `/api/owner/bookings/substitute` | Give the booking to another barber (`branchId`, `bookingId`, `substituteBarberProfileId`, required `reason`). |
+| `PATCH` | `/api/owner/bookings/:bookingId/cancel` | Cancel a paid booking nobody can serve (`branchId`, required `reason`); full refund. |
+
 ---
 
 ## 10. Work queue (not yet documented in detail)
@@ -579,8 +635,8 @@ Every phase follows the same steps: read the code and report gaps, agree the rul
 | 8 | Cancellation and refunds (paid deposit forfeited on customer cancel, late-cancel tag, one policy function) | Done |
 | 9 | Payment and confirmation (deposit payment record at pay time, idempotent pay, start and no-show timing, remaining cash at completion) | Done |
 | 10 | Notifications for booking events (accepted, request push, cancelled, no-show, completed, reasons, live status event, push token repair) | Done |
-| 11 | Substitute barber (rules to be agreed before any code) | **Next** |
-| 12 | Full-lifecycle automated tests and final frontend checklist for Zain | Pending |
+| 11 | Substitute barber (owner assigns directly, owner cancel with refund, automatic cancel 2 hours before, barber removal guard) | Done |
+| 12 | Full-lifecycle automated tests and final frontend checklist for Zain | **Next** |
 
 ### Frontend impact (draft, finalised when the backend work is done)
 
@@ -760,6 +816,14 @@ Tested once, after all backend phases are done.
 | 53 | The barber proposes a new time without a reason, then with one. | 400 without it; with it the customer's notification shows the reason. | `PATCH /api/bookings/:bookingId/barber-reschedule` |
 | 54 | While the barber has the app open, the customer pays. | The "customer paid" toast appears and the list refreshes without pulling. | socket `booking:status-changed` |
 | 55 | Sign in on a phone, sign out, sign in as someone else, create a booking for the first user. | The push goes to the first user's devices only. | `POST /api/notifications/push-token` |
+| 56 | The owner marks a barber unavailable for a date that has bookings. | The response lists the bookings and the owner app goes to the "needs substitute" screen; the owner cannot leave it with bookings still unresolved. | `POST /api/owner/barbers/:barberProfileId/unavailability`<br>`GET /api/owner/bookings/needs-substitute` |
+| 57 | Open one of those bookings. | A list of the other barbers: free ones first with "why", the rest with the reason they cannot. | `GET /api/owner/bookings/:bookingId/substitute-options` |
+| 58 | Pick a barber and write a reason. | The booking moves at once and stays confirmed. The customer gets "Your barber was changed", the new barber "Booking assigned", the old barber "Booking moved". | `PATCH /api/owner/bookings/substitute` |
+| 59 | As the customer, open the chat of that booking. | The new barber is in it; the old barber no longer sees it. | chat endpoints |
+| 60 | As the customer, cancel that booking more than 1 hour before; then another one inside the last hour. | The first: refund, normal cancel (`depositRefunded: true`). The second: late cancel, no refund. The cancel screen shows the right text before confirming. | `GET .../cancellation-eligibility`<br>`GET .../refund-estimate`<br>`PATCH /api/bookings/:bookingId/cancel` |
+| 61 | The owner has no substitute and cancels the booking with a reason. | The customer gets "Booking cancelled by the salon" with a full refund. | `PATCH /api/owner/bookings/:bookingId/cancel` |
+| 62 | Leave a booking of an unavailable barber alone until 2 hours before. | The owner gets a reminder at 4 hours; at 2 hours the booking is cancelled and refunded automatically and the owner is told. | cron, `GET /api/notifications` |
+| 63 | Try to remove a barber who has upcoming bookings. | Refused with the number of bookings; after substituting them, removal works. | `PATCH /api/owner/barbers/:barberProfileId/remove` |
 
 Booking a later break, cancelling, ending early and the greyed break slots need the work in 13.3 first. Once built, test: a later break appears to customers immediately; cancelling it returns the minutes; a 30-minute service ending at the break start is bookable while a 45-minute one is greyed with the reason.
 
@@ -802,6 +866,9 @@ The owner break limit has no app screen yet. It is covered by `ownerBreakPolicy.
 | Handle notification types `BOOKING_ACCEPTED` (open the payment screen, countdown to `data.expiresAt`), `BOOKING_CANCELLED`, `BOOKING_NO_SHOW`, `BOOKING_COMPLETED` on tap. | Ready | `GET /api/notifications`<br>socket `new_notification` |
 | Listen to `booking:status-changed` (`{ bookingId, status, type }`) on both apps and refresh the booking lists. Do not show the "paid" toast for it unless `status` is `CONFIRMED`. | Ready | socket `booking:status-changed` |
 | Barber reschedule form: add a required **reason** field. Customer reschedule screen: show `data.reason` from the `RESCHEDULE_REQUESTED` notification. Rejection and off-peak rejection notifications now include the barber's reason in `message`. | Ready | `PATCH /api/bookings/:bookingId/barber-reschedule`<br>`GET /api/notifications` |
+| **Owner: substitute flow.** After "mark barber unavailable" go to a screen listing `GET /api/owner/bookings/needs-substitute`; each row opens the recommendation list (`substitute-options`), a reason field and a "Cancel booking" alternative. Do not let the owner leave the screen while bookings remain. Also open it from the barber remove flow with `barberProfileId` and show `BARBER_HAS_UPCOMING_BOOKINGS`. | Ready | `GET /api/owner/bookings/needs-substitute`<br>`GET /api/owner/bookings/:bookingId/substitute-options`<br>`PATCH /api/owner/bookings/substitute`<br>`PATCH /api/owner/bookings/:bookingId/cancel` |
+| Handle notification types `BOOKING_SUBSTITUTED` (customer: show the new barber and the "cancel up to 1 hour before for a refund" text), `BOOKING_ASSIGNED`, `BOOKING_REASSIGNED`, `BOOKING_CANCELLED_BY_SALON` (customer and barber), `SUBSTITUTE_NEEDED` and `BOOKING_AUTO_CANCELLED` (owner). | Ready | `GET /api/notifications`<br>socket `new_notification` |
+| Customer cancel screen: when `refundsDeposit` is true (eligibility) or `refundPercentage` is 100 (estimate), show "Your deposit will be refunded"; the cancel response has `depositRefunded` and `refundedAmount`. | Ready | `GET .../cancellation-eligibility`<br>`GET .../refund-estimate`<br>`PATCH /api/bookings/:bookingId/cancel` |
 | Customer "Cancel booking" button with a confirmation that shows the deposit warning (`forfeitedAmount`, `isLateCancel`) from `calculate-refund` and a required reason field. Hide or disable it when `eligible` is false and show `reason` (for `RESCHEDULE_PENDING` show the Accept / Reject screen instead). | Ready | `GET /api/bookings/:bookingId/cancellation-eligibility`<br>`GET /api/bookings/:bookingId/calculate-refund`<br>`PATCH /api/bookings/:bookingId/cancel` |
 | After a successful cancel, open the slot screen with `data.rebook` and show `data.message` (the deposit is not refunded when `depositForfeited` is true). Handle `ALREADY_STARTED`, `ALREADY_CANCELLED`, `RESCHEDULE_PENDING` from `data.error.code`. | Ready | `PATCH /api/bookings/:bookingId/cancel` |
 | Booking details after a cancel: show "Deposit not refunded" for `refundStatus: NOT_REFUNDABLE`, the amount for `PENDING` / `PROCESSED`. | Ready | `GET /api/bookings/:bookingId/refund-status`<br>`GET /api/bookings/:bookingId/cancellation-details` |

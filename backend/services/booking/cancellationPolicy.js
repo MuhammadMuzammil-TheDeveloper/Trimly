@@ -6,6 +6,8 @@
 // - Before the deposit is paid (the barber is still deciding, or the customer
 //   has not paid yet) nothing is charged and nothing is forfeited.
 // - Once the deposit is paid, cancelling forfeits it, whenever it happens.
+// - Exception: if the salon changed the barber (substitutedAt), cancelling
+//   more than 60 minutes before the start refunds the whole deposit.
 // - Cancelling 60 minutes or less before the start is a LATE_CANCEL, which
 //   feeds the no-show risk score. Earlier than that is a normal cancel.
 // - While the barber's new time is waiting for an answer, the customer must
@@ -43,6 +45,7 @@ export const evaluateCancellation = (booking, now = new Date()) => {
     reason: "",
     depositPaid,
     forfeitsDeposit: false,
+    refundsDeposit: false,
     isLateCancel: false,
     minutesToStart,
   };
@@ -72,11 +75,20 @@ export const evaluateCancellation = (booking, now = new Date()) => {
     return { ...result, code: "ALREADY_STARTED", reason: "Appointment has already started" };
   }
 
+  // The salon owner gave the booking to another barber: the customer did not
+  // choose that, so cancelling more than 60 minutes ahead refunds the deposit.
+  // Inside the last 60 minutes it is a late cancel like any other.
+  const refundsDeposit =
+    depositPaid &&
+    Boolean(booking.substitutedAt) &&
+    minutesToStart > LATE_CANCEL_MINUTES;
+
   return {
     ...result,
     eligible: true,
     reason: "Booking can be cancelled",
-    forfeitsDeposit: depositPaid,
+    forfeitsDeposit: depositPaid && !refundsDeposit,
+    refundsDeposit,
     isLateCancel: minutesToStart <= LATE_CANCEL_MINUTES,
   };
 };

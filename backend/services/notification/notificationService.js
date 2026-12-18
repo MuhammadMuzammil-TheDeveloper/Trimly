@@ -756,6 +756,8 @@ const STATUS_BY_TYPE = {
   RESCHEDULE_REJECTED: "CANCELLED",
   BOOKING_NO_SHOW: "NO_SHOW",
   BOOKING_COMPLETED: "COMPLETED",
+  BOOKING_CANCELLED_BY_SALON: "CANCELLED",
+  BOOKING_AUTO_CANCELLED: "CANCELLED",
 };
 
 const emitStatus = (userId, bookingId, status, type = null) => {
@@ -833,4 +835,95 @@ export const notifyBookingCompleted = (
       ? `Thank you for visiting. You earned ${pointsAwarded} loyalty points.`
       : `Your visit is completed. PKR ${remainingAmount} is still unpaid, so no loyalty points were added.`,
     { ...bookingData(booking), pointsAwarded, remainingPaid, remainingAmount },
+  );
+
+// ======================================
+// PHASE 11: SUBSTITUTE BARBER AND SALON CANCELLATION
+// ======================================
+
+const karachiClock = (date) =>
+  new Date(date.getTime() + 5 * 60 * 60 * 1000).toISOString().slice(11, 16);
+
+// To the customer: the salon gave the booking to another barber. They may
+// cancel for a full refund until 1 hour before the appointment.
+export const notifyBookingSubstituted = (booking, { barberName, reason }) =>
+  sendRepeatable(
+    booking.customerId,
+    booking._id,
+    "BOOKING_SUBSTITUTED",
+    "Your barber was changed",
+    `The salon changed your barber for ${bookingDay(booking)} at ${booking.startTime} to ${barberName}.${reasonText(reason)} Your appointment stays confirmed. If you prefer not to keep it, you can cancel up to 1 hour before the appointment and get your deposit back.`,
+    { ...bookingData(booking), barberName, reason: reason ?? null },
+  );
+
+// To the new barber.
+export const notifyBookingAssigned = (booking, { customerName, reason }) =>
+  sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "BOOKING_ASSIGNED",
+    "Booking assigned to you",
+    `The salon assigned you a booking for ${bookingDay(booking)} at ${booking.startTime}${customerName ? ` (${customerName})` : ""}.${reasonText(reason)}`,
+    { ...bookingData(booking), reason: reason ?? null },
+  );
+
+// To the barber who had the booking before.
+export const notifyBookingReassigned = (booking, previousBarberId, { reason }) =>
+  sendRepeatable(
+    previousBarberId,
+    booking._id,
+    "BOOKING_REASSIGNED",
+    "Booking moved to another barber",
+    `The salon moved your booking of ${bookingDay(booking)} at ${booking.startTime} to another barber.${reasonText(reason)}`,
+    { ...bookingData(booking), reason: reason ?? null },
+  );
+
+// To the customer (full refund) and the barber the booking was with.
+export const notifyBookingCancelledBySalon = async (booking, { reason }) => {
+  await sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_CANCELLED_BY_SALON",
+    "Booking cancelled by the salon",
+    `The salon had to cancel your appointment of ${bookingDay(booking)} at ${booking.startTime}.${reasonText(reason)} Your deposit of PKR ${booking.depositAmount} will be refunded in full.`,
+    {
+      ...bookingData(booking),
+      reason: reason ?? null,
+      refundedAmount: booking.depositAmount,
+    },
+  );
+  await sendNow(
+    booking.barberId,
+    booking._id,
+    "BOOKING_CANCELLED_BY_SALON",
+    "Booking cancelled by the salon",
+    `The salon cancelled the appointment of ${bookingDay(booking)} at ${booking.startTime}.${reasonText(reason)}`,
+    { ...bookingData(booking), reason: reason ?? null },
+  );
+};
+
+// To the owner: a booking still has no substitute and will be cancelled.
+export const notifySubstituteNeeded = (ownerId, booking, autoCancelAt) =>
+  sendNow(
+    ownerId,
+    booking._id,
+    "SUBSTITUTE_NEEDED",
+    "Booking needs a substitute barber",
+    `The booking of ${bookingDay(booking)} at ${booking.startTime} has no available barber. Assign a substitute, or it is cancelled and refunded automatically at ${karachiClock(autoCancelAt)}.`,
+    {
+      ...bookingData(booking),
+      barberId: String(booking.barberId),
+      autoCancelAt,
+    },
+  );
+
+// To the owner: the booking was cancelled by the system.
+export const notifyBookingAutoCancelled = (ownerId, booking) =>
+  sendNow(
+    ownerId,
+    booking._id,
+    "BOOKING_AUTO_CANCELLED",
+    "Booking cancelled automatically",
+    `The booking of ${bookingDay(booking)} at ${booking.startTime} had no available barber 2 hours before the start, so it was cancelled and the customer's deposit is refunded.`,
+    bookingData(booking),
   );

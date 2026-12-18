@@ -48,6 +48,16 @@ const notificationSchema = new mongoose.Schema(
         "BOOKING_NO_SHOW",
         // Sent to the customer when the service is completed.
         "BOOKING_COMPLETED",
+        // Phase 11: the salon owner changed the barber of a booking.
+        "BOOKING_SUBSTITUTED",
+        "BOOKING_ASSIGNED",
+        "BOOKING_REASSIGNED",
+        // The salon (owner, or the system for lack of a substitute) cancelled
+        // a paid booking; the whole deposit is refunded.
+        "BOOKING_CANCELLED_BY_SALON",
+        "BOOKING_AUTO_CANCELLED",
+        // Reminder to the owner: bookings still need a substitute barber.
+        "SUBSTITUTE_NEEDED",
       ],
       required: true,
     },

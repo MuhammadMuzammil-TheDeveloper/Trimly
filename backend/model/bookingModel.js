@@ -118,6 +118,15 @@ const bookingSchema = new mongoose.Schema(
       default: null,
       trim: true,
     },
+    // Set when the salon owner moved the booking to another barber. The
+    // customer may then cancel for a full refund until 1 hour before the start.
+    substitutedFromBarberId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    substitutedAt: { type: Date, default: null },
+    substituteReason: { type: String, default: null, trim: true },
     deletedAt: {
       type: Date,
       default: null,
