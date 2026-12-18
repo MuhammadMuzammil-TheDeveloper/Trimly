@@ -1,6 +1,8 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
+  AppState,
   ActivityIndicator,
   Pressable,
   ScrollView,
@@ -10,9 +12,27 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { useIsFocused } from '@react-navigation/native';
 import Colors from '../../../constants/Colors';
-import bookingService from '../../../services/bookingService';
+import bookingService, { slotOptions, rankBarbers } from '../../../services/bookingService';
 import useAuthStore from '../../../store/useAuthStore';
+import { getBarberSocket } from '../../../services/barberSocket';
+
+import { karachiDate } from '../../../utils/bookingUtils';
+
+const heading = barber => ({ available: 'Available', onBreak: 'On break', onLeave: 'On leave' })[barber.group];
+const canBook = barber => !!barber && barber.isAvailable === true && !barber.currentBreak;
+
+const availabilityLabel = barber => {
+  const info = barber.recommendation?.availability;
+  if (barber.currentBreak) return barber.currentBreak.endTime ? 'Back at ' + barber.currentBreak.endTime : 'On break';
+  if (barber.group === 'onLeave') {
+    const back = info?.backOn ? 'Back ' + info.backOn + (info.backAt ? ' at ' + info.backAt : '') : 'On leave';
+    return back + (canBook(barber) ? ' · Book ahead' : '');
+  }
+  if (!canBook(barber)) return 'Unavailable';
+  return info?.bookingFlow === 'OFF_PEAK' ? 'Off-peak · Barber confirms later' : 'Available';
+};
 
 const BookingDetailsScreen = ({ navigation, route }) => {
   const {
@@ -21,42 +41,22 @@ const BookingDetailsScreen = ({ navigation, route }) => {
     selectedServices = [],
     totalAmount,
     totalDuration,
+    preselectBarberId,
+    preselectDate,
   } = route.params || {};
+  // A rebooking suggestion is applied once, then the customer is in control.
+  const suggestion = React.useRef({ barberId: preselectBarberId, date: preselectDate });
 
   const token = useAuthStore((state) => state.token);
 
-  // const serviceIds = useMemo(
-  //   () =>
-  //     [
-  //       ...new Set(
-  //         selectedServices
-  //           .map((service) => service?._id || service?.id)
-  //           .filter(Boolean)
-  //       ),
-  //     ],
-  //   [selectedServices]
-  // );
-const serviceIds = useMemo(
-  () =>
-    [
-      ...new Set(
-        selectedServices
-          .map((service) => service?._id || service?.id)
-          .filter(Boolean)
-      ),
-    ],
-  [selectedServices]
-);
+  const serviceIds = useMemo(() => [...new Set(
+    selectedServices.map(service => service?._id || service?.id).filter(Boolean)
+  )], [selectedServices]);
+  const hasValidServices = serviceIds.length > 0 && serviceIds.length === selectedServices.length;
 
-const hasValidServices =
-  selectedServices.length > 0 &&
-  selectedServices.every((service) =>
-    Boolean(service?._id || service?.id)
-  );
-  // const hasValidServices =
-  //   selectedServices.length > 0 &&
-  //   serviceIds.length === selectedServices.length;
-
+  const [checkOtherDates, setCheckOtherDates] = useState(false);
+  const [canCheckQueue, setCanCheckQueue] = useState(false);
+  const [slotMessage, setSlotMessage] = useState('');
   const [barbers, setBarbers] = useState([]);
   const [selectedBarber, setSelectedBarber] = useState(null);
 
@@ -77,8 +77,58 @@ const hasValidServices =
   const selectedBarberId =
     selectedBarber?.barberProfileId || selectedBarber?._id;
 
+  const focused = useIsFocused();
+  const [refresh, setRefresh] = useState(0);
+  const retry = () => setRefresh(value => value + 1);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') retry();
+    });
+    return () => sub.remove();
+  }, []);
+
+  // A barber starting or ending a break changes what can be booked.
+  useEffect(() => {
+    if (!focused) return;
+    const socket = getBarberSocket?.();
+    if (!socket) return;
+    const onBreakChange = event => {
+      if (event?.branchId === branchId) retry();
+    };
+    socket.on('barber:break-started', onBreakChange);
+    socket.on('barber:break-ended', onBreakChange);
+    return () => {
+      socket.off('barber:break-started', onBreakChange);
+      socket.off('barber:break-ended', onBreakChange);
+    };
+  }, [focused, branchId, token]);
+
+  const remindingNow = React.useRef(false);
+  const [reminding, setReminding] = useState('');
+  const remindMe = async (barberId) => {
+    const current = () => token && useAuthStore.getState().token === token && navigation.isFocused();
+    if (remindingNow.current || !current()) return;
+    remindingNow.current = true;
+    setReminding(barberId);
+    try {
+      const response = await bookingService.remindWhenBreakEnds(barberId, token);
+      if (!current()) return;
+      if (response?.success !== true) throw new Error('not saved');
+      Alert.alert('Reminder set', response.message || 'We will notify you when the barber is back.');
+    } catch (error) {
+      if (!current()) return;
+      Alert.alert('Reminder not set', error.response?.data?.error?.message ||
+        error.response?.data?.message || 'Please refresh and try again.');
+      retry();
+    } finally {
+      remindingNow.current = false;
+      setReminding('');
+    }
+  };
+
   // Fetch barbers belonging to the selected salon.
   useEffect(() => {
+    if (!focused) return;
     let active = true;
 
     const fetchBarbers = async () => {
@@ -101,15 +151,29 @@ const hasValidServices =
 
         if (!active) return;
 
-        const barberList = Array.isArray(response)
+        const salonList = Array.isArray(response)
           ? response
-          : response?.barbers || [];
+          : response?.barbers;
+
+        // Recommendations only order the list; booking works without them.
+        let recommended = null;
+        try {
+          recommended = (await bookingService.getRecommendedBarbers?.(branchId, token))?.groups;
+        } catch { /* keep the salon order */ }
+        if (!active) return;
+
+        const barberList = rankBarbers(salonList, recommended, branchId);
 
         setBarbers(barberList);
 
         // Clear a selection if the barber is no longer returned.
         setSelectedBarber((current) => {
-          if (!current) return null;
+          if (!current) {
+            const wanted = suggestion.current?.barberId;
+            if (suggestion.current) suggestion.current.barberId = null;
+            return barberList.find(barber =>
+              wanted && (barber.barberProfileId || barber._id) === wanted && canBook(barber)) || null;
+          }
 
           const currentId =
             current.barberProfileId || current._id;
@@ -119,13 +183,13 @@ const hasValidServices =
               (barber.barberProfileId || barber._id) === currentId
           );
 
-          return updatedBarber || null;
+          return canBook(updatedBarber) ? updatedBarber : null;
         });
       } catch (error) {
         if (!active) return;
 
         setBarberError(
-          error.response?.data?.message ||
+          error.response?.data?.error?.message || error.response?.data?.message ||
             'Unable to load barbers. Please try again.'
         );
       } finally {
@@ -140,13 +204,16 @@ const hasValidServices =
     return () => {
       active = false;
     };
-  }, [branchId, token]);
+  }, [branchId, token, focused, refresh]);
 
   // Fetch available dates for the selected barber and services.
   useEffect(() => {
+    if (!focused) return;
     let active = true;
 
     const fetchDates = async () => {
+      setCheckOtherDates(false);
+      setCanCheckQueue(false);
       setAvailableDates([]);
       setSelectedDate('');
       setAvailableSlots([]);
@@ -158,7 +225,8 @@ const hasValidServices =
         !selectedBarberId ||
         !hasValidServices ||
         !token ||
-        selectedBarber?.isAvailable === false
+        selectedBarber?.isAvailable === false ||
+        selectedBarber?.currentBreak
       ) {
         setLoadingDates(false);
         return;
@@ -175,12 +243,23 @@ const hasValidServices =
 
         if (!active) return;
 
-        // Backend returns dates as strings:
-        // ["2026-11-23", "2026-11-30"]
-        const dates = Array.isArray(response?.availableDates)
-          ? response.availableDates
-          : [];
-
+        setCanCheckQueue(response.bookingFlow === 'TIMER');
+        const dates = [...response.availableDates];
+        // The dates endpoint only counts free times. Check today and a requested
+        // rebooking date for queue-only availability without polling every day.
+        if (response.bookingFlow === 'TIMER') {
+          for (const day of new Set([karachiDate(), suggestion.current?.date])) {
+            if (!active) return;
+            if (!day || dates.includes(day)) continue;
+            try {
+              const details = await bookingService.getAvailableSlots(selectedBarberId, day, serviceIds, token);
+              if (slotOptions(details, selectedBarberId, day, branchId, serviceIds)
+                .some(slot => slot.isAvailable || slot.canJoinQueue)) dates.push(day);
+            } catch { /* Other dates are still usable. */ }
+          }
+        }
+        if (!active) return;
+        dates.sort();
         setAvailableDates(
           dates.filter(
             (date) =>
@@ -188,11 +267,14 @@ const hasValidServices =
               /^\d{4}-\d{2}-\d{2}$/.test(date)
           )
         );
+        const wantedDate = suggestion.current?.date;
+        if (wantedDate && dates.includes(wantedDate)) setSelectedDate(wantedDate);
+        if (suggestion.current) suggestion.current.date = null;
       } catch (error) {
         if (!active) return;
 
         setDateError(
-          error.response?.data?.message ||
+          error.response?.data?.error?.message || error.response?.data?.message ||
             'Unable to load available dates. Please try again.'
         );
       } finally {
@@ -208,6 +290,7 @@ const hasValidServices =
       active = false;
     };
   }, [
+    focused, refresh, branchId,
     selectedBarberId,
     selectedBarber?.isAvailable,
     hasValidServices,
@@ -217,9 +300,11 @@ const hasValidServices =
 
   // Fetch available time slots for the selected date.
   useEffect(() => {
+    if (!focused) return;
     let active = true;
 
     const fetchSlots = async () => {
+      setSlotMessage('');
       setAvailableSlots([]);
       setSelectedSlot(null);
       setSlotError('');
@@ -247,23 +332,13 @@ const hasValidServices =
 
         if (!active) return;
 
-        const slots = Array.isArray(response?.availableSlots)
-          ? response.availableSlots
-          : [];
-
-        // The backend only returns slots that are free. Hide a slot only
-        // if it is explicitly flagged unavailable, and normalise the flag
-        // so selection checks below work with or without the field.
-        setAvailableSlots(
-          slots
-            .filter((slot) => slot && slot.isAvailable !== false)
-            .map((slot) => ({ ...slot, isAvailable: true }))
-        );
+        setSlotMessage(typeof response.message === 'string' ? response.message : '');
+        setAvailableSlots(slotOptions(response, selectedBarberId, selectedDate, branchId, serviceIds));
       } catch (error) {
         if (!active) return;
 
         setSlotError(
-          error.response?.data?.message ||
+          error.response?.data?.error?.message || error.response?.data?.message ||
             'Unable to load available time slots. Please try another date.'
         );
       } finally {
@@ -279,6 +354,7 @@ const hasValidServices =
       active = false;
     };
   }, [
+    focused, refresh, branchId,
     selectedBarberId,
     selectedDate,
     selectedBarber?.isAvailable,
@@ -310,7 +386,8 @@ const hasValidServices =
     'Barber';
 
   const handleBarberSelect = (barber) => {
-    if (barber?.isAvailable === false) return;
+    if (!canBook(barber) ||
+      (barber.barberProfileId || barber._id) === selectedBarberId) return;
 
     setSelectedBarber(barber);
     setSelectedDate('');
@@ -322,6 +399,7 @@ const hasValidServices =
   };
 
   const handleDateSelect = (date) => {
+    if (date === selectedDate) return;
     setSelectedDate(date);
     setSelectedSlot(null);
     setAvailableSlots([]);
@@ -329,7 +407,7 @@ const hasValidServices =
   };
 
   const handleSlotSelect = (slot) => {
-    if (!slot?.isAvailable) return;
+    if (!slot?.isAvailable && !slot?.canJoinQueue) return;
     setSelectedSlot(slot);
   };
 
@@ -337,14 +415,15 @@ const hasValidServices =
     if (
       !hasValidServices ||
       !selectedBarberId ||
-      selectedBarber?.isAvailable === false ||
+      !canBook(selectedBarber) ||
       !selectedDate ||
       !selectedSlot?.startTime ||
-      selectedSlot?.isAvailable !== true
+      (!selectedSlot.isAvailable && !selectedSlot.canJoinQueue)
     ) {
       return;
     }
 
+    if (!canContinue) return;
     navigation.navigate('BookingReview', {
       branchId,
       salon,
@@ -361,11 +440,12 @@ const hasValidServices =
     Number(amount || 0).toLocaleString();
 
   const canContinue =
+    !loadingBarbers && !loadingDates && !loadingSlots && !barberError && !dateError && !slotError &&
     hasValidServices &&
     !!selectedBarberId &&
-    selectedBarber?.isAvailable !== false &&
+    canBook(selectedBarber) &&
     !!selectedDate &&
-    selectedSlot?.isAvailable === true;
+    (selectedSlot?.isAvailable === true || selectedSlot?.canJoinQueue === true);
 
   return (
     <View style={styles.container}>
@@ -456,24 +536,30 @@ const hasValidServices =
               style={styles.loader}
             />
           ) : barberError ? (
-            <Text style={styles.emptyText}>{barberError}</Text>
+            <Pressable accessibilityRole="button" onPress={retry}>
+              <Text style={styles.emptyText}>{barberError} · Tap to retry</Text>
+            </Pressable>
           ) : barbers.length === 0 ? (
             <Text style={styles.emptyText}>
               No barbers were found at this salon.
             </Text>
           ) : (
-            barbers.map((barber) => {
+            barbers.map((barber, index) => {
               const barberId =
                 barber?.barberProfileId || barber?._id;
 
               const isSelected =
                 selectedBarberId === barberId;
 
-              const isAvailable = barber?.isAvailable !== false;
+              const isAvailable = canBook(barber);
+              const onBreak = barber.currentBreak;
+              const reason = barber.recommendation?.reasons?.[0];
 
               return (
+                <View key={barberId}>
+                {(index === 0 || heading(barbers[index - 1]) !== heading(barber))
+                  ? <Text style={styles.sectionSubtitle}>{heading(barber)}</Text> : null}
                 <Pressable
-                  key={barberId}
                   disabled={!isAvailable}
                   style={[
                     styles.barberCard,
@@ -526,9 +612,10 @@ const hasValidServices =
                           !isAvailable && styles.unavailableText,
                         ]}
                       >
-                        {isAvailable ? 'Available' : 'Unavailable'}
+                        {availabilityLabel(barber)}
                       </Text>
                     </View>
+                    {typeof reason === 'string' && reason ? <Text style={styles.barberSpeciality}>Recommended: {reason}</Text> : null}
                   </View>
 
                   <View
@@ -542,10 +629,23 @@ const hasValidServices =
                     )}
                   </View>
                 </Pressable>
+                {onBreak ? (
+                  <Pressable accessibilityRole="button" disabled={!!reminding}
+                    onPress={() => remindMe(barberId)}>
+                    <Text style={styles.helperText}>
+                      {onBreak.reason ? `${onBreak.reason}. ` : ''}Tap to be reminded when the break ends.
+                    </Text>
+                  </Pressable>
+                ) : null}
+                </View>
               );
             })
           )}
         </View>
+
+        <Pressable accessibilityRole="button" onPress={retry} disabled={loadingBarbers || loadingDates || loadingSlots}>
+          <Text style={styles.helperText}>Refresh availability</Text>
+        </Pressable>
 
         {/* Date selection */}
         <View style={styles.section}>
@@ -582,7 +682,9 @@ const hasValidServices =
               style={styles.loader}
             />
           ) : dateError ? (
-            <Text style={styles.emptyText}>{dateError}</Text>
+            <Pressable accessibilityRole="button" onPress={retry}>
+              <Text style={styles.emptyText}>{dateError} · Tap to retry</Text>
+            </Pressable>
           ) : availableDates.length === 0 ? (
             <Text style={styles.emptyText}>
               No available dates found for this barber and service
@@ -638,6 +740,32 @@ const hasValidServices =
               })}
             </ScrollView>
           )}
+          {canCheckQueue && availableDates.length < 30 && !!selectedBarber && !loadingDates && !dateError && (
+            <View>
+              <Pressable accessibilityRole="button" onPress={() => setCheckOtherDates(value => !value)}>
+                <Text style={styles.helperText}>
+                  {checkOtherDates ? 'Hide other dates' : 'Check another date for queue places'}
+                </Text>
+              </Pressable>
+              {checkOtherDates && <>
+                <Text style={styles.sectionSubtitle}>These dates have no listed openings. Tap one to check for a queue.</Text>
+                <ScrollView horizontal contentContainerStyle={styles.dateList}>
+                  {Array.from({ length: 30 }, (_, day) => karachiDate(Date.now() + day * 86400000))
+                    .filter(day => !availableDates.includes(day)).map(day => (
+                      <Pressable key={day} accessibilityRole="button" onPress={() => handleDateSelect(day)}
+                        style={[styles.dateCard, selectedDate === day && styles.selectedDateCard]}>
+                        <Text style={[styles.dateMonth, selectedDate === day && styles.selectedDateText]}>
+                          {formatDate(day).month}
+                        </Text>
+                        <Text style={[styles.dateNumber, selectedDate === day && styles.selectedDateText]}>
+                          {day.slice(-2)}
+                        </Text>
+                      </Pressable>
+                    ))}
+                </ScrollView>
+              </>}
+            </View>
+          )}
         </View>
 
         {/* Time selection */}
@@ -667,10 +795,12 @@ const hasValidServices =
               style={styles.loader}
             />
           ) : slotError ? (
-            <Text style={styles.emptyText}>{slotError}</Text>
+            <Pressable accessibilityRole="button" onPress={retry}>
+              <Text style={styles.emptyText}>{slotError} · Tap to retry</Text>
+            </Pressable>
           ) : availableSlots.length === 0 ? (
             <Text style={styles.emptyText}>
-              No available time slots for this date.
+              {slotMessage || 'No available time slots for this date.'}
             </Text>
           ) : (
             <View style={styles.slotGrid}>
@@ -683,8 +813,11 @@ const hasValidServices =
                     key={`${slot.startTime}-${slot.endTime}`}
                     style={[
                       styles.slotCard,
+                      !slot.isAvailable && !slot.canJoinQueue && styles.unavailableCard,
                       isSelected && styles.selectedSlotCard,
                     ]}
+                    disabled={!slot.isAvailable && !slot.canJoinQueue}
+                    accessibilityRole="button"
                     onPress={() => handleSlotSelect(slot)}
                   >
                     <Text
@@ -695,12 +828,34 @@ const hasValidServices =
                     >
                       {slot.startTime}
                     </Text>
+                    {!slot.isAvailable && (
+                      <Text style={[styles.slotText, isSelected && styles.selectedSlotText]}>
+                        {slot.canJoinQueue ? 'Queue' : slot.unavailableReason === 'BARBER_ON_BREAK' ? 'Break' : 'Unavailable'}
+                      </Text>
+                    )}
+                    {slot.endsAfterClosing && slot.isAvailable ? (
+                      <Text style={[styles.slotText, isSelected && styles.selectedSlotText]}>Late</Text>
+                    ) : null}
                   </Pressable>
                 );
               })}
             </View>
           )}
         </View>
+
+        {[...new Set(availableSlots.filter(slot => !slot.isAvailable && !slot.canJoinQueue && slot.message)
+          .map(slot => slot.message))].map(message => (
+          <Text key={message} style={styles.helperText}>{message}</Text>
+        ))}
+        {selectedSlot?.endsAfterClosing && (
+          <Text style={styles.helperText}>This slot is at the end of the barber's working day. The barber may decline this request.</Text>
+        )}
+        {selectedSlot?.canJoinQueue && (
+          <Text style={styles.helperText}>This time is held. You can request a place in the queue.</Text>
+        )}
+        {selectedSlot?.bookingFlow === 'OFF_PEAK' && (
+          <Text style={styles.helperText}>Off-peak booking. The deposit is recorded when you submit your request and is not refunded if you cancel.</Text>
+        )}
 
         {/* Summary */}
         <View style={styles.summaryCard}>

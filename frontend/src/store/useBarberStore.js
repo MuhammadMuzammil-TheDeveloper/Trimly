@@ -4,6 +4,38 @@ import { create } from 'zustand';
 import useAuthStore from './useAuthStore';
 import barberService from '../services/BarberService';
 
+import { accountOf, karachiDate } from '../utils/bookingUtils';
+
+let timelineRead = 0;
+let todayRead = 0;
+let activeRead = 0;
+const session = () => useAuthStore.getState();
+const isCurrent = owner => !!owner && !!session().token && accountOf(session()) === owner;
+
+// Serialize changes. A lost response requires a fresh look at the server list.
+async function changeBreak(set, get, send, matches) {
+  const owner = accountOf(session());
+  if (!isCurrent(owner) || get().breakLoading) return { success: false, error: 'Break change unavailable.' };
+  set({ breakLoading: true });
+  try {
+    const reply = await send(session().token);
+    if (!isCurrent(owner) || reply?.success !== true || !reply.data?._id || !matches(reply.data)) {
+      throw new Error('Please check today’s breaks before trying again.');
+    }
+    return { success: true, message: reply.message };
+  } catch (error) {
+    const message = !error.response || error.response.status >= 500
+      ? 'Change not confirmed. Check today’s breaks before trying again.'
+      : getError(error, 'Could not change the break.');
+    return { success: false, error: message };
+  } finally {
+    if (isCurrent(owner)) {
+      await Promise.allSettled([get().fetchTodayBreaks(), get().fetchActiveBreak(), get().fetchDailyTimeline()]);
+      if (isCurrent(owner)) set({ breakLoading: false });
+    }
+  }
+}
+
 // Helpers
 const getError = (error, fallback) =>
   error.response?.data?.error?.message ||
@@ -320,7 +352,10 @@ const useBarberStore = create((set, get) => ({
     }
   },
   // GET /api/barber/dashboard/timeline?date=YYYY-MM-DD
-  fetchDailyTimeline: async (date = getLocalDateString()) => {
+  fetchDailyTimeline: async (date = karachiDate()) => {
+    const owner = accountOf(session());
+    const seq = ++timelineRead;
+    const current = () => seq === timelineRead && isCurrent(owner);
     const token = useAuthStore.getState().token;
 
     if (!token) {
@@ -341,6 +376,7 @@ const useBarberStore = create((set, get) => ({
         token
       );
 
+      if (!current()) return { success: false };
       const timelineData = res.data;
 
       set({
@@ -357,7 +393,7 @@ const useBarberStore = create((set, get) => ({
         'Unable to load daily timeline.'
       );
 
-      set({
+      if (current()) set({
         timelineError: message,
       });
 
@@ -366,53 +402,59 @@ const useBarberStore = create((set, get) => ({
         error: message,
       };
     } finally {
-      set({
+      if (current()) set({
         timelineLoading: false,
       });
     }
   },
 
-  startBreak: async (durationMinutes, reason) => {
-    const token = useAuthStore.getState().token;
+  todayBreaks: null,
+  todayBreaksError: null,
+  startBreak: (minutes, reason, startTime) => changeBreak(set, get,
+    token => barberService.startBreak(minutes, reason, token, startTime),
+    data => data.durationMinutes === minutes && (!startTime || data.startTime === startTime)),
 
-    if (!token) {
-      return { success: false, error: 'Authentication token not found.' };
+  removeBreak: item => {
+    const found = get().todayBreaks?.breaks.find(row => row._id === item?._id);
+    if (!item?._id || !found || found.status !== item.status || !['ACTIVE', 'UPCOMING'].includes(item.status)) {
+      return { success: false, error: 'Refresh today’s breaks first.' };
     }
+    return changeBreak(set, get, token => item.status === 'ACTIVE'
+      ? barberService.endBreak(token) : barberService.cancelBreak(item._id, token),
+    data => data._id === item._id);
+  },
 
-    set({ breakLoading: true });
-
+  fetchTodayBreaks: async () => {
+    const owner = accountOf(session());
+    if (!isCurrent(owner)) return;
+    const seq = ++todayRead;
     try {
-      const res = await barberService.startBreak(durationMinutes, reason, token);
-
-      set({ activeBreak: res.data, breakLoading: false });
-
-      // Refresh the timeline so the break shows on today's slots
-      get().fetchDailyTimeline();
-
-      return { success: true, message: res.message, data: res.data };
+      const reply = await barberService.getTodayBreaks(session().token);
+      if (seq !== todayRead || !isCurrent(owner)) return;
+      const data = reply?.data;
+      if (reply?.success !== true || !Array.isArray(data?.breaks) ||
+          !Number.isFinite(data.limitMinutes) || !Number.isFinite(data.usedMinutes) ||
+          data.breaks.some(row => !row?._id || !['ACTIVE', 'UPCOMING', 'ENDED'].includes(row.status))) {
+        throw new Error('Unable to read today’s breaks.');
+      }
+      set({ todayBreaks: data, todayBreaksError: null });
     } catch (error) {
-      const errorMessage =
-        error.response?.data?.error?.message ||
-        error.response?.data?.message ||
-        error.message ||
-        'Could not start break.';
-
-      set({ breakLoading: false });
-
-      return { success: false, error: errorMessage };
+      if (seq === todayRead && isCurrent(owner)) {
+        set({ todayBreaks: null, todayBreaksError: getError(error, 'Unable to load today’s breaks.') });
+      }
     }
   },
 
-    fetchActiveBreak: async () => {
-    const token = useAuthStore.getState().token;
-    if (!token) return;
-
+  fetchActiveBreak: async () => {
+    const owner = accountOf(session());
+    if (!isCurrent(owner)) return;
+    const seq = ++activeRead;
     try {
-      const res = await barberService.getActiveBreak(token);
-      set({ activeBreak: res.data || null });
-    } catch (error) {
-      // keep the current value if the request fails
-    }
+      const reply = await barberService.getActiveBreak(session().token);
+      if (seq === activeRead && isCurrent(owner) && reply?.success === true) {
+        set({ activeBreak: reply.data || null });
+      }
+    } catch { /* Keep the last known break if a refresh fails. */ }
   },
 
   // GET /api/barber/schedule
@@ -788,6 +830,8 @@ const useBarberStore = create((set, get) => ({
       isAvailable: true,
       dashboardLoading: false,
       activeBreak: null,
+      todayBreaks: null,
+      todayBreaksError: null,
       breakLoading: false,
       incomingBookingRequest: null,
 
@@ -842,5 +886,15 @@ const computeStats = (appointments) => {
     weekly: [],
   };
 };
+
+useAuthStore.subscribe?.((next, previous) => {
+  if (accountOf(next) !== accountOf(previous) || (!next.token && previous.token)) {
+    todayRead++;
+    timelineRead++;
+    activeRead++;
+    useBarberStore.setState({ activeBreak: null, breakLoading: false, todayBreaks: null,
+      todayBreaksError: null, dailyTimeline: null, timelineLoading: false, timelineError: null });
+  }
+});
 
 export default useBarberStore;

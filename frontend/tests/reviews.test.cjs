@@ -188,6 +188,7 @@ function harness(api, mocks = {}) {
     '@react-navigation/native': {
       useFocusEffect: fn => react.useEffect(fn, [fn]), useNavigation: () => ({}),
     },
+    'screens/Customer/Explore/QueueStatus': { QueueCard: 'QueueCard' },
     'services/barberSocket': { getBarberSocket: () => null },
     'services/appointmentActions': { paymentOpen: () => false },
     ...mocks,

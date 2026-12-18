@@ -8,3 +8,7 @@ export function messageOf(error, fallback = 'Unable to load data. Please try aga
     value => typeof value === 'string' && value.trim()
   ) || fallback;
 }
+
+export const statusOf = row =>
+  String(row?.status?.name || (typeof row?.status === 'string' && row.status) ||
+    row?.statusId?.name || '').toUpperCase();

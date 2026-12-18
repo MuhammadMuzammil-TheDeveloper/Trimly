@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import TodayAppointmentCard from '../../components/Barber/TodayAppointmentCard';
 import BarberHeader from '../../components/Barber/BarberHeader';
+import { karachiTime } from '../../utils/bookingUtils';
 import BreakModal from '../../components/Barber/BreakModal';
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
@@ -111,7 +112,7 @@ export default function BarberDashboardScreen({ navigation }) {
   const weekTotal = weekly.reduce((sum, w) => sum + w.count, 0);
   const todayIndex = (new Date().getDay() + 6) % 7;
 
-  const nowHM = new Date().toTimeString().slice(0, 5);
+  const nowHM = karachiTime();
   const onBreak = activeBreak && activeBreak.startTime <= nowHM && activeBreak.endTime > nowHM;
 
   const reviewRequest = () => {
@@ -216,10 +217,10 @@ export default function BarberDashboardScreen({ navigation }) {
             ))}
           </View>
         )}
-        {dailyTimeline?.isWorkingDay && !onBreak && (
+        {(dailyTimeline?.isWorkingDay || onBreak) && (
           <TouchableOpacity style={styles.breakAction} activeOpacity={0.85} onPress={() => setBreakVisible(true)}>
             <Ionicons name="cafe-outline" size={17} color={Colors.accent} />
-            <Text style={styles.breakActionText}>Take a break</Text>
+            <Text style={styles.breakActionText}>{onBreak ? 'Manage break' : 'Take or schedule a break'}</Text>
           </TouchableOpacity>
         )}
         {dailyTimeline && timelineError ? (
