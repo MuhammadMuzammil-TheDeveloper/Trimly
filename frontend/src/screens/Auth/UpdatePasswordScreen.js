@@ -32,10 +32,12 @@ const COLORS = {
 };
 
 const UpdatePasswordScreen = ({ navigation }) => {
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
@@ -45,7 +47,7 @@ const UpdatePasswordScreen = ({ navigation }) => {
     setError('');
     setSuccess('');
 
-    if (!newPassword.trim() || !confirmPassword.trim()) {
+    if (!currentPassword || !newPassword.trim() || !confirmPassword.trim()) {
       setError('Please fill in all fields.');
       return;
     }
@@ -60,7 +62,12 @@ const UpdatePasswordScreen = ({ navigation }) => {
       return;
     }
 
-    const result = await updatePassword(newPassword);
+    if (newPassword === currentPassword) {
+      setError('New password must be different from the current password.');
+      return;
+    }
+
+    const result = await updatePassword({ currentPassword, newPassword });
 
     if (!result.success) {
       setError(result.error || 'Failed to update password.');
@@ -69,6 +76,7 @@ const UpdatePasswordScreen = ({ navigation }) => {
 
     setSuccess('Password updated. Please login again with your new password.');
 
+    setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
 
@@ -145,8 +153,48 @@ const UpdatePasswordScreen = ({ navigation }) => {
               <Text style={styles.formTitle}>Update Password</Text>
 
               <Text style={styles.formSubtitle}>
-                Enter your new password below.
+                Enter your current password, then choose a new one.
               </Text>
+            </View>
+
+            {/* Current Password */}
+            <View style={styles.field}>
+              <Text style={styles.label}>CURRENT PASSWORD</Text>
+
+              <View style={styles.inputContainer}>
+                <Ionicons
+                  name="key-outline"
+                  size={19}
+                  color={COLORS.goldDark}
+                />
+
+                <TextInput
+                  style={styles.input}
+                  value={currentPassword}
+                  onChangeText={value => {
+                    setCurrentPassword(value);
+                    setError('');
+                    setSuccess('');
+                  }}
+                  placeholder="Enter current password"
+                  placeholderTextColor={COLORS.muted}
+                  secureTextEntry={!showCurrentPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+
+                <TouchableOpacity
+                  onPress={() => setShowCurrentPassword(!showCurrentPassword)}
+                  style={styles.visibilityButton}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons
+                    name={showCurrentPassword ? 'eye-off-outline' : 'eye-outline'}
+                    size={20}
+                    color={COLORS.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* New Password */}

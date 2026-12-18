@@ -10,6 +10,9 @@ import {
   Alert,
   ActivityIndicator,
   Image,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,6 +28,7 @@ const EditCustomerProfileScreen = ({ navigation }) => {
   const [name, setName] = useState(user?.name || '');
   const [phone, setPhone] = useState(user?.phone || '');
 
+  const [focused, setFocused] = useState(null);
   const [loading, setLoading] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
 
@@ -170,150 +174,221 @@ const EditCustomerProfileScreen = ({ navigation }) => {
     }
   };
 
+  const hasPhoto = !!user?.profilePhoto;
+  const busy = loading || photoLoading;
+
   return (
-    <SafeAreaView style={styles.container}>
-      <StatusBar
-        barStyle="dark-content"
-        backgroundColor={Colors.background}
-      />
+    <View style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
 
-      <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Ionicons
-            name="arrow-back"
-            size={23}
-            color={Colors.primary}
-          />
-        </Pressable>
-
-        <Text style={styles.headerTitle}>Edit Profile</Text>
-
-        <View style={{ width: 23 }} />
-      </View>
-
-      <View style={styles.content}>
-        <Text style={styles.heading}>Personal Information</Text>
-
-        <Text style={styles.description}>
-          Keep your contact details up to date.
-        </Text>
-
-        {/* Profile Photo */}
-        <View style={styles.photoSection}>
-          <View style={styles.avatar}>
-            {user?.profilePhoto ? (
-              <Image
-                source={{ uri: user.profilePhoto }}
-                style={styles.avatarImage}
-              />
-            ) : (
-              <Text style={styles.avatarInitials}>
-                {initials}
-              </Text>
-            )}
-
-            {photoLoading && (
-              <View style={styles.photoLoadingOverlay}>
-                <ActivityIndicator color={Colors.white} />
-              </View>
-            )}
-          </View>
-
-          <View style={styles.photoActions}>
-            <Pressable
-              style={styles.changePhotoButton}
-              onPress={handleChangePhoto}
-              disabled={photoLoading}
-            >
-              <Ionicons
-                name="camera-outline"
-                size={17}
-                color={Colors.white}
-              />
-              <Text style={styles.changePhotoText}>
-                Change Photo
-              </Text>
-            </Pressable>
-
-            {user?.profilePhoto && (
-              <Pressable
-                style={styles.removePhotoButton}
-                onPress={handleRemovePhoto}
-                disabled={photoLoading}
-              >
-                <Text style={styles.removePhotoText}>
-                  Remove Photo
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        </View>
-
-        <Text style={styles.label}>FULL NAME</Text>
-
-        <TextInput
-          style={styles.input}
-          value={name}
-          onChangeText={setName}
-          placeholder="Enter your full name"
-          placeholderTextColor={Colors.textMuted}
-          autoCapitalize="words"
-        />
-
-        <Text style={styles.label}>PHONE NUMBER</Text>
-
-        <TextInput
-          style={styles.input}
-          value={phone}
-          onChangeText={setPhone}
-          placeholder="Enter your phone number"
-          placeholderTextColor={Colors.textMuted}
-          keyboardType="phone-pad"
-        />
-
-        <Text style={styles.label}>EMAIL ADDRESS</Text>
-
-        <View style={[styles.input, styles.readOnlyInput]}>
-          <Text style={styles.emailText}>
-            {user?.email || 'Email unavailable'}
-          </Text>
-
-          <Ionicons
-            name="lock-closed-outline"
-            size={16}
-            color={Colors.textMuted}
-          />
-        </View>
-
-        <Text style={styles.emailNote}>
-          Email address cannot be changed here.
-        </Text>
-
-        <Pressable
-          style={[
-            styles.saveButton,
-            loading && styles.disabledButton,
-          ]}
-          onPress={handleSave}
-          disabled={loading || photoLoading}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {loading ? (
-            <ActivityIndicator color={Colors.white} />
-          ) : (
-            <Text style={styles.saveButtonText}>
-              Save Changes
+          {/* Hero */}
+          <View style={styles.hero}>
+            <View style={styles.ringOuter} />
+            <View style={styles.ringInner} />
+
+            <SafeAreaView edges={['top']}>
+              <View style={styles.header}>
+                <Pressable
+                  style={styles.backButton}
+                  onPress={() => navigation.goBack()}
+                  hitSlop={8}
+                >
+                  <Ionicons
+                    name="arrow-back"
+                    size={20}
+                    color={Colors.accent}
+                  />
+                </Pressable>
+
+                <Text style={styles.headerTitle}>Edit Profile</Text>
+
+                <View style={styles.backButton} />
+              </View>
+            </SafeAreaView>
+
+            <View style={styles.photoSection}>
+              <Pressable
+                onPress={handleChangePhoto}
+                disabled={busy}
+                style={styles.avatarWrap}
+              >
+                <View style={styles.avatar}>
+                  {hasPhoto ? (
+                    <Image
+                      source={{ uri: user.profilePhoto }}
+                      style={styles.avatarImage}
+                    />
+                  ) : (
+                    <Text style={styles.avatarInitials}>{initials}</Text>
+                  )}
+
+                  {photoLoading && (
+                    <View style={styles.photoLoadingOverlay}>
+                      <ActivityIndicator color={Colors.white} />
+                    </View>
+                  )}
+                </View>
+
+                <View style={styles.cameraBadge}>
+                  <Ionicons
+                    name="camera"
+                    size={15}
+                    color={Colors.primary}
+                  />
+                </View>
+              </Pressable>
+
+              {hasPhoto && (
+                <Pressable
+                  onPress={handleRemovePhoto}
+                  disabled={busy}
+                  hitSlop={8}
+                >
+                  <Text style={styles.removePhotoText}>Remove Photo</Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+
+          {/* Form */}
+          <View style={styles.card}>
+            <Text style={styles.heading}>Personal Information</Text>
+
+            <View style={[styles.field, focused === 'name' && styles.fieldFocused]}>
+              <Ionicons
+                name="person-outline"
+                size={19}
+                color={focused === 'name' ? Colors.secondary : Colors.textMuted}
+              />
+              <View style={styles.fieldBody}>
+                <Text style={styles.label}>Full name</Text>
+                <TextInput
+                  style={styles.input}
+                  value={name}
+                  onChangeText={setName}
+                  onFocus={() => setFocused('name')}
+                  onBlur={() => setFocused(null)}
+                  placeholder="Enter your full name"
+                  placeholderTextColor={Colors.textMuted}
+                  autoCapitalize="words"
+                />
+              </View>
+            </View>
+
+            <View style={[styles.field, focused === 'phone' && styles.fieldFocused]}>
+              <Ionicons
+                name="call-outline"
+                size={19}
+                color={focused === 'phone' ? Colors.secondary : Colors.textMuted}
+              />
+              <View style={styles.fieldBody}>
+                <Text style={styles.label}>Phone number</Text>
+                <TextInput
+                  style={styles.input}
+                  value={phone}
+                  onChangeText={setPhone}
+                  onFocus={() => setFocused('phone')}
+                  onBlur={() => setFocused(null)}
+                  placeholder="Enter your phone number"
+                  placeholderTextColor={Colors.textMuted}
+                  keyboardType="phone-pad"
+                />
+              </View>
+            </View>
+
+            <View style={[styles.field, styles.fieldLocked]}>
+              <Ionicons
+                name="mail-outline"
+                size={19}
+                color={Colors.textMuted}
+              />
+              <View style={styles.fieldBody}>
+                <Text style={styles.label}>Email address</Text>
+                <Text style={styles.emailText} numberOfLines={1}>
+                  {user?.email || 'Email unavailable'}
+                </Text>
+              </View>
+              <Ionicons
+                name="lock-closed-outline"
+                size={16}
+                color={Colors.textMuted}
+              />
+            </View>
+
+            <Text style={styles.emailNote}>
+              Email address cannot be changed here.
             </Text>
-          )}
-        </Pressable>
-      </View>
-    </SafeAreaView>
+          </View>
+        </ScrollView>
+
+        {/* Save bar */}
+        <SafeAreaView edges={['bottom']} style={styles.footer}>
+          <Pressable
+            style={[styles.saveButton, busy && styles.disabledButton]}
+            onPress={handleSave}
+            disabled={busy}
+          >
+            {loading ? (
+              <ActivityIndicator color={Colors.primary} />
+            ) : (
+              <Text style={styles.saveButtonText}>Save Changes</Text>
+            )}
+          </Pressable>
+        </SafeAreaView>
+      </KeyboardAvoidingView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
+
   container: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+
+  scrollContent: {
+    paddingBottom: 24,
+  },
+
+  hero: {
+    backgroundColor: Colors.primary,
+    paddingBottom: 64,
+    borderBottomLeftRadius: 32,
+    borderBottomRightRadius: 32,
+    overflow: 'hidden',
+  },
+
+  ringOuter: {
+    position: 'absolute',
+    width: 230,
+    height: 230,
+    borderRadius: 115,
+    borderWidth: 1,
+    borderColor: 'rgba(229,184,117,0.12)',
+    right: -90,
+    top: 40,
+  },
+
+  ringInner: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    borderWidth: 1,
+    borderColor: 'rgba(229,184,117,0.12)',
+    right: -50,
+    top: 80,
   },
 
   header: {
@@ -322,46 +397,42 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+  },
+
+  backButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: 'rgba(229,184,117,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   headerTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: Colors.primary,
-  },
-
-  content: {
-    padding: 20,
-  },
-
-  heading: {
-    fontSize: 23,
-    fontWeight: '700',
-    fontFamily: 'serif',
-    color: Colors.primary,
-  },
-
-  description: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 6,
-    marginBottom: 20,
+    color: Colors.textLight,
   },
 
   photoSection: {
     alignItems: 'center',
-    marginBottom: 12,
+    marginTop: 8,
+    gap: 14,
+  },
+
+  avatarWrap: {
+    width: 112,
+    height: 112,
   },
 
   avatar: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    backgroundColor: Colors.surfaceDarkSecondary,
+    borderWidth: 2,
+    borderColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -373,9 +444,10 @@ const styles = StyleSheet.create({
   },
 
   avatarInitials: {
-    fontSize: 30,
+    fontSize: 34,
     fontWeight: '700',
-    color: Colors.primary,
+    fontFamily: 'serif',
+    color: Colors.accent,
   },
 
   photoLoadingOverlay: {
@@ -385,92 +457,127 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  photoActions: {
-    flexDirection: 'row',
+  cameraBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 2,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.accent,
+    borderWidth: 3,
+    borderColor: Colors.primary,
     alignItems: 'center',
-    gap: 16,
-    marginTop: 12,
-  },
-
-  changePhotoButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 15,
-    paddingVertical: 9,
-    borderRadius: 9,
-  },
-
-  changePhotoText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.white,
-  },
-
-  removePhotoButton: {
-    paddingVertical: 9,
+    justifyContent: 'center',
   },
 
   removePhotoText: {
     fontSize: 12,
     fontWeight: '600',
-    color: Colors.textSecondary,
+    color: Colors.textMuted,
+  },
+
+  card: {
+    marginTop: -40,
+    marginHorizontal: 20,
+    padding: 20,
+    borderRadius: 22,
+    backgroundColor: Colors.surface,
+    shadowColor: '#2A1F12',
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
+  },
+
+  heading: {
+    fontSize: 21,
+    fontWeight: '700',
+    fontFamily: 'serif',
+    color: Colors.primary,
+    marginBottom: 18,
+  },
+
+  field: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 13,
+    minHeight: 62,
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    marginBottom: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.background,
+  },
+
+  fieldFocused: {
+    borderColor: Colors.secondary,
+    backgroundColor: Colors.surface,
+  },
+
+  fieldLocked: {
+    backgroundColor: Colors.surfaceSecondary,
+    borderColor: Colors.surfaceSecondary,
+    marginBottom: 0,
+  },
+
+  fieldBody: {
+    flex: 1,
   },
 
   label: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
+    fontSize: 11,
+    fontWeight: '600',
     color: Colors.textSecondary,
-    marginBottom: 9,
-    marginTop: 18,
   },
 
   input: {
-    height: 52,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
-    paddingHorizontal: 14,
-    fontSize: 14,
+    paddingVertical: 2,
+    paddingHorizontal: 0,
+    fontSize: 15,
+    fontWeight: '500',
     color: Colors.primary,
   },
 
-  readOnlyInput: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-
   emailText: {
-    fontSize: 14,
+    paddingVertical: 4,
+    fontSize: 15,
     color: Colors.textSecondary,
   },
 
   emailNote: {
     fontSize: 11,
     color: Colors.textMuted,
-    marginTop: 7,
+    marginTop: 9,
+    marginLeft: 4,
+  },
+
+  footer: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 8,
+    backgroundColor: Colors.background,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
   },
 
   saveButton: {
-    height: 53,
-    borderRadius: 13,
+    height: 54,
+    borderRadius: 15,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 35,
   },
 
   disabledButton: {
-    opacity: 0.65,
+    opacity: 0.6,
   },
 
   saveButtonText: {
-    color: Colors.white,
-    fontSize: 14,
+    color: Colors.accent,
+    fontSize: 15,
     fontWeight: '700',
   },
 });
