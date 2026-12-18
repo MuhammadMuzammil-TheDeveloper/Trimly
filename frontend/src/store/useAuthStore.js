@@ -15,35 +15,55 @@ import { Platform } from 'react-native';
 import notificationService from '../services/notificationService';
 import pushNotificationService from '../services/pushNotificationService';
 
-//Register device for push notifications
-const registerDevicePushToken = async (authToken) => {
+// Serialize device binding across logout and sign-in. The Expo address and
+// the session JWT have different jobs and different lifetimes.
+let generation = 0;
+let deviceWrites = Promise.resolve();
+const scheduleDeviceWrite = task => {
+  deviceWrites = deviceWrites.then(task).catch(() => {
+    console.warn('Device registration update could not be confirmed.');
+  });
+  return deviceWrites;
+};
+
+const registerDevicePushToken = async () => {
+  const current = ++generation;
+  if (!['android', 'ios'].includes(Platform.OS)) return;
   try {
-    const result =
-      await pushNotificationService.registerForPushNotifications();
-
-    if (!result.success) {
-      console.log('Push registration skipped:', result.error);
-      return;
-    }
-
-    if (!['android', 'ios'].includes(Platform.OS)) {
-      return;
-    }
-
-    await notificationService.registerPushToken(
-      result.token,
-      Platform.OS,
-      authToken
-    );
-
-    await SecureStore.setItemAsync('expoPushToken', result.token);
-
-    console.log('Push token registered successfully.');
-  } catch (error) {
-    console.log('Unable to register push token:', error.message);
+    const result = await pushNotificationService.registerForPushNotifications();
+    if (!result?.success || !result.token || current !== generation) return;
+    await scheduleDeviceWrite(async () => {
+      const previous = await SecureStore.getItemAsync('expoPushToken');
+      const auth = useAuthStore.getState();
+      if (current !== generation || !auth.token || !auth.isAuthenticated) return;
+      const reply = await notificationService.registerPushToken(result.token, Platform.OS, auth.token);
+      if (reply?.success !== true) throw new Error('Registration unconfirmed');
+      if (current !== generation) {
+        await notificationService.removePushToken(result.token, auth.token);
+        return;
+      }
+      await SecureStore.setItemAsync('expoPushToken', result.token);
+      if (previous && previous !== result.token) {
+        await notificationService.removePushToken(previous, auth.token);
+      }
+    });
+  } catch {
+    console.warn('Could not obtain a device address.');
   }
 };
 
+const unregisterDevice = token => {
+  ++generation;
+  return scheduleDeviceWrite(async () => {
+    const saved = await SecureStore.getItemAsync('expoPushToken');
+    if (!saved) return;
+    try {
+      if (token) await notificationService.removePushToken(saved, token);
+    } finally {
+      await SecureStore.deleteItemAsync('expoPushToken');
+    }
+  });
+};
 
 const useAuthStore = create((set, get) => ({
   user: null,
@@ -83,7 +103,7 @@ const useAuthStore = create((set, get) => ({
       });
 
       connectBarberSocket(accessToken);
-      registerDevicePushToken(accessToken);
+      registerDevicePushToken();
       return { success: true, user };
     } catch (error) {
       return {
@@ -169,7 +189,7 @@ const useAuthStore = create((set, get) => ({
         isAuthenticated: true,
       });
       connectBarberSocket(accessToken);
-      registerDevicePushToken(accessToken);
+      registerDevicePushToken();
       return { success: true, user };
 
     } catch (error) {
@@ -221,7 +241,7 @@ const useAuthStore = create((set, get) => ({
       });
 
       connectBarberSocket(token);
-      registerDevicePushToken(token);
+      registerDevicePushToken();
 
     } catch (error) {
       console.log('Session restoration failed:', error);
@@ -295,26 +315,7 @@ const useAuthStore = create((set, get) => ({
     const token = get().token;
 
     try {
-      // Remove device push token from backend
-      const pushToken = await SecureStore.getItemAsync('expoPushToken');
-
-      if (token && pushToken) {
-        try {
-          await notificationService.removePushToken(
-            pushToken,
-            token
-          );
-
-          await SecureStore.deleteItemAsync('expoPushToken');
-
-          console.log('Push token removed successfully.');
-        } catch (error) {
-          console.log(
-            'Push token removal failed:',
-            error.message
-          );
-        }
-      }
+      await unregisterDevice(token);
 
       if (token) {
         // Backend needs the refresh token to revoke the session.
@@ -406,6 +407,7 @@ const useAuthStore = create((set, get) => ({
       set({
         token: newAccessToken,
       });
+      if (get().isAuthenticated) connectBarberSocket(newAccessToken);
 
       return {
         success: true,

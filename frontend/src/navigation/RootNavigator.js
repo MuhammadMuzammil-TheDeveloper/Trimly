@@ -69,8 +69,6 @@ const RootNavigator = () => {
       useNotificationStore
         .getState()
         .addNotification(response.data);
-
-      console.log('New notification received:', response.data);
     };
 
     socket.on('new_notification', handleNewNotification);
@@ -78,7 +76,7 @@ const RootNavigator = () => {
     return () => {
       socket.off('new_notification', handleNewNotification);
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?._id, user?.id]);
 
   if (isInitializing) {
     return (

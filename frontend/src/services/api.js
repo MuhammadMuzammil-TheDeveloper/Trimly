@@ -38,7 +38,9 @@ api.interceptors.response.use(
     if (
       url.includes('/auth/login') ||
       url.includes('/auth/refresh-token') ||
-      url.includes('/auth/logout')
+      url.includes('/auth/logout') ||
+      // Do not recursively refresh/logout during device cleanup.
+      url.includes('/notifications/push-token')
     ) {
       return Promise.reject(error);
     }

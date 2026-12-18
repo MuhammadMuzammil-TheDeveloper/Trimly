@@ -4,6 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import useNotificationStore from '../../../store/useNotificationStore';
+import { accountId, routeOrInbox, validId } from '../../../utils/noticeRoute';
+import { request } from '../../../services/apiRequest';
+import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
 
 const INITIAL_VISIBLE_COUNT = 5;
@@ -17,7 +20,7 @@ const formatWhen = (value) => {
   return date.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
 };
 
-const NotificationsScreen = ({ navigation }) => {
+const NotificationsScreen = ({ navigation, route }) => {
   const [showAll, setShowAll] = useState(false);
   const {
     notifications, unreadCount, notificationsLoading, notificationsRefreshing, loadingMore,
@@ -30,12 +33,95 @@ const NotificationsScreen = ({ navigation }) => {
     fetchUnreadCount();
   }, []);
 
+  const account = useAuthStore(state => accountId(state.user));
+  const [target, setTarget] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const fromPush = route?.params?.appointment;
+
+  useEffect(() => {
+    if (!fromPush) return;
+    navigation.setParams({ appointment: undefined });
+    if (fromPush.account === account && validId(fromPush.bookingId)) {
+      setDetail(null);
+      setTarget(fromPush);
+    }
+  }, [account, fromPush, navigation]);
+
+  useEffect(() => {
+    setDetail(null);
+    if (!target || target.account !== account) return;
+    let active = true;
+    const current = () => {
+      const state = useAuthStore.getState();
+      return active && state.isAuthenticated && accountId(state.user) === account &&
+        state.user?.roles?.includes('CUSTOMER');
+    };
+    const open = async () => {
+      if (!current()) return;
+      const path = 'bookings/' + target.bookingId;
+      const get = resource => request(useAuthStore.getState().token, 'GET', resource);
+      const row = await get(path);
+      if (!current()) return;
+      if ((row._id || row.bookingId) !== target.bookingId) throw new Error('Unexpected appointment');
+      const status = row.statusId?.name || row.status?.name || row.status;
+      if (typeof status !== 'string') throw new Error('Missing status');
+      let code;
+      if (status === 'CONFIRMED') {
+        code = row.appointmentCode;
+        if (!code) {
+          try {
+            const reply = await get(path + '/appointment-code');
+            if (reply.bookingId === target.bookingId && reply.status === 'CONFIRMED') {
+              code = reply.appointmentCode;
+            }
+          } catch (error) {
+            if ([401, 403].includes(error.response?.status)) throw error;
+          }
+        }
+      }
+      if (!current()) return;
+      const lines = [row.branchName, row.barberName || row.barberId?.name,
+        String(row.bookingDate || '').slice(0, 10), row.startTime, status.replace(/_/g, ' ')];
+      if (code && ['string', 'number'].includes(typeof code)) lines.push('Appointment code ' + code);
+      setDetail(lines.filter(value => typeof value === 'string' && value).join(' | '));
+      const cached = useNotificationStore.getState().notifications.find(item => item._id === target.notificationId);
+      if (validId(target.notificationId) && cached &&
+          (cached.sentAt === target.sentAt || Date.parse(cached.sentAt) === Date.parse(target.sentAt))) {
+        markAsRead(target.notificationId);
+      }
+    };
+    open().catch(() => {
+      if (current()) setDetail('Appointment unavailable. Check My Bookings for the latest status.');
+    });
+    const unsubscribe = navigation.addListener('blur', () => {
+      active = false;
+      setTarget(null);
+      setDetail(null);
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [target, account, markAsRead, navigation]);
+
+  const openItem = item => {
+    const { user } = useAuthStore.getState();
+    const destination = routeOrInbox(item, user?.roles, accountId(user));
+    if (!destination) return;
+    const [root, params] = destination;
+    if (params.params?.appointment) {
+      setDetail(null);
+      setTarget(params.params.appointment);
+      return;
+    }
+    if (!item.isRead) markAsRead(item._id);
+    if (root === 'Barber' && params.screen === 'BookingRequestDetails') {
+      navigation.navigate(root, params);
+    }
+  };
+
   const renderNotification = ({ item }) => (
     <TouchableOpacity
       style={[styles.card, !item.isRead && styles.unreadCard]}
       activeOpacity={0.8}
-      // Booking navigation can be connected later.
-      onPress={() => !item.isRead && markAsRead(item._id)}
+      onPress={() => openItem(item)}
     >
       <View style={[styles.icon, !item.isRead && styles.unreadIcon]}>
         <Ionicons
@@ -48,7 +134,7 @@ const NotificationsScreen = ({ navigation }) => {
       <View style={styles.flex}>
         <View style={styles.titleRow}>
           <Text style={[styles.title, !item.isRead && styles.unreadTitle]}>{item.title}</Text>
-          <Text style={styles.when}>{formatWhen(item.createdAt)}</Text>
+          <Text style={styles.when}>{formatWhen(item.sentAt || item.createdAt)}</Text>
         </View>
         <Text style={styles.message}>{item.message}</Text>
         {!item.isRead && (
@@ -132,7 +218,20 @@ const NotificationsScreen = ({ navigation }) => {
         )}
       </View>
 
-      <View style={styles.body}>{renderBody()}</View>
+      <View style={styles.body}>
+        {target && target.account === account && (
+          <View style={[styles.card, styles.unreadCard]}>
+            <View style={styles.flex}>
+              <Text style={styles.title}>Appointment</Text>
+              <Text style={styles.message}>{detail || 'Checking appointment...'}</Text>
+            </View>
+            <TouchableOpacity onPress={() => setTarget(null)} hitSlop={10}>
+              <Text style={styles.link}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {renderBody()}
+      </View>
     </SafeAreaView>
   );
 };

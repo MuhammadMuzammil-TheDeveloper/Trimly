@@ -4,6 +4,24 @@ import { create } from 'zustand';
 import useAuthStore from './useAuthStore';
 import notificationService from '../services/notificationService';
 
+const account = state => state.isAuthenticated && (state.user?._id || state.user?.id);
+let session = 0;
+let feed = 0;
+let badge = 0;
+let change = 0;
+const pending = new Set();
+const time = row => Date.parse(row.sentAt || row.createdAt) || 0;
+function mergePage(first, next) {
+  const items = new Map();
+  for (const row of [...first, ...next]) {
+    if (!row?._id) continue;
+    const prev = items.get(row._id);
+    if (!prev || time(row) > time(prev) ||
+        (time(row) === time(prev) && row.isRead)) items.set(row._id, row);
+  }
+  return [...items.values()].sort((a, b) => time(b) - time(a));
+}
+
 // Error helper
 const getError = (error, fallback) =>
   error.response?.data?.error?.message ||
@@ -33,6 +51,8 @@ const useNotificationStore = create((set, get) => ({
 
   // GET /api/notifications
   fetchNotifications: async (page = 1, append = false) => {
+    const request = ++feed;
+    const started = change;
     const token = useAuthStore.getState().token;
 
     if (!token) {
@@ -57,17 +77,16 @@ const useNotificationStore = create((set, get) => ({
         get().limit
       );
 
+      if (request !== feed) return { success: false };
       const data = res.data;
       const newNotifications = data?.notifications || [];
 
       set((state) => ({
-        notifications: append
-          ? [...state.notifications, ...newNotifications]
-          : newNotifications,
+        notifications: mergePage(append || started !== change ? state.notifications : [], newNotifications),
 
         currentPage: data?.pagination?.page || page,
         totalPages: data?.pagination?.totalPages || 1,
-        totalNotifications: data?.pagination?.total || 0,
+        totalNotifications: started !== change ? state.totalNotifications : data?.pagination?.total || 0,
       }));
 
       return {
@@ -80,14 +99,14 @@ const useNotificationStore = create((set, get) => ({
         'Unable to load notifications.'
       );
 
-      set({ notificationError: message });
+      if (request === feed) set({ notificationError: message });
 
       return {
         success: false,
         error: message,
       };
     } finally {
-      set({
+      if (request === feed) set({
         notificationsLoading: false,
         notificationsRefreshing: false,
         loadingMore: false,
@@ -138,6 +157,7 @@ const useNotificationStore = create((set, get) => ({
       };
     }
 
+    const request = ++badge;
     set({ unreadCountLoading: true });
 
     try {
@@ -145,7 +165,7 @@ const useNotificationStore = create((set, get) => ({
 
       const count = res.data?.unreadCount || 0;
 
-      set({ unreadCount: count });
+      if (request === badge) set({ unreadCount: count });
 
       return {
         success: true,
@@ -160,12 +180,13 @@ const useNotificationStore = create((set, get) => ({
         ),
       };
     } finally {
-      set({ unreadCountLoading: false });
+      if (request === badge) set({ unreadCountLoading: false });
     }
   },
 
   // PATCH /api/notifications/:notificationId/read
   markAsRead: async (notificationId) => {
+    if (!/^[a-f0-9]{24}$/i.test(notificationId)) return { success: false };
     const token = useAuthStore.getState().token;
 
     if (!token) {
@@ -179,32 +200,31 @@ const useNotificationStore = create((set, get) => ({
       (item) => item._id === notificationId
     );
 
-    if (!notification || notification.isRead) {
-      return { success: true };
-    }
-
+    if (notification?.isRead || pending.has(notificationId)) return { success: true };
+    const scope = session;
+    pending.add(notificationId);
     try {
-      await notificationService.markAsRead(
-        notificationId,
-        token
-      );
-
-      set((state) => ({
-        notifications: state.notifications.map((item) =>
-          item._id === notificationId
-            ? { ...item, isRead: true, readAt: new Date().toISOString() }
-            : item
-        ),
-
-        unreadCount: Math.max(0, state.unreadCount - 1),
+      const result = await notificationService.markAsRead(notificationId, token);
+      const saved = result?.data;
+      if (scope !== session || result?.success !== true || saved?._id !== notificationId ||
+          !saved?.isRead || (saved.userId && saved.userId !== account(useAuthStore.getState()))) {
+        return { success: false };
+      }
+      ++change;
+      set(state => ({
+        notifications: state.notifications.map(row =>
+          row._id === notificationId && time(row) <= time(saved)
+            ? { ...row, isRead: true, readAt: saved.readAt } : row),
       }));
-
       return { success: true };
     } catch (error) {
-      return {
-        success: false,
-        error: getError(error, 'Unable to mark notification as read.'),
-      };
+      if (scope === session && error.response?.status === 404) get().refreshNotifications();
+      return { success: false, error: getError(error, 'Unable to mark notification as read.') };
+    } finally {
+      if (scope === session) {
+        pending.delete(notificationId);
+        get().fetchUnreadCount();
+      }
     }
   },
 
@@ -220,7 +240,17 @@ const useNotificationStore = create((set, get) => ({
     }
 
     try {
-      await notificationService.markAllAsRead(token);
+      const scope = session;
+      const before = change;
+      const response = await notificationService.markAllAsRead(token);
+      if (scope !== session || response?.success !== true) return { success: false };
+      if (before !== change) {
+        get().refreshNotifications();
+        get().fetchUnreadCount();
+        return { success: true };
+      }
+      ++change;
+      ++badge;
 
       set((state) => ({
         notifications: state.notifications.map((item) => ({
@@ -230,6 +260,7 @@ const useNotificationStore = create((set, get) => ({
         })),
 
         unreadCount: 0,
+        unreadCountLoading: false,
       }));
 
       return { success: true };
@@ -240,31 +271,19 @@ const useNotificationStore = create((set, get) => ({
       };
     }
   },
-  // ADD REAL-TIME NOTIFICATION
-  // ADD REAL-TIME NOTIFICATION
-  addNotification: (notification) => {
-    if (!notification?._id) return;
-
-    set((state) => {
-      const alreadyExists = state.notifications.some(
-        (item) => String(item._id) === String(notification._id)
-      );
-
-      if (alreadyExists) return state;
-
-      return {
-        notifications: [
-          notification,
-          ...state.notifications,
-        ],
-
-        unreadCount: notification.isRead
-          ? state.unreadCount
-          : state.unreadCount + 1,
-
-        totalNotifications: state.totalNotifications + 1,
-      };
-    });
+  // A repeated proposal updates the same notification document.
+  addNotification: row => {
+    const owner = account(useAuthStore.getState());
+    if (!owner || !row?._id || row.userId !== owner) return;
+    const old = get().notifications.find(item => item._id === row._id);
+    if (old && time(row) <= time(old)) return;
+    ++change;
+    set(state => ({
+      notifications: mergePage([row], state.notifications),
+      totalNotifications: state.totalNotifications + (old ? 0 : 1),
+    }));
+    // The same delivery can also arrive over Expo. Reconcile with the server.
+    get().fetchUnreadCount();
   },
   // Reset notification state
   reset: () =>
@@ -284,5 +303,15 @@ const useNotificationStore = create((set, get) => ({
       notificationError: null,
     }),
 }));
+
+useAuthStore.subscribe((state, previous) => {
+  if (account(state) === account(previous)) return;
+  ++session;
+  ++change;
+  ++feed;
+  ++badge;
+  pending.clear();
+  useNotificationStore.getState().reset();
+});
 
 export default useNotificationStore;
