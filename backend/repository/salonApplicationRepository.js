@@ -161,7 +161,17 @@ export const decideIfCurrent = async (id, revision, reviewerId, decision) =>
 
 export const countByStatus = async () => {
   const rows = await Branch.aggregate([
-    { $match: { deletedAt: null, approvalStatus: { $in: [DRAFT, PENDING, APPROVED, REJECTED] } } },
+    {
+      $match: {
+        deletedAt: null,
+        $or: [
+          { approvalStatus: DRAFT },
+          // Review states count only real applications (the admin list does the
+          // same): a salon never submitted through the flow has no submittedAt.
+          { approvalStatus: { $in: [PENDING, APPROVED, REJECTED] }, submittedAt: { $ne: null } },
+        ],
+      },
+    },
     { $group: { _id: "$approvalStatus", count: { $sum: 1 } } },
   ]);
   return Object.fromEntries(rows.map((r) => [r._id, r.count]));
