@@ -2,6 +2,7 @@
 {
   "expo": {
     "name": "Trimly",
+    "scheme": "trimly",
     "slug": "trimly",
     "android": {
       "package": "com.trimly.app",

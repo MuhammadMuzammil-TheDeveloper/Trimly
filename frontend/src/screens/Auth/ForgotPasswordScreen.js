@@ -253,6 +253,14 @@ const ForgotPasswordScreen = ({ navigation }) => {
 
                 <TouchableOpacity
                   style={styles.changeEmail}
+                  onPress={() => navigation.navigate('ResetPassword')}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.linkText}>I have a reset code</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.changeEmail}
                   onPress={() => {
                     setSent(false);
                     setError('');
