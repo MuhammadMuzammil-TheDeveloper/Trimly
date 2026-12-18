@@ -16,6 +16,8 @@ import {
   MaterialCommunityIcons,
 } from '@expo/vector-icons';
 
+import ReviewList from '../../../components/shared/ReviewList';
+import { accountOf } from '../../../utils/bookingUtils';
 import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
 
@@ -107,7 +109,8 @@ const ProfileModal = ({ visible, title, message, onClose, icon }) => (
 
 const CustomerProfileScreen = () => {
   const navigation = useNavigation();
-  const { user, logout } = useAuthStore();
+  const { user, logout, token } = useAuthStore();
+  const account = accountOf({ user });
 
   const openFavorites = () => {
     navigation.getParent()?.navigate('Explore', {
@@ -355,6 +358,15 @@ const CustomerProfileScreen = () => {
         {/* Saved & Engagement */}
         <MenuSection title="SAVED & ENGAGEMENT">
           <MenuRow
+            icon="star-outline"
+            title="My reviews"
+            subtitle="Your ratings and feedback"
+            iconColor="#8C6337"
+            iconBackground="#F5EFE6"
+            onPress={() => openModal('reviews')}
+          />
+          <View style={styles.divider} />
+          <MenuRow
   icon="heart"
   title="Saved Salons & Barbers"
   subtitle="Your favourite places and professionals"
@@ -473,6 +485,10 @@ const CustomerProfileScreen = () => {
           </Text>
         </View>
       </ScrollView>
+
+      {activeModal === 'reviews' && !!account && !!token && (
+        <ReviewList key={account} kind="mine" account={account} title="My reviews" close={closeModal} />
+      )}
 
       {/* Information Modal */}
       <ProfileModal

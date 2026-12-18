@@ -15,6 +15,8 @@ import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
 import salonService from '../../../services/salonService';
 import favoriteService from '../../../services/favoriteService';
+import ReviewList from '../../../components/shared/ReviewList';
+import { accountOf } from '../../../utils/bookingUtils';
 import useAuthStore from '../../../store/useAuthStore';
 import formatDuration from '../../../utils/formatDuration';
 
@@ -59,6 +61,8 @@ const getBarberSpecialties = (barber) => {
 
 const SalonDetailsScreen = ({ navigation, route }) => {
   const { branchId } = route.params || {};
+  const account = useAuthStore(accountOf);
+  const [reviewList, setReviewList] = useState(null);
   const token = useAuthStore((state) => state.token);
 
   const [salon, setSalon] = useState(null);
@@ -402,7 +406,9 @@ const SalonDetailsScreen = ({ navigation, route }) => {
           </View>
 
           <View style={styles.metaRow}>
-            <View style={styles.metaItem}>
+            <Pressable style={styles.metaItem} hitSlop={6} accessibilityRole="button"
+              accessibilityLabel="View salon reviews"
+              onPress={() => setReviewList({ kind: 'salon', id: branchId, title: salon.name, branchId, account })}>
               <Ionicons
                 name="star"
                 size={15}
@@ -412,7 +418,7 @@ const SalonDetailsScreen = ({ navigation, route }) => {
               <Text style={styles.metaText}>
                 {rating.toFixed(1)} ({ratingCount} reviews)
               </Text>
-            </View>
+            </Pressable>
 
             <View style={styles.metaItem}>
               <Ionicons
@@ -519,7 +525,9 @@ const SalonDetailsScreen = ({ navigation, route }) => {
                         {name}
                       </Text>
 
-                      <View style={styles.barberRatingRow}>
+                      <Pressable style={styles.barberRatingRow} hitSlop={6} accessibilityRole="button"
+                        accessibilityLabel={'View reviews for ' + name} disabled={!barberId}
+                        onPress={() => setReviewList({ kind: 'barber', id: barberId, title: name, branchId, account })}>
                         <Ionicons
                           name="star"
                           size={13}
@@ -533,7 +541,7 @@ const SalonDetailsScreen = ({ navigation, route }) => {
                         <Text style={styles.barberRatingCount}>
                           ({barberRatingCount} reviews)
                         </Text>
-                      </View>
+                      </Pressable>
 
                       {barber.isAvailable !== undefined && (
                         <View style={styles.barberAvailability}>
@@ -728,6 +736,11 @@ const SalonDetailsScreen = ({ navigation, route }) => {
           )}
         </View>
       </ScrollView>
+
+      {!!account && !!token && reviewList?.account === account && reviewList.branchId === branchId && (
+        <ReviewList key={reviewList.kind + reviewList.id} kind={reviewList.kind} id={reviewList.id}
+          title={reviewList.title || 'Reviews'} account={account} close={() => setReviewList(null)} />
+      )}
 
       <View style={styles.bottomBar}>
         <View style={styles.totalContainer}>
