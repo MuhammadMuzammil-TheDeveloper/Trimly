@@ -59,15 +59,18 @@ export const refreshAccessToken = async (rawRefreshToken, reqDetails = {}) => {
     throw new Error("INVALID_REFRESH_TOKEN"); // ← Suspended user can't refresh
   }
 
-  // Generate new access token only (keep same refresh token)
-  const accessToken = jwt.sign(
-    { id: user._id, email: user.email, roles: user.roles },
-    process.env.JWT_ACCESS_SECRET,
-    { expiresIn: process.env.JWT_ACCESS_EXPIRY },
-  );
+  // Rotation: the presented token is used up. Only one concurrent caller
+  // can revoke it, so a replayed (stolen) token is rejected.
+  const revoked =
+    await authTokenRepository.revokeIfActive(refreshTokenHash);
+  if (!revoked) {
+    throw new Error("INVALID_REFRESH_TOKEN");
+  }
 
-  return {
-    accessToken,
-    refreshToken: rawRefreshToken, // same refresh token
-  };
+  // Issue a fresh access token and a fresh refresh token (same device info).
+  return generateAuthTokens(user, {
+    ip: reqDetails.ip || authToken.ipAddress,
+    userAgent: reqDetails.userAgent || authToken.userAgent,
+    deviceFcmToken: authToken.deviceFcmToken,
+  });
 };
