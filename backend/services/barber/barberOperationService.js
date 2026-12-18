@@ -1,5 +1,6 @@
 import Status from "../../model/statusModel.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
+import { withLock } from "../../utils/keyedLock.js";
 import { awardVisitPoints } from "../customer/loyaltyService.js";
 
 const getStatus = async (name) => {
@@ -8,11 +9,13 @@ const getStatus = async (name) => {
   return status;
 };
 
-export const startService = async (
-  barberUserId,
-  bookingId,
-  customerPresent,
-) => {
+// One at a time per barber, so two services cannot be started together.
+export const startService = (barberUserId, bookingId, customerPresent) =>
+  withLock(`start:${String(barberUserId)}`, () =>
+    beginService(barberUserId, bookingId, customerPresent),
+  );
+
+const beginService = async (barberUserId, bookingId, customerPresent) => {
   const booking = await bookingRepository.findBookingByIdAndBarber(
     bookingId,
     barberUserId,
@@ -29,6 +32,17 @@ export const startService = async (
   }
 
   const inProgressStatus = await getStatus("IN_PROGRESS");
+
+  const current = await bookingRepository.findOtherBookingInStatus(
+    barberUserId,
+    inProgressStatus._id,
+    bookingId,
+  );
+  if (current) {
+    const error = new Error("ANOTHER_SERVICE_IN_PROGRESS");
+    error.details = { bookingId: String(current._id) };
+    throw error;
+  }
 
   await bookingRepository.updateBookingStatus(
     bookingId,

@@ -5,6 +5,8 @@ import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 import * as notificationRepository from "../../repository/notificationRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
+import * as bookingRepository from "../../repository/bookingRepository.js";
+import { getRebookInfo } from "../booking/rebookService.js";
 import { getIO } from "../../config/socket.js";
 import { sendExpoPushNotification } from "./expoPushService.js";
 
@@ -246,25 +248,142 @@ export const notifyOffPeakRequest = (booking) =>
     bookingData(booking),
   );
 
-export const notifyOffPeakRejected = (booking) =>
+// Booking details plus the selection to restore when the customer books again.
+const rebookData = async (booking) => ({
+  ...bookingData(booking),
+  rebook: await getRebookInfo({
+    ...(booking.toObject?.() ?? booking),
+    serviceIds: booking.services.map((s) => s.serviceId),
+  }),
+});
+
+const queueData = async (entry) => ({
+  queueId: String(entry._id),
+  startTime: entry.startTime,
+  rebook: await getRebookInfo(entry),
+});
+
+export const notifyOffPeakRejected = async (booking) =>
   sendNow(
     booking.customerId,
     booking._id,
     "OFF_PEAK_REJECTED",
     "Booking rejected",
     `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected. Your deposit will be refunded.`,
-    bookingData(booking),
+    await rebookData(booking),
   );
 
-export const notifyOffPeakCancelled = (booking) =>
+export const notifyOffPeakCancelled = async (booking) =>
   sendNow(
     booking.customerId,
     booking._id,
     "OFF_PEAK_CANCELLED",
     "Booking cancelled",
     `The barber did not respond to your request for ${bookingDay(booking)} at ${booking.startTime}. Your deposit will be refunded.`,
+    await rebookData(booking),
+  );
+
+// ======================================
+// TIMER FLOW AND QUEUE NOTIFICATIONS
+// ======================================
+
+export const notifyBookingRequest = (booking) =>
+  sendNow(
+    booking.barberId,
+    booking._id,
+    "BOOKING_REQUEST",
+    "New booking request",
+    `New request for ${bookingDay(booking)} at ${booking.startTime}. Please respond within 2 minutes.`,
     bookingData(booking),
   );
+
+export const notifyBookingRejected = async (booking) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_REJECTED",
+    "Booking rejected",
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected. Please choose another slot or barber.`,
+    await rebookData(booking),
+  );
+
+export const notifyBookingTimeout = async (booking, message) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_TIMEOUT",
+    "Booking expired",
+    message,
+    await rebookData(booking),
+  );
+
+export const notifyQueuePromoted = (entry, booking) =>
+  sendNow(
+    entry.customerId,
+    booking._id,
+    "QUEUE_PROMOTED",
+    "Your turn",
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} moved from the queue to barber approval.`,
+    { ...bookingData(booking), queueId: String(entry._id) },
+  );
+
+export const notifyQueueSlotTaken = async (entry) =>
+  sendNow(
+    entry.customerId,
+    entry._id,
+    "QUEUE_SLOT_TAKEN",
+    "Slot already booked",
+    `The ${entry.startTime} slot is already booked. Please select another slot or barber.`,
+    await queueData(entry),
+  );
+
+export const notifyQueueExpired = async (entry, reason) =>
+  sendNow(
+    entry.customerId,
+    entry._id,
+    "QUEUE_EXPIRED",
+    "Removed from queue",
+    reason,
+    await queueData(entry),
+  );
+
+// Live "new request" card on the barber's screen.
+export const emitNewBookingRequest = async (booking) => {
+  try {
+    const details = await bookingRepository.findBookingNotificationById(
+      booking._id,
+    );
+    const serviceMinutes = booking.services.reduce(
+      (sum, s) => sum + s.durationMinutes,
+      0,
+    );
+    getIO()
+      .to(`barber:${String(booking.barberId)}`)
+      .emit("booking:new-request", {
+        bookingId: String(booking._id),
+        customer: {
+          id: String(booking.customerId),
+          name: details?.customerId?.name || "Customer",
+          profilePhoto: details?.customerId?.profilePhoto || null,
+        },
+        branch: { name: details?.branchId?.name || "" },
+        services: booking.services,
+        date: bookingDay(booking),
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+        totalDuration: serviceMinutes,
+        blockedDuration: serviceMinutes + booking.bufferMinutes,
+        bufferMinutes: booking.bufferMinutes,
+        totalAmount: booking.totalAmount,
+        depositAmount: booking.depositAmount,
+        holdExpiresAt: booking.holdExpiresAt,
+        exceedsWorkingHours: booking.exceedsWorkingHours,
+        status: "PENDING_BARBER",
+      });
+  } catch (error) {
+    console.error("Booking notification error:", error.message);
+  }
+};
 
 // Sends a due "barber is back" reminder, or moves it if a new break is running.
 const deliverBreakReminder = async (claimed) => {

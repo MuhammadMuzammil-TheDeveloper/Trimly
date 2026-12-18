@@ -14,6 +14,7 @@ import {
   SLOT_GRID_MINUTES,
   GAP_SNAP_THRESHOLD_MINUTES,
   MAX_CLOSING_OVERSHOOT_MINUTES,
+  HOLD_STATUSES,
   isBlockingStatus,
 } from "../../config/bookingRules.js";
 
@@ -378,13 +379,20 @@ export const computeDayAvailability = async (context, date) => {
       continue;
     }
 
-    const hasConflict = activeBookings.some((booking) => {
+    const conflicting = activeBookings.filter((booking) => {
       const bookingStart = toMinutes(booking.startTime);
       const bookingEnd = toMinutes(booking.endTime);
       return start < bookingEnd && blockedEnd > bookingStart;
     });
 
-    if (hasConflict) {
+    // A request still in progress can be queued for; anything else is taken.
+    // Off-peak bookings are paid up front and have no queue.
+    const inProgress =
+      conflicting.length > 0 &&
+      !isOffPeak &&
+      conflicting.every((b) => HOLD_STATUSES.includes(b.statusId?.name));
+
+    if (conflicting.length > 0 && !inProgress) {
       continue;
     }
 
@@ -394,12 +402,19 @@ export const computeDayAvailability = async (context, date) => {
       (b) => start < toMinutes(b.endTime) && serviceEnd > toMinutes(b.startTime),
     );
 
+    if (inProgress && brk) continue;
+
     availableSlots.push({
       startTime: toTime(start),
       endTime: toTime(serviceEnd),
       blockedUntil: toTime(blockedEnd),
       endsAfterClosing: serviceEnd > workEnd,
-      isAvailable: !brk,
+      isAvailable: !brk && !inProgress,
+      ...(inProgress && {
+        unavailableReason: "SLOT_IN_PROGRESS",
+        canJoinQueue: true,
+        message: "This slot is already in progress. You can join the queue.",
+      }),
       ...(brk && {
         unavailableReason: "BARBER_ON_BREAK",
         message:

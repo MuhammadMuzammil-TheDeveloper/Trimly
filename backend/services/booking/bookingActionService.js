@@ -3,7 +3,9 @@ import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 import {
   notifyBookingConfirmed,
+  notifyBookingRejected,
 } from "../notification/notificationService.js";
+import { advanceQueue, closeQueueForBooking } from "./queuePromotionService.js";
 import { barberRespondToOffPeak } from "./offPeakBookingService.js";
 import { randomBytes } from "node:crypto";
 
@@ -56,6 +58,7 @@ export const acceptBooking = async (barberUserId, bookingId) => {
       },
       { new: true }
     );
+    await advanceQueue(booking.barberId);
 
     throw new Error("TIMER_EXPIRED");
   }
@@ -130,6 +133,9 @@ export const rejectBooking = async (barberUserId, bookingId, reason) => {
     },
   );
 
+  await notifyBookingRejected(updatedBooking);
+  await advanceQueue(updatedBooking.barberId);
+
   return {
     bookingId: updatedBooking._id,
     status: "REJECTED",
@@ -176,6 +182,7 @@ export const payDeposit = async (customerId, bookingId) => {
       },
       { new: true }
     );
+    await advanceQueue(booking.barberId);
 
     throw new Error("TIMER_EXPIRED");
   }
@@ -227,6 +234,8 @@ export const payDeposit = async (customerId, bookingId) => {
   } catch (error) {
     console.error("Booking confirmation notification failed:", error);
   }
+
+  await closeQueueForBooking(updatedBooking);
 
   return {
     bookingId: updatedBooking._id,

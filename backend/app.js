@@ -23,6 +23,7 @@ import adminRoute from "./route/adminRoute.js";
 import {
   startInAppNotificationJob,
 } from "./jobs/inAppNotificationJob.js";
+import { startCronJobs } from "./utils/cronJob.js";
 
 const app = express();
 const httpServer = http.createServer(app);
@@ -61,6 +62,7 @@ connectDB()
     initializeSocket(httpServer);
 
     startInAppNotificationJob();
+    startCronJobs();
 
     httpServer.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
