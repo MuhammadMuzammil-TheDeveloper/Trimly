@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, jest } from "@jest/globals";
+import { insertApprovedBranch } from "../helpers/approvedBranch.js";
 import mongoose from "mongoose";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
@@ -51,6 +52,7 @@ beforeEach(async () => {
   await Booking.init(); // the unique slot index is part of the behaviour
 
   const branchId = id();
+  await insertApprovedBranch(branchId);
   barber = await BarberProfile.create({ userId: id(), currentBranchId: branchId, isAvailable: true });
   await BarberSchedule.insertMany(
     DAYS.map((dayOfWeek) => ({

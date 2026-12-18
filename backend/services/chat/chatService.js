@@ -7,6 +7,16 @@ const validateObjectId = (id) => {
     throw new Error("INVALID_ID");
   }
 };
+
+// Chat rules per booking status.
+// CONFIRMED -> read + send (Upcoming), COMPLETED -> read only (Completed).
+// Every other status keeps the old rule: no chat access.
+export const getChatPermissions = (statusName) => {
+  if (statusName === "CONFIRMED") return { canRead: true, canSend: true };
+  if (statusName === "COMPLETED") return { canRead: true, canSend: false };
+  return { canRead: false, canSend: false };
+};
+
 const verifyBookingAccess = async (bookingId, userId) => {
   validateObjectId(bookingId);
 
@@ -15,6 +25,10 @@ const verifyBookingAccess = async (bookingId, userId) => {
   );
 
   if (!booking || !booking.statusId) {
+    throw new Error("CHAT_NOT_AVAILABLE");
+  }
+
+  if (!getChatPermissions(booking.statusId.name).canRead) {
     throw new Error("CHAT_NOT_AVAILABLE");
   }
 
@@ -48,6 +62,11 @@ export const getOrCreateConversation = async (
     await chatRepository.findConversationByBooking(
       bookingId,
     );
+
+  // Completed bookings are read-only: never create a new conversation.
+  if (!conversation && !getChatPermissions(booking.statusId.name).canSend) {
+    throw new Error("CONVERSATION_NOT_FOUND");
+  }
 
   if (!conversation) {
     try {
@@ -94,9 +113,20 @@ export const getMyConversations = async (userId) => {
           userId,
         );
 
+      const obj = conversation.toObject();
+      const statusName = obj.bookingId?.statusId?.name || null;
+      const { canRead, canSend } = getChatPermissions(statusName);
+
+      if (obj.bookingId) {
+        const { statusId, ...bookingFields } = obj.bookingId;
+        obj.bookingId = { ...bookingFields, status: statusName };
+      }
+
       return {
-        ...conversation.toObject(),
+        ...obj,
         unreadCount,
+        canRead,
+        canSend,
       };
     }),
   );
@@ -153,8 +183,15 @@ export const sendMessage = async (
     throw new Error("MESSAGE_REQUIRED");
   }
 
-  if (cleanText.length > 2000) {
+  if (cleanText.length > 1000) {
     throw new Error("MESSAGE_TOO_LONG");
+  }
+
+  // Re-checks the booking status on every send (REST and socket).
+  const booking = await verifyBookingAccess(bookingId, userId);
+
+  if (!getChatPermissions(booking.statusId.name).canSend) {
+    throw new Error("CHAT_READ_ONLY");
   }
 
   const conversation = await getOrCreateConversation(
@@ -211,10 +248,13 @@ export const markAsRead = async (
 export const getChatAccess = async (bookingId, userId) => {
   validateObjectId(bookingId);
 
-  const denied = (reason) => ({
+  const denied = (reason, bookingStatus = null) => ({
     canChat: false,
+    canRead: false,
+    canSend: false,
     reason,
     bookingId,
+    bookingStatus,
     conversationId: null,
   });
 
@@ -234,8 +274,11 @@ export const getChatAccess = async (bookingId, userId) => {
     return denied("NOT_PARTICIPANT");
   }
 
-  if (!booking.statusId) {
-    return denied("NOT_CONFIRMED");
+  const bookingStatus = booking.statusId?.name || null;
+  const { canRead, canSend } = getChatPermissions(bookingStatus);
+
+  if (!canRead) {
+    return denied("NOT_CONFIRMED", bookingStatus);
   }
 
   const conversation =
@@ -243,9 +286,17 @@ export const getChatAccess = async (bookingId, userId) => {
       bookingId,
     );
 
+  // Nothing to read for a completed booking that never had a chat.
+  if (!conversation && !canSend) {
+    return denied("NO_CONVERSATION", bookingStatus);
+  }
+
   return {
-    canChat: true,
+    canChat: canSend, // kept for older clients
+    canRead,
+    canSend,
     bookingId: booking._id,
+    bookingStatus,
     conversationId: conversation?._id || null,
   };
 };

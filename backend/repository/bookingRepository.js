@@ -925,6 +925,17 @@ export const removeUnpaidBooking = async (bookingId) => {
   return Booking.deleteOne({ _id: bookingId });
 };
 
+// Past bookings of one barber, used to measure how busy each time usually is.
+export const findBarberBookingHistory = async (barberUserId, from, before, statusIds) =>
+  Booking.find({
+    barberId: barberUserId,
+    statusId: { $in: statusIds },
+    bookingDate: { $gte: from, $lt: before },
+    deletedAt: null,
+  })
+    .select("bookingDate startTime endTime")
+    .lean();
+
 // Bookings of a customer in any of the given statuses.
 export const findBookingsByCustomerInStatuses = async (customerId, names) => {
   const statuses = await Status.find({ type: "BOOKING", name: { $in: names } })

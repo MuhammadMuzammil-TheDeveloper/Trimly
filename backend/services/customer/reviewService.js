@@ -1,52 +1,58 @@
-import mongoose from "mongoose";
-import * as reviewRepository from "../../repository/reviewRepository.js";
+import {
+  submitReview,
+  getCustomerReviewList,
+  getReviewsForCustomer,
+} from "../review/reviewService.js";
+import { createReviewSchema } from "../../validation/review/reviewValidation.js";
+
+import { getSalonReviews } from "./salonService.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
+import { isBarberBranchPublic } from "./publicBranchGate.js";
 
-export const getBarberReviews = async (barberId) => {
-  if (!barberId) {
-    const error = new Error("Barber ID is required");
-    error.statusCode = 400;
-    throw error;
-  }
+// Customer-route aliases of the canonical review service (no second store).
 
-  if (!mongoose.Types.ObjectId.isValid(barberId)) {
-    const error = new Error("Invalid barber ID");
-    error.statusCode = 400;
-    throw error;
-  }
-
-  // barberId = BarberProfile ID
-  const barber =
-    await barberProfileRepository.findBarberById(barberId);
-
-  if (!barber) {
-    const error = new Error("Barber not found");
-    error.statusCode = 404;
-    throw error;
-  }
-
-  // Review model stores Barber User ID
-  const barberUserId = barber.userId._id
-    ? barber.userId._id
-    : barber.userId;
-
-  const reviews =
-    await reviewRepository.findReviewsByBarberId(
-      barberUserId
-    );
-
-  return reviews;
+const httpError = (message, statusCode) => {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
 };
 
+export const getBarberReviews = async (barberProfileId, query = {}) => {
+  try {
+    const barber = await barberProfileRepository.findBarberProfile(barberProfileId);
+    if (barber?.currentBranchId && !(await isBarberBranchPublic(barber))) {
+      throw new Error("BARBER_NOT_FOUND");
+    }
+    return await getReviewsForCustomer(barberProfileId, query);
+  } catch (error) {
+    if (error.message === "INVALID_BARBER_PROFILE_ID") {
+      throw httpError("Invalid barber ID", 400);
+    }
+    if (error.message === "BARBER_NOT_FOUND") {
+      throw httpError("Barber not found", 404);
+    }
+    throw error;
+  }
+};
 
 export const createReview = async (userId, body) => {
-  throw new Error("NOT_IMPLEMENTED");
+  const { error, value } = createReviewSchema.validate(body);
+  if (error) throw httpError(error.message, 400);
+  try {
+    return await submitReview(userId, value);
+  } catch (e) {
+    const status = {
+      INVALID_BOOKING: 400,
+      ALREADY_REVIEWED: 409,
+      REVIEW_WINDOW_CLOSED: 422,
+    }[e.message];
+    if (status) throw httpError(e.message, status);
+    throw e;
+  }
 };
 
-export const getMyReviews = async (userId, query = {}) => {
-  throw new Error("NOT_IMPLEMENTED");
-};
+export const getMyReviews = async (userId, query = {}) =>
+  getCustomerReviewList(userId, query);
 
-export const getBranchReviews = async (branchId, query = {}) => {
-  throw new Error("NOT_IMPLEMENTED");
-};
+export const getBranchReviews = async (branchId, query = {}) =>
+  getSalonReviews(branchId, query.page ?? 1, query.limit ?? 10);

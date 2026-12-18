@@ -1,4 +1,6 @@
+import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import mongoose from "mongoose";
+import { assertBranchIsPublic, isBarberBranchPublic } from "./publicBranchGate.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 
 export const getBranchBarbers = async (branchId, query = {}) => {
@@ -13,6 +15,8 @@ export const getBranchBarbers = async (branchId, query = {}) => {
     error.statusCode = 400;
     throw error;
   }
+
+  await assertBranchIsPublic(branchId);
 
   const barbers = await barberProfileRepository.findBarbersByBranchId(branchId);
 
@@ -35,7 +39,7 @@ export const getBarberById = async (barberId) => {
 
   const barber = await barberProfileRepository.findBarberById(barberId);
 
-  if (!barber) {
+  if (!barber || !(await isBarberBranchPublic(barber))) {
     const error = new Error("Barber not found");
     error.statusCode = 404;
     throw error;
@@ -45,5 +49,18 @@ export const getBarberById = async (barberId) => {
 };
 
 export const getBarberSchedule = async (barberId) => {
-  throw new Error("NOT_IMPLEMENTED");
+  await getBarberById(barberId); // same ID checks and 404
+  const schedules =
+    await barberScheduleRepository.findBarberSchedules(barberId);
+  return {
+    barberId,
+    schedules: schedules.map((s) => ({
+      dayOfWeek: s.dayOfWeek,
+      startTime: s.startTime,
+      endTime: s.endTime,
+      breakStart: s.breakStart ?? null,
+      breakEnd: s.breakEnd ?? null,
+      isWorkingDay: s.isWorkingDay,
+    })),
+  };
 };

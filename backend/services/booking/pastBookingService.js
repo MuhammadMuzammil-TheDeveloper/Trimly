@@ -1,7 +1,10 @@
 
 import mongoose from "mongoose";
+import { presentBookings } from "./customerBookingView.js";
 
 import { findPastBookingsByCustomer } from "../../repository/bookingRepository.js";
+import { findReviewsByBookingIds } from "../../repository/reviewRepository.js";
+import { toCustomerReview, REVIEW_WINDOW_DAYS } from "../review/reviewService.js";
 
 const createError = (message, statusCode = 400) => {
   const error = new Error(message);
@@ -58,10 +61,39 @@ export const getPastBookings = async (
     `${dateString}T00:00:00.000Z`
   );
 
-  return findPastBookingsByCustomer(
+  const result = await findPastBookingsByCustomer(
     userId,
     today,
     currentTime,
     { page, limit }
   );
+
+  const reviews = await findReviewsByBookingIds(
+    result.bookings.map((b) => b._id),
+  );
+  const byBooking = new Map(reviews.map((r) => [String(r.bookingId), r]));
+  const windowMs = REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+  return {
+    ...result,
+    bookings: (await presentBookings(result.bookings)).map((booking) => {
+      const found = byBooking.get(String(booking._id));
+      const review = found ? toCustomerReview(found) : null;
+      const completed = booking.statusId?.name === "COMPLETED";
+      const completedAt = completed
+        ? booking.actualEndTime || booking.updatedAt || null
+        : null;
+
+      return {
+        ...booking,
+        completedAt,
+        review,
+        canReview:
+          completed &&
+          !review &&
+          (!completedAt || now - new Date(completedAt) <= windowMs),
+        canEditReview: Boolean(review?.canEdit),
+      };
+    }),
+  };
 };

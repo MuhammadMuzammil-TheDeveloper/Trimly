@@ -22,6 +22,7 @@ import {
   completeBarberBooking,
   markBookingNoShow,
   getQueueStatus,
+  getCustomerBookingQuote,
   getMyQueueEntry,
   leaveQueue,
 } from "../controller/bookingController.js";
@@ -31,7 +32,7 @@ import { requiredRoles } from "../middleware/Access.js";
 import { validateBody, validateParams } from "../middleware/validateBody.js"; // Updated import
 import { ROLES } from "../config/role.js";
 
-import { createBookingSchema, offPeakBookingSchema } from "../validation/booking/createBookingValidation.js";
+import { createBookingSchema, offPeakBookingSchema, bookingQuoteSchema } from "../validation/booking/createBookingValidation.js";
 import { rejectBookingSchema, offPeakActionSchema, barberRescheduleSchema, respondRescheduleSchema, startServiceSchema } from "../validation/booking/bookingActionValidation.js";
 import { bookingIdParamSchema, queueIdParamSchema } from "../validation/booking/paramValidation.js"; // Import param validations
 
@@ -45,6 +46,8 @@ router.use(authenticate);
 
 router.post("/", requiredRoles(ROLES.CUSTOMER), validateBody(createBookingSchema), createCustomerBooking);
 router.post("/off-peak", requiredRoles(ROLES.CUSTOMER), validateBody(offPeakBookingSchema), createCustomerBooking);
+
+router.post("/quote", requiredRoles(ROLES.CUSTOMER), validateBody(bookingQuoteSchema), getCustomerBookingQuote);
 
 router.get("/", requiredRoles(ROLES.CUSTOMER), getCustomerBookings);
 router.get("/upcoming", requiredRoles(ROLES.CUSTOMER), getCustomerUpcomingBookings);

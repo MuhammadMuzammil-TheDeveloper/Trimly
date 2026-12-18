@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { assertBranchIsPublic } from "./publicBranchGate.js";
 
 import { findBarbersByBranchId } from "../../repository/barberProfileRepository.js";
 import { findActiveBreaksForProfiles } from "../../repository/barberBreakRepository.js";
@@ -67,6 +68,8 @@ export const fetchSalonBarbers = async (branchId) => {
   if (!isValidId(branchId)) {
     fail("Invalid branch ID");
   }
+
+  await assertBranchIsPublic(branchId);
 
   const barbers = await findBarbersByBranchId(branchId);
 

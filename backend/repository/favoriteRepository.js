@@ -2,19 +2,33 @@
 import mongoose from "mongoose";
 import Favorite from "../model/favoriteModel.js";
 import Branch from "../model/branchModel.js";
+import { approvedBranchFilter } from "../config/branchVisibility.js";
 import BarberProfile from "../model/barberProfileModel.js";
 
+// A barber of a salon that is not approved is not public.
+const onlyApprovedSalons = async (barbers) => {
+  const ids = barbers.map((b) => b.currentBranchId).filter(Boolean);
+  if (!ids.length) return [];
+  const approved = await Branch.find({
+    $and: [{ _id: { $in: ids }, deletedAt: null }, approvedBranchFilter()],
+  })
+    .select("_id")
+    .lean();
+  const ok = new Set(approved.map((b) => String(b._id)));
+  return barbers.filter((b) => b.currentBranchId && ok.has(String(b.currentBranchId)));
+};
+
 export const findBarberById = async (barberId) => {
-  return BarberProfile.findOne({
+  const barber = await BarberProfile.findOne({
     _id: barberId,
     deletedAt: null,
   }).lean();
+  return barber ? (await onlyApprovedSalons([barber]))[0] ?? null : null;
 };
 
 export const findSalonById = async (branchId) => {
   return Branch.findOne({
-    _id: branchId,
-    deletedAt: null,
+    $and: [{ _id: branchId, deletedAt: null }, approvedBranchFilter()],
   }).lean();
 };
 
@@ -74,12 +88,13 @@ export const removeFavorite = async (
 export const getBarberDetails = async (ids) => {
   if (ids.length === 0) return [];
 
-  return BarberProfile.find({
+  const barbers = await BarberProfile.find({
     _id: { $in: ids },
     deletedAt: null,
   })
     .populate("userId", "name email profilePhoto")
     .lean();
+  return onlyApprovedSalons(barbers);
 };
 
 
@@ -87,7 +102,8 @@ export const getSalonDetails = async (ids) => {
   if (ids.length === 0) return [];
 
   return Branch.find({
-    _id: { $in: ids },
-    deletedAt: null,
-  }).lean();
+    $and: [{ _id: { $in: ids }, deletedAt: null }, approvedBranchFilter()],
+  })
+    .select("-photos -reviewHistory -rejectionReason -createRequestKey")
+    .lean();
 };

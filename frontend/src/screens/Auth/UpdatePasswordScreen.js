@@ -39,7 +39,7 @@ const UpdatePasswordScreen = ({ navigation }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  const { updatePassword, isLoading } = useAuthStore();
+  const { updatePassword, logout, isLoading } = useAuthStore();
 
   const handleUpdatePassword = async () => {
     setError('');
@@ -67,10 +67,15 @@ const UpdatePasswordScreen = ({ navigation }) => {
       return;
     }
 
-    setSuccess(result.message || 'Password updated successfully.');
+    setSuccess('Password updated. Please login again with your new password.');
 
     setNewPassword('');
     setConfirmPassword('');
+
+    // The backend ends all sessions after a password change.
+    setTimeout(() => {
+      logout();
+    }, 1500);
   };
 
   return (

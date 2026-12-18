@@ -34,11 +34,43 @@ export const buildInitialSalonApproval = (roles = []) => {
     return undefined;
   }
 
+  // Each location is reviewed on its own (see BRANCH_APPROVAL_STATUS), so a new
+  // owner account does not enter the owner review queue.
   return {
-    status: SALON_APPROVAL_STATUS.PENDING,
-    submittedAt: new Date(),
+    status: "NOT_STARTED",
+    submittedAt: null,
     reviewedBy: null,
     reviewedAt: null,
     rejectionReason: null,
   };
 };
+
+// ---------------------------------------------------------------------------
+// Per-salon (branch) application review
+// ---------------------------------------------------------------------------
+
+// One decision per location, stored on the Branch itself.
+// DRAFT -> PENDING -> APPROVED | REJECTED, REJECTED -> (edit) -> PENDING again.
+export const BRANCH_APPROVAL_STATUS = Object.freeze({
+  DRAFT: "DRAFT",
+  PENDING: "PENDING",
+  APPROVED: "APPROVED",
+  REJECTED: "REJECTED",
+});
+
+export const ALL_BRANCH_APPROVAL_STATUSES = Object.values(BRANCH_APPROVAL_STATUS);
+
+// Statuses in which the owner may still change the application.
+export const EDITABLE_BRANCH_STATUSES = Object.freeze([
+  BRANCH_APPROVAL_STATUS.DRAFT,
+  BRANCH_APPROVAL_STATUS.REJECTED,
+]);
+
+// Owner-level flag for owners who registered after per-salon review. They have
+// not been reviewed at account level, and nothing waits for such a review.
+export const OWNER_NOT_STARTED = "NOT_STARTED";
+
+export const SALON_TYPES = Object.freeze(["MEN", "WOMEN", "UNISEX"]);
+export const SALON_PHOTO_PURPOSES = Object.freeze(["STOREFRONT", "COVER", "GALLERY"]);
+export const MAX_GALLERY_PHOTOS = 8;
+export const MAX_AMENITIES = 20;

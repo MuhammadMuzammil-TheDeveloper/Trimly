@@ -282,6 +282,7 @@ async function seedSalons() {
           coordinates: salon.coordinates,
         },
         isOpen: true,
+        approvalStatus: "APPROVED", // seeded salons skip the application review
         avgRating: 0,
         ratingCount: 0,
         deletedAt: null,

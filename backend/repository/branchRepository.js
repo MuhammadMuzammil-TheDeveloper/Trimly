@@ -1,10 +1,20 @@
 import Branch from "../model/branchModel.js";
 import mongoose from "mongoose";
+import { approvedBranchFilter } from "../config/branchVisibility.js";
+
+// Public reads: not deleted AND approved. `$and` keeps this safe next to the
+// `$or` that some queries already use.
+const publicBranchQuery = (extra = {}) => ({
+  $and: [{ deletedAt: null }, approvedBranchFilter(), extra],
+});
+
+// Fields a customer may see. Review data, photos' storage ids and the owner's
+// private details are never selected here.
+const PUBLIC_LIST_FIELDS =
+  "name address area city location isOpen avgRating ratingCount ownerId createdAt updatedAt";
 
 export const findAllActiveBranches = async (filters = {}) => {
-  const query = {
-    deletedAt: null,
-  };
+  const query = {};
 
   if (filters.city) {
     query.city = {
@@ -24,29 +34,56 @@ export const findAllActiveBranches = async (filters = {}) => {
     query.isOpen = filters.isOpen;
   }
 
-  return await Branch.find(query)
-    .select(
-      "name address area city location isOpen avgRating ratingCount ownerId createdAt updatedAt",
-    )
+  return await Branch.find(publicBranchQuery(query))
+    .select(PUBLIC_LIST_FIELDS)
     .sort({
       avgRating: -1,
       createdAt: -1,
     });
 };
 
+// Private read (owner, admin, statistics...): any non-deleted salon, whatever
+// its review state. Customers must use findApprovedBranchById instead.
 export const findBranchById = async (branchId) => {
   return await Branch.findOne({
     _id: branchId,
     deletedAt: null,
   }).select(
-    "name address area city location isOpen avgRating ratingCount ownerId createdAt updatedAt",
+    "name address area city location isOpen avgRating ratingCount ownerId approvalStatus createdAt updatedAt",
   );
 };
 
-export const searchBranches = async (searchText) => {
-  return await Branch.find({
-    deletedAt: null,
+// Public read of one salon.
+export const findApprovedBranchById = async (branchId) => {
+  if (!mongoose.Types.ObjectId.isValid(branchId)) return null;
+  return await Branch.findOne(publicBranchQuery({ _id: branchId })).select(
+    `${PUBLIC_LIST_FIELDS} businessPhone salonType description amenities photos`,
+  );
+};
 
+// ObjectIds of every approved salon, for queries that span all salons.
+export const findAllApprovedBranchObjectIds = async () =>
+  Branch.distinct("_id", publicBranchQuery());
+
+export const isBranchApprovedById = async (branchId) => {
+  if (!mongoose.Types.ObjectId.isValid(branchId)) return false;
+  return Boolean(
+    await Branch.exists(publicBranchQuery({ _id: branchId })),
+  );
+};
+
+// Keeps only the approved ids of a list (one query).
+export const findApprovedBranchIds = async (branchIds) => {
+  const ids = branchIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+  if (!ids.length) return [];
+  const rows = await Branch.find(publicBranchQuery({ _id: { $in: ids } }))
+    .select("_id")
+    .lean();
+  return rows.map((row) => String(row._id));
+};
+
+export const searchBranches = async (searchText) => {
+  return await Branch.find(publicBranchQuery({
     $or: [
       {
         name: {
@@ -73,10 +110,8 @@ export const searchBranches = async (searchText) => {
         },
       },
     ],
-  })
-    .select(
-      "name address area city location isOpen avgRating ratingCount ownerId createdAt updatedAt",
-    )
+  }))
+    .select(PUBLIC_LIST_FIELDS)
     .sort({
       avgRating: -1,
       createdAt: -1,
@@ -84,16 +119,13 @@ export const searchBranches = async (searchText) => {
 };
 
 export const findBranchesByArea = async (area) => {
-  return await Branch.find({
-    deletedAt: null,
+  return await Branch.find(publicBranchQuery({
     area: {
       $regex: area,
       $options: "i",
     },
-  })
-    .select(
-      "name address area city location isOpen avgRating ratingCount ownerId createdAt updatedAt",
-    )
+  }))
+    .select(PUBLIC_LIST_FIELDS)
     .sort({
       avgRating: -1,
       createdAt: -1,
@@ -108,10 +140,7 @@ export const findSalonOpeningHoursById = async (branchId) => {
     return null;
   }
 
-  return await Branch.findOne({
-    _id: branchId,
-    deletedAt: null,
-  })
+  return await Branch.findOne(publicBranchQuery({ _id: branchId }))
     .select(
       "name avgRating ratingCount location openingHours workingHours businessHours",
     )
@@ -123,8 +152,7 @@ export const findNearbyBranches = async ({
   latitude,
   radiusMeters,
 }) => {
-  return Branch.find({
-    deletedAt: null,
+  return Branch.find(publicBranchQuery({
     location: {
       $near: {
         $geometry: {
@@ -134,7 +162,9 @@ export const findNearbyBranches = async ({
         $maxDistance: radiusMeters,
       },
     },
-  }).lean();
+  }))
+    .select(PUBLIC_LIST_FIELDS)
+    .lean();
 };
 
 export const findBranchByOwnerId = async (ownerId) => {
@@ -227,3 +257,7 @@ export const findBranchBreakPolicy = async (branchId) => {
 
   return branch?.policy ?? null;
 };
+
+// Writes totals recalculated from the reviews themselves.
+export const setBranchRating = async (id, avgRating, ratingCount) =>
+  Branch.findByIdAndUpdate(id, { $set: { avgRating, ratingCount } });

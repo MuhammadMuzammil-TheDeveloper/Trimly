@@ -95,6 +95,7 @@ const seedTestData = async () => {
         area: "Gulshan-e-Iqbal",
         city: "Karachi",
         isOpen: true,
+        approvalStatus: "APPROVED", // demo salon, skips the application review
         avgRating: 4.8,
         ratingCount: 120,
         deletedAt: null,

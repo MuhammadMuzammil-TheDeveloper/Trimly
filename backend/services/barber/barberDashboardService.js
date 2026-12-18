@@ -5,7 +5,7 @@ import * as barberScheduleRepository from "../../repository/barberScheduleReposi
 import * as barberLeaveRepository from "../../repository/barberLeaveRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
-import { calculateCustomerRiskScore } from "../customer/riskStoreService.js";
+import { calculateRisksForCustomers, attachRisk } from "../customer/riskStoreService.js";
 
 export const getBarberDailyTimeline = async (barberUserId, dateString) => {
   const profile =
@@ -68,6 +68,10 @@ export const getBarberDailyTimeline = async (barberUserId, dateString) => {
     dateString,
   );
 
+  const risks = await calculateRisksForCustomers(
+    bookings.map((b) => b.customerId?._id),
+  );
+
   // --- NEW EVENT-BASED LOGIC STARTS HERE ---
   const parseTime = (timeStr) => {
     const [h, m] = timeStr.split(":").map(Number);
@@ -103,6 +107,8 @@ export const getBarberDailyTimeline = async (barberUserId, dateString) => {
         customerPhoto: b.customerId?.profilePhoto || null,
         services: b.services.map((s) => s.name).join(", "),
         endTime: b.endTime,
+        riskScore: risks.get(String(b.customerId?._id))?.score ?? 0,
+        riskLevel: risks.get(String(b.customerId?._id))?.level ?? "LOW",
       }),
     })),
     ...sortedLeaves.map((l) => ({
@@ -230,12 +236,7 @@ export const getBarberUpcomingBookings = async (barberUserId, query = {}) => {
   );
 
   // Inject Risk Scores into upcoming bookings
-  const bookingsWithRisk = await Promise.all(
-    result.bookings.map(async (b) => {
-      const riskScore = await calculateCustomerRiskScore(b.customerId?._id);
-      return { ...b, riskScore };
-    }),
-  );
+  const bookingsWithRisk = await attachRisk(result.bookings);
 
   return { ...result, bookings: bookingsWithRisk };
 };
@@ -264,12 +265,7 @@ export const getTodayAppointments = async (barberUserId) => {
   );
 
   // Inject Risk Scores into today's appointments
-  const appointmentsWithRisk = await Promise.all(
-    bookings.map(async (b) => {
-      const riskScore = await calculateCustomerRiskScore(b.customerId?._id);
-      return { ...b, riskScore };
-    }),
-  );
+  const appointmentsWithRisk = await attachRisk(bookings);
 
   return {
     date: todayDate,

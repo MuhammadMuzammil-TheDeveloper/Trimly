@@ -30,7 +30,7 @@ const sendEmail = async (to, subject, htmlContent) => {
 
 export const sendResetPasswordLink = async (email, token) => {
   const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
-  const expiryMinutes = process.env.RESET_TOKEN_EXPIRY_MINUTES;
+  const expiryMinutes = Number(process.env.RESET_TOKEN_EXPIRY_MINUTES) || 15;
 
   const htmlContent = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">

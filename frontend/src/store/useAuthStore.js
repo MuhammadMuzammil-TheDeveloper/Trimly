@@ -317,7 +317,9 @@ const useAuthStore = create((set, get) => ({
       }
 
       if (token) {
-        await authService.logout(token);
+        // Backend needs the refresh token to revoke the session.
+        const refreshToken = await SecureStore.getItemAsync('refreshToken');
+        await authService.logout(token, refreshToken);
       }
     } catch (error) {
       console.log('Backend logout failed:', error.message);

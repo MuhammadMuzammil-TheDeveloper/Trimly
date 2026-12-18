@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, jest } from "@jest/globals";
+import { insertApprovedBranch } from "../helpers/approvedBranch.js";
 import mongoose from "mongoose";
 import Booking from "../../model/bookingModel.js";
 import BookingQueue from "../../model/bookingQueueModel.js";
@@ -46,6 +47,7 @@ beforeEach(async () => {
   await Booking.init();
 
   const branchId = id();
+  await insertApprovedBranch(branchId);
   barber = await BarberProfile.create({ userId: id(), currentBranchId: branchId, isAvailable: true });
   await BarberSchedule.insertMany(
     DAYS.map((dayOfWeek) => ({
@@ -239,6 +241,22 @@ describe("moving the queue", () => {
     expect((await bookingOf(first)).statusId.name).toBe("EXPIRED");
     expect((await bookingOf(second)).statusId.name).toBe("PENDING_BARBER");
     expect(await noticesFor(first)).toEqual(["BOOKING_TIMEOUT"]);
+  });
+
+  it("does not promote a waiting customer into a salon that is no longer approved", async () => {
+    const first = id();
+    const second = id();
+    await book(first, "14:00");
+    await book(second, "14:00");
+    await mongoose.connection
+      .collection("branches")
+      .updateOne({ _id: barber.currentBranchId }, { $set: { approvalStatus: "PENDING" } });
+
+    later(3);
+    await runQueueCycle();
+
+    expect(await bookingOf(second)).toBeNull();
+    expect((await entryOf(second)).statusId.name).toBe("EXPIRED");
   });
 
   it("frees a timed-out slot for a new request without waiting for the cron", async () => {

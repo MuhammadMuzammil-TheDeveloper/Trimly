@@ -124,6 +124,8 @@ beforeEach(async () => {
   const mkBranch = (name, area, extra = {}) =>
     Branch.create({
       ownerId: owner._id,
+      approvalStatus: "APPROVED",
+      city: "Karachi",
       name,
       address: `${name} street`,
       area,

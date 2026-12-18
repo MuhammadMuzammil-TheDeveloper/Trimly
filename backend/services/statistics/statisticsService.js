@@ -1,6 +1,7 @@
 import * as statisticsRepository from "../../repository/statisticsRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as branchRepository from "../../repository/branchRepository.js";
+import { isBranchApproved } from "../../config/branchVisibility.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PKT_OFFSET_MS = 5 * 60 * 60 * 1000; // Asia/Karachi (UTC+5, no DST)
@@ -37,6 +38,7 @@ const verifyBranchOwnership = async (ownerId, branchId) => {
   if (String(branch.ownerId) !== String(ownerId)) {
     throw new Error("UNAUTHORIZED");
   }
+  if (!isBranchApproved(branch)) throw new Error("BRANCH_NOT_APPROVED");
   return branch;
 };
 

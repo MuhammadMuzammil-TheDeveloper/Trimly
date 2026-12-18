@@ -1,80 +1,112 @@
-import mongoose from "mongoose";
-import Booking from "../../model/bookingModel.js";
-import Status from "../../model/statusModel.js";
-import User from "../../model/userModel.js";
+import * as riskRepository from "../../repository/riskRepository.js";
+import { findStatusByName } from "../../repository/statusRepository.js";
+import {
+  HISTORY_MONTHS,
+  RECENT_DAYS,
+  WEIGHTS,
+  SMOOTHING,
+  LOYALTY_POINTS_PER_STEP,
+  LOYALTY_STEP_DISCOUNT,
+  LOYALTY_MAX_DISCOUNT,
+  NEW_CUSTOMER_SCORE,
+  LEVELS,
+} from "../../config/noShowRisk.js";
 
-export const calculateCustomerRiskScore = async (customerId) => {
-  if (!mongoose.isValidObjectId(customerId)) return 0;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-  const customer = await User.findById(customerId).select("loyaltyPoints");
-  const loyaltyPoints = customer?.loyaltyPoints || 0;
+export const levelOf = (score) => {
+  if (score >= LEVELS.HIGH_FROM) return "HIGH";
+  return score >= LEVELS.MEDIUM_FROM ? "MEDIUM" : "LOW";
+};
 
-  // Fetch status IDs for No-Show and Cancelled
-  const noShowStatus = await Status.findOne({
-    name: "NO_SHOW",
-    type: "BOOKING",
-  });
-  const cancelledStatus = await Status.findOne({
-    name: "CANCELLED",
-    type: "BOOKING",
-  });
+// Pure scoring rule, so it can be tested without a database.
+export const scoreFromHistory = (history = {}, loyaltyPoints = 0) => {
+  const {
+    completed = 0,
+    noShows = 0,
+    lateCancels = 0,
+    recentNoShows = 0,
+  } = history;
+  const finished = completed + noShows + lateCancels;
 
-  // Aggregation to get counts
-  const stats = await Booking.aggregate([
-    {
-      $match: {
-        customerId: new mongoose.Types.ObjectId(customerId),
-        deletedAt: null,
-      },
-    },
-    {
-      $group: {
-        _id: null,
-        totalBookings: { $sum: 1 },
-        noShows: {
-          $sum: { $cond: [{ $eq: ["$statusId", noShowStatus?._id] }, 1, 0] },
-        },
-        lateCancels: {
-          $sum: {
-            $cond: [
-              {
-                $and: [
-                  { $eq: ["$statusId", cancelledStatus?._id] },
-                  {
-                    $regexMatch: {
-                      input: { $ifNull: ["$cancelReason", ""] },
-                      regex: "LATE_CANCEL",
-                    },
-                  },
-                ],
-              },
-              1,
-              0,
-            ],
-          },
-        },
-      },
-    },
+  if (finished === 0) {
+    return {
+      score: NEW_CUSTOMER_SCORE,
+      level: levelOf(NEW_CUSTOMER_SCORE),
+      newCustomer: true,
+      factors: { finishedBookings: 0, noShows: 0, lateCancels: 0, recentNoShows: 0, loyaltyDiscount: 0 },
+    };
+  }
+
+  const loyaltyDiscount = Math.min(
+    LOYALTY_MAX_DISCOUNT,
+    Math.floor(loyaltyPoints / LOYALTY_POINTS_PER_STEP) * LOYALTY_STEP_DISCOUNT,
+  );
+  const raw =
+    (WEIGHTS.NO_SHOW * noShows + WEIGHTS.LATE_CANCEL * lateCancels) /
+      (finished + SMOOTHING) +
+    (recentNoShows > 0 ? WEIGHTS.RECENT_NO_SHOW : 0) -
+    loyaltyDiscount;
+  const score = Math.max(0, Math.min(100, Math.round(raw)));
+
+  return {
+    score,
+    level: levelOf(score),
+    newCustomer: false,
+    factors: { finishedBookings: finished, noShows, lateCancels, recentNoShows, loyaltyDiscount },
+  };
+};
+
+// Risk of many customers with 3 queries in total (not 3 per customer).
+export const calculateRisksForCustomers = async (customerIds, now = new Date()) => {
+  const ids = [...new Set(customerIds.filter(Boolean).map(String))];
+  const result = new Map();
+  if (!ids.length) return result;
+
+  const [completed, noShow, cancelled] = await Promise.all(
+    ["COMPLETED", "NO_SHOW", "CANCELLED"].map((name) =>
+      findStatusByName(name, "BOOKING"),
+    ),
+  );
+  const from = new Date(now);
+  from.setUTCMonth(from.getUTCMonth() - HISTORY_MONTHS);
+
+  const [rows, users] = await Promise.all([
+    riskRepository.aggregateCustomerOutcomes(
+      ids,
+      { completedId: completed?._id, noShowId: noShow?._id, cancelledId: cancelled?._id },
+      from,
+      new Date(now.getTime() - RECENT_DAYS * DAY_MS),
+    ),
+    riskRepository.findLoyaltyPointsByUserIds(ids),
   ]);
 
-  if (stats.length === 0) return 0; // New customer
+  const history = new Map(rows.map((r) => [String(r._id), r]));
+  const points = new Map(users.map((u) => [String(u._id), u.loyaltyPoints || 0]));
+  for (const id of ids) {
+    result.set(id, scoreFromHistory(history.get(id), points.get(id) || 0));
+  }
+  return result;
+};
 
-  const { totalBookings, noShows, lateCancels } = stats[0];
+// Kept for existing callers: returns only the 0-100 number.
+export const calculateCustomerRiskScore = async (customerId) => {
+  const map = await calculateRisksForCustomers([customerId]);
+  return map.get(String(customerId))?.score ?? 0;
+};
 
-  // Base Penalty: 50 for No-Show, 30 for Late Cancel
-  const basePenalty = noShows * 50 + lateCancels * 30;
-
-  // Base Risk Score (Percentage)
-  let baseRiskScore =
-    totalBookings > 0 ? (basePenalty / totalBookings) * 10 : 0;
-  // *10 isliye kiya taake percentage threshold (0-100) ban jaye aur easily read ho.
-  // E.g. 2 bookings, 1 no-show = 50/2 = 25 * 10 = 250 (Cap 100)
-
-  // Loyalty Discount: Har 200 points pe 5 points risk kam
-  const loyaltyDiscount = Math.floor(loyaltyPoints / 200) * 5;
-
-  let finalScore = Math.max(0, baseRiskScore - loyaltyDiscount);
-
-  // Cap at 100
-  return Math.min(100, Math.round(finalScore));
+// Adds riskScore / riskLevel / riskFactors to bookings that have a customer.
+export const attachRisk = async (bookings) => {
+  const risks = await calculateRisksForCustomers(
+    bookings.map((b) => b.customerId?._id ?? b.customerId),
+  );
+  return bookings.map((b) => {
+    const risk = risks.get(String(b.customerId?._id ?? b.customerId));
+    return {
+      ...b,
+      riskScore: risk?.score ?? 0,
+      riskLevel: risk?.level ?? "LOW",
+      riskFactors: risk?.factors ?? null,
+    };
+  });
 };

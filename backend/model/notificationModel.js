@@ -29,6 +29,8 @@ const notificationSchema = new mongoose.Schema(
         "BOOKING_REQUEST",
         "BOOKING_REJECTED",
         "BOOKING_TIMEOUT",
+        // Sent to the barber when the customer does not pay the deposit in time.
+        "BOOKING_EXPIRED",
         // For the two below bookingId holds the queue entry id.
         "QUEUE_SLOT_TAKEN",
         "QUEUE_EXPIRED",

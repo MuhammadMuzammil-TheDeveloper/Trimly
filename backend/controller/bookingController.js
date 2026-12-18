@@ -1,3 +1,4 @@
+import { getBookingQuote } from "../services/booking/bookingQuoteService.js";
 import { getUpcomingBookings } from "../services/booking/upcomingBookingService.js";
 import { getPastBookings } from "../services/booking/pastBookingService.js";
 import { getBookingStatus } from "../services/booking/bookingStatusService.js";
@@ -665,6 +666,21 @@ export const getQueueStatus = async (req, res) => {
     if (error.message === "UNAUTHORIZED") return res.status(403).json({ success: false, message: "Not your queue entry" });
     if (error.message === "INVALID_QUEUE_ID") return res.status(400).json({ success: false, message: "Invalid queue ID" });
     return res.status(500).json({ success: false, message: "Internal server error" });
+  }
+};
+
+export const getCustomerBookingQuote = async (req, res) => {
+  try {
+    const data = await getBookingQuote(req.body);
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    if (!error.statusCode) console.error("Booking quote error:", error);
+    const message = error.statusCode ? error.message : "Internal server error";
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      message,
+      error: { code: error.code || "SERVER_ERROR", message },
+    });
   }
 };
 

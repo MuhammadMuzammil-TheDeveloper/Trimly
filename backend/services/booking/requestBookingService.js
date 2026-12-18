@@ -13,6 +13,7 @@ import {
   overlapsLeave,
 } from "./bookingFlowService.js";
 import mongoose from "mongoose";
+import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
 import {
   BUFFER_MINUTES,
   MAX_CLOSING_OVERSHOOT_MINUTES,
@@ -93,7 +94,10 @@ const createRequest = async (customerId, payload) => {
 
   const barber =
     await barberProfileRepository.findBarberProfile(barberProfileId);
-  if (!barber) throw new Error("BARBER_NOT_FOUND");
+  // A salon that is not approved cannot take bookings; it looks like no barber.
+  if (!barber || !(await isBarberBranchPublic(barber))) {
+    throw new Error("BARBER_NOT_FOUND");
+  }
 
   // A barber who is on a break right now takes no requests at all.
   const now = getKarachiNow();

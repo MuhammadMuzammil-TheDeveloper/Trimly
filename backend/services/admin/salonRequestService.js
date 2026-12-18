@@ -1,6 +1,7 @@
 import * as userRepository from "../../repository/userRepository.js";
 import * as branchRepository from "../../repository/branchRepository.js";
 import { ROLES } from "../../config/role.js";
+import { getApplicationCounts } from "./salonApplicationReviewService.js";
 import {
   SALON_APPROVAL_STATUS,
   resolveSalonApprovalStatus,
@@ -191,14 +192,24 @@ export const listSalonRequests = async ({ page = 1, limit = 10, status, search }
 export const getSalonRequestStats = async () => {
   const base = baseSalonOwnerFilter();
 
-  const [total, pending, approved, rejected] = await Promise.all([
+  const [total, pending, approved, rejected, notStarted] = await Promise.all([
     userRepository.countSalonOwnerRequests(base),
     userRepository.countSalonOwnerRequests({ ...base, ...statusCondition(SALON_APPROVAL_STATUS.PENDING) }),
     userRepository.countSalonOwnerRequests({ ...base, ...statusCondition(SALON_APPROVAL_STATUS.APPROVED) }),
     userRepository.countSalonOwnerRequests({ ...base, ...statusCondition(SALON_APPROVAL_STATUS.REJECTED) }),
+    // Owners who have not been reviewed at account level. Nothing waits for them.
+    userRepository.countSalonOwnerRequests({ ...base, "salonApproval.status": "NOT_STARTED" }),
   ]);
 
-  return { total, pending, approved, rejected };
+  // Owner-level numbers (legacy) plus the salon applications to review.
+  return {
+    total,
+    pending,
+    approved,
+    rejected,
+    notStarted,
+    applications: await getApplicationCounts(),
+  };
 };
 
 // ==========================================

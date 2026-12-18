@@ -2,6 +2,7 @@
 import express from "express";
 import {
   SubmitReview,
+  UpdateReview,
   GetMyReviews,
   GetBarberReviewsForCustomer,
   
@@ -15,7 +16,7 @@ import {
 } from "../middleware/validateBody.js";
 
 import { ROLES } from "../config/role.js";
-import { createReviewSchema } from "../validation/review/reviewValidation.js";
+import { createReviewSchema, updateReviewSchema } from "../validation/review/reviewValidation.js";
 import { paginationQuerySchema } from "../validation/barber/queryValidation.js";
 
 const router = express.Router();
@@ -28,6 +29,14 @@ router.post(
   requiredRoles(ROLES.CUSTOMER),
   validateBody(createReviewSchema),
   SubmitReview,
+);
+
+// Customer edits their review (24 hours)
+router.patch(
+  "/:reviewId",
+  requiredRoles(ROLES.CUSTOMER),
+  validateBody(updateReviewSchema),
+  UpdateReview,
 );
 
 // Barber views their own reviews

@@ -1,4 +1,7 @@
 import mongoose from "mongoose";
+import { presentBookings } from "./customerBookingView.js";
+import { checkCancellationEligibility } from "./cancellationEligibilityService.js";
+import { getRefundStatus } from "./refundStatusService.js";
 import { findBookingsByCustomer } from "../../repository/bookingRepository.js";
 import { findBookingByIdAndCustomer } from "../../repository/bookingRepository.js";
 
@@ -27,10 +30,12 @@ export const getMyBookings = async (userId, query = {}) => {
     throw error;
   }
 
-  return findBookingsByCustomer(userId, {
+  const result = await findBookingsByCustomer(userId, {
     page,
     limit,
   });
+
+  return { ...result, bookings: await presentBookings(result.bookings) };
 };
 
 export const getBookingById = async (userId, bookingId) => {
@@ -57,7 +62,34 @@ export const getBookingById = async (userId, bookingId) => {
     throw error;
   }
 
-  return booking;
+  const [view] = await presentBookings([booking]);
+  const status = booking.statusId?.name;
+
+  // Cancellation and refund rules stay where they are; these are reads only.
+  const canCancel = await checkCancellationEligibility(userId, bookingId)
+    .then((result) => result.eligible)
+    .catch(() => false);
+
+  let refund = null;
+  if (status === "CANCELLED") {
+    const result = await getRefundStatus(userId, bookingId);
+    refund = { status: result.refundStatus, amount: result.refundAmount };
+  }
+
+  return {
+    ...view,
+    canCancel,
+    canReschedule: false, // no customer-initiated move yet
+    proposal:
+      status === "PENDING_CUSTOMER_RESCHEDULE"
+        ? {
+            newStartTime: booking.rescheduleProposedStartTime,
+            newEndTime: booking.rescheduleProposedEndTime,
+            expiresAt: booking.holdExpiresAt,
+          }
+        : null,
+    refund,
+  };
 };
 
 

@@ -9,7 +9,7 @@ export const findByIdSelect = async (userId, selectFields) => {
 };
 
 export const findByEmail = async (email) => {
-  return await User.findOne({ email });
+  return await User.findOne({ email, deletedAt: null });
 };
 
 export const findByPhone = async (phone) => {
@@ -148,3 +148,33 @@ export const transitionSalonApprovalStatus = async (
     .select(SALON_REQUEST_OWNER_FIELDS)
     .lean();
 };
+
+// ==========================================
+// Salon applications: owner checks and legacy flag
+// ==========================================
+
+export const findOwnerForApplication = async (ownerId) =>
+  User.findById(ownerId).select("name email phone cnic isVerified roles deletedAt").lean();
+
+// Owners whose name, e-mail, phone or CNIC match the regex (admin search).
+export const findOwnerIdsByText = async (regex) =>
+  User.distinct("_id", {
+    roles: "SALON_OWNER",
+    deletedAt: null,
+    $or: [{ name: regex }, { email: regex }, { phone: regex }, { cnic: regex }],
+  });
+
+// First approved salon: the owner-level flag follows, so the old guard and the
+// dashboard agree. Does nothing when the owner is already APPROVED.
+export const markOwnerApprovedByBranch = async (ownerId, reviewerId) =>
+  User.updateOne(
+    { _id: ownerId, "salonApproval.status": { $ne: "APPROVED" } },
+    {
+      $set: {
+        "salonApproval.status": "APPROVED",
+        "salonApproval.reviewedBy": reviewerId,
+        "salonApproval.reviewedAt": new Date(),
+        "salonApproval.rejectionReason": null,
+      },
+    },
+  );

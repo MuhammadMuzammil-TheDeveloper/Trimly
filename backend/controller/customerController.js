@@ -68,14 +68,6 @@ import {
 } from "../services/customer/loyaltyService.js";
 
 import {
-  getMyConversations,
-  startConversation,
-  getConversationMessages,
-  sendMessage,
-  markConversationRead,
-} from "../services/customer/chatService.js";
-
-import {
   createHairstyleRecommendation,
   getMyHairstyleRequests,
   getRecommendedSalons,
@@ -432,59 +424,6 @@ export const getMyLoyaltyHistory = (req, res) => {
   );
 };
 
-// ==================== CHAT ====================
-
-export const getCustomerConversations = (req, res) => {
-  const userId = getAuthUserId(req);
-  if (!userId) return unauthorized(res);
-
-  return run(res, "getCustomerConversations", () =>
-    getMyConversations(userId, req.query),
-  );
-};
-
-export const createConversation = (req, res) => {
-  const userId = getAuthUserId(req);
-  if (!userId) return unauthorized(res);
-
-  return run(
-    res,
-    "createConversation",
-    () => startConversation(userId, req.body),
-    201,
-  );
-};
-
-export const getConversationMessagesForCustomer = (req, res) => {
-  const userId = getAuthUserId(req);
-  if (!userId) return unauthorized(res);
-
-  return run(res, "getConversationMessagesForCustomer", () =>
-    getConversationMessages(userId, req.params.conversationId, req.query),
-  );
-};
-
-export const sendCustomerMessage = (req, res) => {
-  const userId = getAuthUserId(req);
-  if (!userId) return unauthorized(res);
-
-  return run(
-    res,
-    "sendCustomerMessage",
-    () => sendMessage(userId, req.params.conversationId, req.body),
-    201,
-  );
-};
-
-export const markCustomerConversationRead = (req, res) => {
-  const userId = getAuthUserId(req);
-  if (!userId) return unauthorized(res);
-
-  return run(res, "markCustomerConversationRead", () =>
-    markConversationRead(userId, req.params.conversationId),
-  );
-};
-
 // ==================== AI RECOMMENDATIONS ====================
 
 export const requestHairstyleRecommendation = (req, res) => {
@@ -742,5 +681,5 @@ export const checkSlotAvailability = (req, res) =>
 
 export const getSuggestedSlots = (req, res) =>
   run(res, "getSuggestedSlots", () =>
-    getSuggestedSlotsService(req.params.barberId, req.query),
+    getSuggestedSlotsService(req.params.barberId, res.locals.validatedQuery),
   );

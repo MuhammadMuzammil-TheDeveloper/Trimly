@@ -212,12 +212,18 @@ export const GetMyProfile = async (req, res) => {
     return res.status(200).json({ success: true, data: profile });
   } catch (error) {
     if (error.message === "PROFILE_NOT_FOUND")
-      return res
-        .status(404)
-        .json({ success: false, message: "Profile not found" });
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "PROFILE_NOT_FOUND",
+          message:
+            "You are not part of any salon yet. Ask a salon owner to add you using your phone number.",
+        },
+      });
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 
@@ -231,9 +237,18 @@ export const UpdateMyProfile = async (req, res) => {
       .status(200)
       .json({ success: true, message: "Profile updated", data: updated });
   } catch (error) {
-    return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+    if (error.message === "PROFILE_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: {
+          code: "PROFILE_NOT_FOUND",
+          message: "Barber profile not found. You are not part of any salon yet.",
+        },
+      });
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 

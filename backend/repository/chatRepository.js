@@ -8,11 +8,8 @@ export const findBookingById = async (bookingId) => {
     deletedAt: null
   }).populate({
     path: "statusId",
-    match: {
-      name: "CONFIRMED",
-      type: "BOOKING",
-      deletedAt: null,
-    },
+    match: { type: "BOOKING", deletedAt: null },
+    select: "name type",
   });
 };
 
@@ -30,10 +27,19 @@ export const createConversation = async (data) => {
 export const findUserConversations = async (userId) => {
   return Conversation.find({
     participants: userId,
+    type: { $ne: "SALON" },
     deletedAt: null,
   })
     .populate("participants", "name profilePhoto roles")
-    .populate("bookingId", "appointmentCode bookingDate startTime endTime")
+    .populate({
+      path: "bookingId",
+      select: "appointmentCode bookingDate startTime endTime statusId",
+      populate: {
+        path: "statusId",
+        match: { type: "BOOKING", deletedAt: null },
+        select: "name",
+      },
+    })
     .sort({ lastMessageAt: -1 });
 };
 
@@ -127,11 +133,7 @@ export const findBookingDetailsById = async (
   })
     .populate({
       path: "statusId",
-      match: {
-        name: "CONFIRMED",
-        type: "BOOKING",
-        deletedAt: null,
-      },
+      match: { type: "BOOKING", deletedAt: null },
       select: "name type",
     })
     .populate({

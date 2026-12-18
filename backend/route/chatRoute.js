@@ -10,10 +10,14 @@ import {
   getChatAccess,
   getBookingDetails,
 } from "../controller/chatController.js";
+import salonChatRoute from "./salonChatRoute.js";
 
 const router = express.Router();
 
 router.use(authenticate);
+
+// Customer-salon conversations (registered before the /:bookingId routes)
+router.use("/conversations", salonChatRoute);
 
 router.get("/my-conversations", getMyConversations);
 

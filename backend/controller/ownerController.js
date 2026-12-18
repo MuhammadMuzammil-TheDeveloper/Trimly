@@ -797,40 +797,6 @@ export const SubstituteBarberBooking = async (req, res) => {
   }
 };
 
-export const RegisterSalon = async (req, res) => {
-  try {
-    const ownerId = req.user.id;
-    const result = await ownerSalonBarberService.registerSalon(
-      ownerId,
-      req.body,
-    );
-
-    return res.status(201).json({
-      success: true,
-      message: result.message,
-      data: result,
-    });
-  } catch (error) {
-    if (error.message === "INVALID_BREAK_POLICY") {
-      return res.status(400).json({
-        success: false,
-        error: {
-          code: "INVALID_BREAK_POLICY",
-          message:
-            "Minimum break cannot be more than 60 minutes or more than the daily limit",
-        },
-      });
-    }
-    return res.status(500).json({
-      success: false,
-      error: {
-        code: "SERVER_ERROR",
-        message: error.message || "Internal server error",
-      },
-    });
-  }
-};
-
 export const UpdateSalonPolicy = async (req, res) => {
   try {
     const ownerId = req.user.id;
@@ -870,6 +836,12 @@ export const UpdateSalonPolicy = async (req, res) => {
         error: { code: "FORBIDDEN", message: "You do not own this salon" },
       });
     }
+    if (error.message === "BRANCH_NOT_APPROVED") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    }
     return res.status(500).json({
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },
@@ -901,6 +873,7 @@ const sendStatisticsError = (res, error) => {
     BRANCH_NOT_FOUND: [404, "BRANCH_NOT_FOUND", "No salon found for this branch"],
     BARBER_NOT_FOUND: [404, "BARBER_NOT_FOUND", "Barber not found"],
     UNAUTHORIZED: [403, "FORBIDDEN", "You do not have access to this salon or barber"],
+    BRANCH_NOT_APPROVED: [403, "BRANCH_NOT_APPROVED", "This salon is not approved yet"],
   };
   const [status, code, message] = map[error.message] || [
     500,

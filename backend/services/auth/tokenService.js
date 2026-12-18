@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
 import * as authTokenRepository from "../../repository/authTokenRepository.js";
+import * as userRepository from "../../repository/userRepository.js";
 
 export const generateAuthTokens = async (user, reqDetails = {}) => {
   const accessToken = jwt.sign(
@@ -38,7 +39,6 @@ export const generateAuthTokens = async (user, reqDetails = {}) => {
 };
 
 export const refreshAccessToken = async (rawRefreshToken, reqDetails = {}) => {
-  const crypto = await import("crypto");
   const refreshTokenHash = crypto
     .createHash("sha256")
     .update(rawRefreshToken)

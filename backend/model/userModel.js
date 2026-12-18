@@ -18,7 +18,7 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
       match: [
-        /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/,
+        /^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,})+$/,
         "Please enter a valid email address",
       ],
     },
@@ -84,6 +84,18 @@ const userSchema = new mongoose.Schema(
           ref: "User",
         },
       ],
+    },
+    // Owner-level flag of the legacy review. Never publishes a salon: every
+    // location is approved on its own (see Branch.approvalStatus).
+    salonApproval: {
+      status: {
+        type: String,
+        enum: ["NOT_STARTED", "PENDING", "APPROVED", "REJECTED"],
+      },
+      submittedAt: { type: Date, default: null },
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+      reviewedAt: { type: Date, default: null },
+      rejectionReason: { type: String, default: null, maxlength: 500 },
     },
     loyaltyPoints: {
       type: Number,

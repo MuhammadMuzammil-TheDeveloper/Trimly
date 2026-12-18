@@ -17,6 +17,7 @@ beforeEach(async () => {
   await Branch.collection.insertOne({
     _id: branchId,
     ownerId,
+    approvalStatus: "APPROVED",
     deletedAt: null,
     policy: {
       allowBarberToggle: false,

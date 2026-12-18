@@ -17,7 +17,6 @@ import {
   GetServicePriceHistory,
   SetBarberUnavailability,
   SubstituteBarberBooking,
-  RegisterSalon,
   UpdateSalonPolicy,
   GetOwnerSalons,
   GetSalonStatistics,
@@ -25,16 +24,47 @@ import {
 } from "../controller/ownerController.js";
 import authenticate from "../middleware/Auth.js";
 import { requiredRoles } from "../middleware/Access.js";
-import { requireApprovedSalonOwner } from "../middleware/requireApprovedSalonOwner.js";
+import requireOperatingBranch from "../middleware/requireOperatingBranch.js";
+import uploadSalonPhoto from "../middleware/uploadSalonPhoto.js";
+import {
+  StartApplication,
+  ListApplications,
+  GetApplication,
+  UpdateApplication,
+  preflightPhotoUpload,
+  UploadApplicationPhoto,
+  RemoveApplicationPhoto,
+  SubmitApplication,
+  GetOwnPhotoContent,
+  RegisterSalon,
+} from "../controller/salonApplicationController.js";
+import {
+  idParamSchema,
+  photoParamSchema,
+  startApplicationSchema,
+  updateApplicationSchema,
+  submitApplicationSchema,
+  removePhotoSchema,
+} from "../validation/owner/salonApplicationValidation.js";
 import { validateBody, validateParams, validateQuery } from "../middleware/validateBody.js";
 import { ROLES } from "../config/role.js";
+import {
+  GetDiscountSuggestions,
+  AcceptDiscountSuggestion,
+  IgnoreDiscountSuggestion,
+} from "../controller/discountSuggestionController.js";
+import {
+  listDiscountSuggestionsQuerySchema,
+  suggestionIdParamSchema,
+  acceptDiscountSuggestionSchema,
+  ignoreDiscountSuggestionSchema,
+} from "../validation/owner/discountSuggestionValidation.js";
 
 // Validations
 import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
 import {
-  createSalonSchema,
   updatePolicySchema,
   branchIdParamSchema,
 } from "../validation/owner/salonValidation.js";
@@ -51,12 +81,55 @@ import {
 import { ownerStatisticsQuerySchema } from "../validation/statistics/statisticsValidation.js";
 import { listServicesQuerySchema, createServiceSchema, updateServiceSchema, serviceIdParamSchema} from "../validation/owner/ownerServiceValidation.js";
 
+import { GetOwnerReviews } from "../controller/reviewController.js";
+import { ownerReviewsQuerySchema } from "../validation/review/reviewValidation.js";
+
 const router = express.Router();
 
 router.use(authenticate);
 router.use(requiredRoles(ROLES.SALON_OWNER));
-// Owner features unlock only after Super Admin approval of the salon request.
-router.use(requireApprovedSalonOwner);
+
+// ==========================================
+// Salon applications (a new owner needs no prior approval)
+// Each location is reviewed on its own by a system admin.
+// ==========================================
+router.post("/salon-applications", validateBody(startApplicationSchema), StartApplication);
+router.get("/salon-applications", ListApplications);
+router.get("/salon-applications/:id", validateParams(idParamSchema), GetApplication);
+router.patch("/salon-applications/:id", validateParams(idParamSchema), validateBody(updateApplicationSchema), UpdateApplication);
+router.post(
+  "/salon-applications/:id/photos",
+  validateParams(idParamSchema),
+  preflightPhotoUpload,
+  uploadSalonPhoto,
+  UploadApplicationPhoto,
+);
+router.delete(
+  "/salon-applications/:id/photos/:assetId",
+  validateParams(photoParamSchema),
+  validateBody(removePhotoSchema),
+  RemoveApplicationPhoto,
+);
+router.get("/salon-applications/:id/photos/:assetId/content", validateParams(photoParamSchema), GetOwnPhotoContent);
+router.post("/salon-applications/:id/submit", validateParams(idParamSchema), validateBody(submitApplicationSchema), SubmitApplication);
+
+// Single-call submission (kept for existing clients) and the list of salons
+// the owner can run.
+router.post("/salon", RegisterSalon);
+router.get("/salons", GetOwnerSalons);
+
+// Everything below works for APPROVED salons only (checked per salon).
+router.use(requireOperatingBranch);
+// Path parameters are not known to router.use above, so the same check runs
+// again once a route with one of these parameters matches.
+for (const name of ["branchId", "barberProfileId", "serviceId", "requestId", "suggestionId"]) {
+  router.param(name, (req, res, next) => requireOperatingBranch(req, res, next));
+}
+
+// ==========================================
+// Reviews
+// ==========================================
+router.get("/reviews", validateQuery(ownerReviewsQuerySchema), GetOwnerReviews);
 
 // ==========================================
 // Barber Management
@@ -125,8 +198,11 @@ router.patch(
 // ==========================================
 // Salon Management
 // ==========================================
-router.post("/salon", validateBody(createSalonSchema), RegisterSalon);
 router.put("/salon/:branchId/policy", validateParams(branchIdParamSchema), validateBody(updatePolicySchema), UpdateSalonPolicy);
-router.get("/salons", GetOwnerSalons);
+
+// Off-peak discount suggestions (P4-39)
+router.get("/discount-suggestions", validateQuery(listDiscountSuggestionsQuerySchema), GetDiscountSuggestions);
+router.patch("/discount-suggestions/:suggestionId/accept", validateParams(suggestionIdParamSchema), validateBody(acceptDiscountSuggestionSchema), AcceptDiscountSuggestion);
+router.patch("/discount-suggestions/:suggestionId/ignore", validateParams(suggestionIdParamSchema), validateBody(ignoreDiscountSuggestionSchema), IgnoreDiscountSuggestion);
 
 export default router;

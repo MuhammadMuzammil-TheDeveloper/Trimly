@@ -1,6 +1,12 @@
 import Service from "../model/serviceModel.js";
 import Category from "../model/categoryModel.js";
 import mongoose from "mongoose";
+import { findAllApprovedBranchObjectIds } from "./branchRepository.js";
+
+// Services of salons that are not approved are not part of discovery.
+const approvedSalonsOnly = async () => ({
+  branchId: { $in: await findAllApprovedBranchObjectIds() },
+});
 
 export const findServicesByBranchId = async (branchId) => {
   return await Service.find({
@@ -31,6 +37,7 @@ export const findServiceById = async (branchId, serviceId) => {
 export const findAllActiveServices = async ({ skip = 0, limit = 10 } = {}) => {
   return await Service.find({
     deletedAt: null,
+    ...(await approvedSalonsOnly()),
   })
     .sort({ createdAt: -1 })
     .skip(skip)
@@ -41,6 +48,7 @@ export const findAllActiveServices = async ({ skip = 0, limit = 10 } = {}) => {
 export const countAllActiveServices = async () => {
   return await Service.countDocuments({
     deletedAt: null,
+    ...(await approvedSalonsOnly()),
   });
 };
 
@@ -49,6 +57,7 @@ export const countSearchActiveServices = async (searchText) => {
 
   return await Service.countDocuments({
     deletedAt: null,
+    ...(await approvedSalonsOnly()),
     name: {
       $regex: escapedSearch,
       $options: "i",
@@ -65,6 +74,7 @@ export const searchActiveServices = async ({
 
   return await Service.find({
     deletedAt: null,
+    ...(await approvedSalonsOnly()),
     name: {
       $regex: escapedSearch,
       $options: "i",
@@ -88,6 +98,7 @@ export const findServicesByCategory = async ({
   return await Service.find({
     categoryId: new mongoose.Types.ObjectId(categoryId),
     deletedAt: null,
+    ...(await approvedSalonsOnly()),
   })
     .sort({ name: 1, _id: 1 })
     .skip(skip)
@@ -100,6 +111,7 @@ export const countServicesByCategory = async (categoryId) => {
   return await Service.countDocuments({
     categoryId: new mongoose.Types.ObjectId(categoryId),
     deletedAt: null,
+    ...(await approvedSalonsOnly()),
   });
 };
 
