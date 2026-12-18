@@ -4,8 +4,10 @@ import { getIO } from "../config/socket.js";
 const handleError = (res, error) => {
   const errors = {
     INVALID_ID: [400, "Invalid ID"],
-    CHAT_NOT_AVAILABLE: [403, "Chat is only available for confirmed bookings"],
+    CHAT_NOT_AVAILABLE: [403, "Chat is only available for confirmed or completed bookings"],
     CHAT_ACCESS_DENIED: [403, "You are not a participant of this booking"],
+    CHAT_READ_ONLY: [403, "This booking is completed. Messages can no longer be sent"],
+    CONVERSATION_NOT_FOUND: [404, "No conversation exists for this booking"],
     BOOKING_NOT_FOUND: [404, "Booking not found"],
     CONVERSATION_CREATION_FAILED: [500, "Unable to create conversation"],
     MESSAGE_REQUIRED: [400, "Message is required"],
@@ -24,6 +26,10 @@ const handleError = (res, error) => {
   return res.status(status).json({
     success: false,
     message,
+    error: {
+      code: errors[error.message] ? error.message : "SERVER_ERROR",
+      message,
+    },
   });
 };
 

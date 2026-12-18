@@ -83,7 +83,10 @@ const createConfirmationNotification = async (
       bookingId: booking._id,
       type: "BOOKING_CONFIRMED",
       title: "Booking Confirmed",
-      message: `Your TRIMLY appointment has been confirmed for ${booking.startTime}.`,
+      message:
+        String(userId) === String(booking.barberId)
+          ? `Deposit received. The booking at ${booking.startTime} is confirmed.`
+          : `Your TRIMLY appointment has been confirmed for ${booking.startTime}.`,
       data: {
         bookingId: String(booking._id),
         appointmentCode: booking.appointmentCode,
@@ -315,6 +318,17 @@ export const notifyBookingTimeout = async (booking, message) =>
     "Booking expired",
     message,
     await rebookData(booking),
+  );
+
+// The barber accepted but the customer did not pay the deposit in time.
+export const notifyBarberDepositExpired = (booking) =>
+  sendNow(
+    booking.barberId,
+    booking._id,
+    "BOOKING_EXPIRED",
+    "Deposit not paid",
+    `The customer did not pay the deposit in time. Your ${booking.startTime} slot on ${bookingDay(booking)} is free again.`,
+    bookingData(booking),
   );
 
 export const notifyQueuePromoted = (entry, booking) =>

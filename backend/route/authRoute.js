@@ -11,17 +11,18 @@ import {
 } from '../validation/auth/passwordValidation.js';
 import { verifyOtpSchema } from '../validation/auth/otpValidation.js';
 import { refreshTokenSchema } from '../validation/auth/refreshTokenValidation.js';
+import { strictAuthLimiter, refreshLimiter } from '../middleware/rateLimit.js';
 
 const router = express.Router();
 
-router.post('/register', validateBody(registerSchema), Register);
-router.post('/login', validateBody(loginSchema), Login);
+router.post('/register', strictAuthLimiter, validateBody(registerSchema), Register);
+router.post('/login', strictAuthLimiter, validateBody(loginSchema), Login);
 router.get('/profile', authenticate, getProfile);
-router.post("/refresh-token", validateBody(refreshTokenSchema), RefreshToken);
-router.post('/forgot-password', validateBody(forgotPasswordSchema), ForgotPassword);
-router.get('/verify-reset-token/:token', verifyResetToken);
-router.post('/reset-password', validateBody(resetPasswordSchema), ResetPassword);
+router.post("/refresh-token", refreshLimiter, validateBody(refreshTokenSchema), RefreshToken);
+router.post('/forgot-password', strictAuthLimiter, validateBody(forgotPasswordSchema), ForgotPassword);
+router.get('/verify-reset-token/:token', strictAuthLimiter, verifyResetToken);
+router.post('/reset-password', strictAuthLimiter, validateBody(resetPasswordSchema), ResetPassword);
 router.patch('/update-password', authenticate, validateBody(updatePasswordSchema), updatePassword);
-router.post("/verify-otp", validateBody(verifyOtpSchema), VerifyOtp); 
+router.post("/verify-otp", strictAuthLimiter, validateBody(verifyOtpSchema), VerifyOtp); 
 router.post("/logout", authenticate, Logout);
 export default router;

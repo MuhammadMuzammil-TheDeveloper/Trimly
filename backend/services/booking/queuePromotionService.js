@@ -55,6 +55,11 @@ export const releaseExpiredHolds = async (barberUserId) => {
         ? "The deposit was not paid in time, so the booking was released."
         : "The barber did not respond in time. Please choose another slot or barber.",
     );
+
+    // Tell the barber too when they were waiting for the customer's deposit.
+    if (booking.previousStatus === "PENDING_CUSTOMER") {
+      await notifications.notifyBarberDepositExpired(booking);
+    }
   }
   return expired;
 };

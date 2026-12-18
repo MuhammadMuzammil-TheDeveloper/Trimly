@@ -21,8 +21,24 @@ import useChatStore from '../../../store/useChatStore';
 import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
 
+const TAB_UPCOMING = 'UPCOMING';
+const TAB_COMPLETED = 'COMPLETED';
+
+// Which tab a conversation belongs to. Conversations the backend marks as
+// unreadable (e.g. cancelled bookings) are hidden. Older backend responses
+// without a status are treated as upcoming.
+const getTab = (item) => {
+    if (item.canRead === false) return null;
+
+    const status = item.bookingId?.status;
+
+    if (status === 'COMPLETED') return TAB_COMPLETED;
+    return TAB_UPCOMING;
+};
+
 export default function ChatListScreen({ navigation }) {
     const [searchText, setSearchText] = useState('');
+    const [activeTab, setActiveTab] = useState(TAB_UPCOMING);
 
     const { user } = useAuthStore();
 
@@ -32,11 +48,21 @@ export default function ChatListScreen({ navigation }) {
         chatError,
         fetchMyConversations,
         updateConversationLastMessage,
+        applyChatStatusUpdate,
     } = useChatStore();
 
     useEffect(() => {
         fetchMyConversations();
     }, [fetchMyConversations]);
+
+    // Refresh whenever the inbox comes back into view (e.g. after a chat closes)
+    useEffect(() => {
+        const unsubscribe = navigation.addListener('focus', () => {
+            fetchMyConversations();
+        });
+
+        return unsubscribe;
+    }, [navigation, fetchMyConversations]);
 
     // LISTEN FOR NEW MESSAGE NOTIFICATIONS
     useEffect(() => {
@@ -61,20 +87,48 @@ export default function ChatListScreen({ navigation }) {
             }
         };
 
+        // A booking was completed: its chat moves to the Completed tab
+        const handleStatusUpdated = (payload) => {
+            applyChatStatusUpdate(payload);
+            fetchMyConversations();
+        };
+
         socket.on('new_message_notification', handleNewMessage);
+        socket.on('booking_chat_status_updated', handleStatusUpdated);
 
         return () => {
             socket.off('new_message_notification', handleNewMessage);
+            socket.off('booking_chat_status_updated', handleStatusUpdated);
         };
-    }, [updateConversationLastMessage, fetchMyConversations]);
+    }, [updateConversationLastMessage, fetchMyConversations, applyChatStatusUpdate]);
+
+    // Conversations per tab, plus unread totals for the tab badges
+    const tabData = useMemo(() => {
+        const data = {
+            [TAB_UPCOMING]: { items: [], unread: 0 },
+            [TAB_COMPLETED]: { items: [], unread: 0 },
+        };
+
+        conversations.forEach((item) => {
+            const tab = getTab(item);
+            if (!tab) return;
+
+            data[tab].items.push(item);
+            data[tab].unread += item.unreadCount || 0;
+        });
+
+        return data;
+    }, [conversations]);
 
     // FILTER CONVERSATIONS
     const filteredConversations = useMemo(() => {
         const query = searchText.trim().toLowerCase();
 
-        if (!query) return conversations;
+        const tabItems = tabData[activeTab].items;
 
-        return conversations.filter((item) => {
+        if (!query) return tabItems;
+
+        return tabItems.filter((item) => {
             const otherParticipant = item.participants?.find(
                 (participant) =>
                     String(participant._id) !==
@@ -91,7 +145,7 @@ export default function ChatListScreen({ navigation }) {
                 lastMessage.toLowerCase().includes(query)
             );
         });
-    }, [conversations, searchText, user]);
+    }, [tabData, activeTab, searchText, user]);
 
     const handleOpenChat = (bookingId) => {
         navigation.navigate('ChatScreen', {
@@ -113,7 +167,11 @@ export default function ChatListScreen({ navigation }) {
         const name = otherParticipant?.name || 'User';
         const profilePhoto = otherParticipant?.profilePhoto;
 
-        const lastMessage = item.lastMessage || 'Start a conversation';
+        const isCompleted = item.bookingId?.status === 'COMPLETED';
+
+        const lastMessage =
+            item.lastMessage ||
+            (isCompleted ? 'No messages' : 'Start a conversation');
 
         const bookingCode =
             item.bookingId?.appointmentCode || 'Booking';
@@ -182,6 +240,12 @@ export default function ChatListScreen({ navigation }) {
                         <Text style={styles.bookingCode}>
                             {bookingCode}
                         </Text>
+
+                        {isCompleted ? (
+                            <Text style={styles.completedChip}>
+                                {'  '}Completed
+                            </Text>
+                        ) : null}
 
                         {bookingDate ? (
                             <Text style={styles.bookingDate}>
@@ -265,6 +329,46 @@ export default function ChatListScreen({ navigation }) {
                     )}
                 </View>
 
+                {/* UPCOMING / COMPLETED TABS */}
+                <View style={styles.tabRow}>
+                    {[
+                        { key: TAB_UPCOMING, label: 'Upcoming' },
+                        { key: TAB_COMPLETED, label: 'Completed' },
+                    ].map((tab) => {
+                        const selected = activeTab === tab.key;
+                        const unread = tabData[tab.key].unread;
+
+                        return (
+                            <TouchableOpacity
+                                key={tab.key}
+                                style={[
+                                    styles.tabButton,
+                                    selected && styles.tabButtonActive,
+                                ]}
+                                onPress={() => setActiveTab(tab.key)}
+                                activeOpacity={0.8}
+                            >
+                                <Text
+                                    style={[
+                                        styles.tabText,
+                                        selected && styles.tabTextActive,
+                                    ]}
+                                >
+                                    {tab.label}
+                                </Text>
+
+                                {unread > 0 ? (
+                                    <View style={styles.tabBadge}>
+                                        <Text style={styles.tabBadgeText}>
+                                            {unread > 99 ? '99+' : unread}
+                                        </Text>
+                                    </View>
+                                ) : null}
+                            </TouchableOpacity>
+                        );
+                    })}
+                </View>
+
                 {conversationsLoading && conversations.length === 0 ? (
                     <View style={styles.centerContent}>
                         <Text style={styles.emptyText}>
@@ -295,13 +399,17 @@ export default function ChatListScreen({ navigation }) {
                         <Text style={styles.emptyTitle}>
                             {searchText.trim()
                                 ? 'No matching conversations'
-                                : 'No conversations yet'}
+                                : activeTab === TAB_COMPLETED
+                                    ? 'No completed conversations'
+                                    : 'No upcoming conversations'}
                         </Text>
 
                         <Text style={styles.emptyText}>
                             {searchText.trim()
                                 ? 'Try searching with another name or booking code.'
-                                : 'Your booking conversations will appear here.'}
+                                : activeTab === TAB_COMPLETED
+                                    ? 'Conversations of completed bookings are kept here to read.'
+                                    : 'Chats for your confirmed bookings will appear here.'}
                         </Text>
                     </View>
                 ) : (
@@ -389,6 +497,63 @@ const styles = StyleSheet.create({
         fontSize: 13,
         marginLeft: 10,
         paddingVertical: 0,
+    },
+
+    tabRow: {
+        flexDirection: 'row',
+        marginHorizontal: 14,
+        marginTop: 10,
+        padding: 4,
+        borderRadius: 12,
+        backgroundColor: Colors.surface,
+        borderWidth: 1,
+        borderColor: Colors.border,
+    },
+
+    tabButton: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 9,
+        borderRadius: 9,
+    },
+
+    tabButtonActive: {
+        backgroundColor: Colors.primary,
+    },
+
+    tabText: {
+        color: Colors.textMuted,
+        fontSize: 13,
+        fontWeight: '700',
+    },
+
+    tabTextActive: {
+        color: Colors.accent,
+    },
+
+    tabBadge: {
+        minWidth: 18,
+        height: 18,
+        borderRadius: 9,
+        paddingHorizontal: 5,
+        backgroundColor: Colors.accent,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+
+    tabBadgeText: {
+        color: Colors.primary,
+        fontSize: 10,
+        fontWeight: '700',
+    },
+
+    completedChip: {
+        color: Colors.textMuted,
+        fontSize: 11,
+        fontWeight: '700',
     },
 
     listContent: {

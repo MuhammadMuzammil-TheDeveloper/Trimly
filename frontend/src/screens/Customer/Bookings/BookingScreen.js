@@ -607,6 +607,28 @@ const BookingsScreen = () => {
         {/* REVIEW BUTTON */}
         {activeTab === 'past' && status === 'COMPLETED' && (
           <View style={styles.reviewSection}>
+            {/* Read-only chat history */}
+            <TouchableOpacity
+              style={[styles.reviewButton, { marginBottom: 10 }]}
+              onPress={() =>
+                navigation.navigate('Inbox', {
+                  screen: 'ChatScreen',
+                  params: { bookingId },
+                  initial: false,
+                })
+              }
+            >
+              <Ionicons
+                name="chatbubbles-outline"
+                size={17}
+                color={Colors.background}
+              />
+
+              <Text style={styles.reviewButtonText}>
+                View Chat
+              </Text>
+            </TouchableOpacity>
+
             {canWriteReview ? (
               <TouchableOpacity
                 style={styles.reviewButton}

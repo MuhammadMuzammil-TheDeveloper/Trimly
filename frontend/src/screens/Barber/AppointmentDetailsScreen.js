@@ -423,6 +423,34 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
       );
     }
 
+    if (status === 'COMPLETED') {
+      return (
+        <View style={styles.actionRow}>
+          <TouchableOpacity
+            style={[
+              styles.primaryButton,
+              {
+                backgroundColor: Colors.surface,
+                borderWidth: 1,
+                borderColor: Colors.accent,
+              },
+            ]}
+            onPress={handleOpenChat}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="chatbubbles-outline"
+              size={18}
+              color={Colors.accent}
+            />
+            <Text style={[styles.primaryText, { color: Colors.accent }]}>
+              View Chat
+            </Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
     return null;
   };
 

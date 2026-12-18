@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
 import useBarberStore from '../../store/useBarberStore';
 
-const DURATIONS = [10, 15, 20, 30, 45, 60];
+const DURATIONS = [15, 20, 30, 45, 60];
 const REASONS = ['Prayer', 'Lunch', 'Rest'];
 
 export default function BreakModal({ visible, onClose }) {

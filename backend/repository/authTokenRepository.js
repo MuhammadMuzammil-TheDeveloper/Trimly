@@ -4,10 +4,11 @@ export const createAuthToken = async (tokenData) => {
   return await AuthToken.create(tokenData);
 };
 
-export const revokeAuthToken = async (refreshTokenHash) => {
+export const revokeAuthToken = async (refreshTokenHash, userId = null) => {
   return await AuthToken.updateOne(
     {
       refreshTokenHash,
+      ...(userId ? { userId } : {}),
       isRevoked: false,
       deletedAt: null,
     },
@@ -22,4 +23,11 @@ export const findByHash = async (hash) => {
     refreshTokenHash: hash,
     deletedAt: null,
   });
+};
+
+export const revokeAllByUserId = async (userId) => {
+  return await AuthToken.updateMany(
+    { userId, isRevoked: false, deletedAt: null },
+    { $set: { isRevoked: true } },
+  );
 };

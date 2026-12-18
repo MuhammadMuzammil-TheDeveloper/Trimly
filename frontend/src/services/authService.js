@@ -81,10 +81,10 @@ const authService = {
   },
 
   // LOGOUT
-  logout: async (token) => {
+  logout: async (token, refreshToken) => {
     const response = await api.post(
       '/auth/logout',
-      {},
+      { refreshToken },
       {
         headers: {
           Authorization: `Bearer ${token}`,

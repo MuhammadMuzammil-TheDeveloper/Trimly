@@ -8,7 +8,10 @@ import Colors from '../constants/Colors';
 // Total unread messages, kept up to date while the tabs are mounted
 export default function useUnreadChats() {
   const unread = useChatStore((state) =>
-    (state.conversations || []).reduce((sum, c) => sum + (c.unreadCount || 0), 0)
+    (state.conversations || []).reduce(
+      (sum, c) => (c.canRead === false ? sum : sum + (c.unreadCount || 0)),
+      0
+    )
   );
 
   useEffect(() => {
@@ -26,9 +29,17 @@ export default function useUnreadChats() {
       }
     };
 
+    // A booking was completed: refresh so chats move to the Completed tab
+    const onStatusUpdated = (payload) => {
+      const { applyChatStatusUpdate, fetchMyConversations } = useChatStore.getState();
+      applyChatStatusUpdate(payload);
+      fetchMyConversations();
+    };
+
     const attach = () => {
       socket = getBarberSocket();
       socket?.on('new_message_notification', onMessage);
+      socket?.on('booking_chat_status_updated', onStatusUpdated);
       return Boolean(socket);
     };
 
@@ -40,6 +51,7 @@ export default function useUnreadChats() {
     return () => {
       clearInterval(timer);
       socket?.off('new_message_notification', onMessage);
+      socket?.off('booking_chat_status_updated', onStatusUpdated);
     };
   }, []);
 

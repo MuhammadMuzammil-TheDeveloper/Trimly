@@ -309,6 +309,22 @@ const useChatStore = create((set, get) => ({
     } catch (error) {
       const errorMessage = getErrorMessage(error);
 
+      // Booking was completed while the chat was open: switch to read-only
+      // instead of replacing the whole chat with an error.
+      if (error.response?.data?.error?.code === 'CHAT_READ_ONLY') {
+        set((state) => ({
+          sendingMessage: false,
+          chatAccess: state.chatAccess
+            ? { ...state.chatAccess, canSend: false, canChat: false }
+            : state.chatAccess,
+        }));
+
+        return {
+          success: false,
+          error: errorMessage,
+        };
+      }
+
       set({
         sendingMessage: false,
         chatError: errorMessage,
@@ -411,6 +427,43 @@ const useChatStore = create((set, get) => ({
     });
 
     return conversationFound;
+  },
+
+  // BOOKING CHAT STATUS CHANGED (socket: booking_chat_status_updated)
+  applyChatStatusUpdate: (payload) => {
+    if (!payload?.bookingId) return;
+
+    set((state) => ({
+      chatAccess:
+        state.chatAccess &&
+        String(state.chatAccess.bookingId) === String(payload.bookingId)
+          ? {
+              ...state.chatAccess,
+              bookingStatus: payload.bookingStatus,
+              canRead: payload.canRead,
+              canSend: payload.canSend,
+              canChat: payload.canSend,
+            }
+          : state.chatAccess,
+
+      conversations: state.conversations.map((item) => {
+        const itemBookingId = item.bookingId?._id || item.bookingId;
+
+        if (String(itemBookingId) !== String(payload.bookingId)) {
+          return item;
+        }
+
+        return {
+          ...item,
+          canRead: payload.canRead,
+          canSend: payload.canSend,
+          bookingId:
+            typeof item.bookingId === 'object' && item.bookingId
+              ? { ...item.bookingId, status: payload.bookingStatus }
+              : item.bookingId,
+        };
+      }),
+    }));
   },
 
   // CLEAR ACTIVE CHAT
