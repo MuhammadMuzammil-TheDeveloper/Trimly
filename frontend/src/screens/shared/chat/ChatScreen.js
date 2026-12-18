@@ -34,10 +34,30 @@ const formatDate = (date) =>
         })
         : '';
 
-const DetailRow = ({ label, value }) => (
-    <View style={styles.detailRow}>
-        <Text style={styles.detailLabel}>{label}</Text>
-        <Text style={styles.detailValue}>{value || '-'}</Text>
+// "14:00" -> "2:00 PM"
+const formatTime12 = (time) => {
+    if (!time || !String(time).includes(':')) return time || '';
+
+    const [hours, minutes] = String(time).split(':').map(Number);
+    const suffix = hours >= 12 ? 'PM' : 'AM';
+    const hour12 = hours % 12 || 12;
+
+    return `${hour12}:${String(minutes).padStart(2, '0')} ${suffix}`;
+};
+
+const STATUS_PILLS = {
+    CONFIRMED: { label: 'Confirmed', bg: 'rgba(77,155,115,0.2)', color: '#86D4A9' },
+    COMPLETED: { label: 'Completed', bg: 'rgba(229,184,117,0.18)', color: Colors.accent },
+};
+
+const SummaryRow = ({ label, value, strong }) => (
+    <View style={styles.summaryRow}>
+        <Text style={[styles.summaryLabel, strong && styles.summaryLabelStrong]}>
+            {label}
+        </Text>
+        <Text style={[styles.summaryValue, strong && styles.summaryValueStrong]}>
+            {value}
+        </Text>
     </View>
 );
 
@@ -70,14 +90,20 @@ const ChatScreen = ({ route, navigation }) => {
         sendMessage,
         addMessage,
         markAsRead,
+        applyChatStatusUpdate,
     } = useChatStore();
 
-    const accessDenied = chatAccess && !chatAccess.canChat;
+    // canRead / canSend come from the backend; fall back to canChat for older responses
+    const canRead = chatAccess ? (chatAccess.canRead ?? chatAccess.canChat) : true;
+    const canSend = chatAccess ? (chatAccess.canSend ?? chatAccess.canChat) : true;
+    const accessDenied = !!chatAccess && !canRead;
+    const isReadOnly = !!chatAccess && canRead && !canSend;
 
     const ACCESS_DENIED_MESSAGES = {
-        NOT_CONFIRMED: 'Chat is only available for confirmed bookings.',
+        NOT_CONFIRMED: 'Chat is only available for confirmed or completed bookings.',
         NOT_PARTICIPANT: 'You are not a participant of this booking.',
         BOOKING_NOT_FOUND: 'This booking could not be found.',
+        NO_CONVERSATION: 'There are no messages for this booking.',
     };
 
     // Find the other participant from the conversations list
@@ -144,7 +170,14 @@ const ChatScreen = ({ route, navigation }) => {
             }
         };
 
+        const handleStatusUpdated = (payload) => {
+            if (String(payload?.bookingId) === String(bookingId)) {
+                applyChatStatusUpdate(payload);
+            }
+        };
+
         socket.on('receive_message', handleReceiveMessage);
+        socket.on('booking_chat_status_updated', handleStatusUpdated);
 
         if (socket.connected) {
             joinChatRoom();
@@ -154,20 +187,21 @@ const ChatScreen = ({ route, navigation }) => {
 
         return () => {
             socket.off('receive_message', handleReceiveMessage);
+            socket.off('booking_chat_status_updated', handleStatusUpdated);
             socket.off('connect', joinChatRoom);
 
             if (socket.connected) {
                 socket.emit('leave_booking_chat', { bookingId });
             }
         };
-    }, [bookingId, addMessage, markAsRead, currentUserId]);
+    }, [bookingId, addMessage, markAsRead, currentUserId, applyChatStatusUpdate]);
 
     useEffect(() => {
         const loadChat = async () => {
             const access = await checkChatAccess(bookingId);
 
             // Chat is not allowed for this booking
-            if (!access?.success || !access.data?.canChat) return;
+            if (!access?.success || !(access.data?.canRead ?? access.data?.canChat)) return;
 
             fetchBookingDetails(bookingId);
 
@@ -366,8 +400,23 @@ const ChatScreen = ({ route, navigation }) => {
                     />
                 )}
 
+                {/* Completed booking: history only */}
+                {isReadOnly && (
+                    <View style={styles.readOnlyBar}>
+                        <Ionicons
+                            name="lock-closed-outline"
+                            size={16}
+                            color={Colors.textMuted}
+                        />
+                        <Text style={styles.readOnlyText}>
+                            This booking is completed. You can read the
+                            conversation but can no longer send messages.
+                        </Text>
+                    </View>
+                )}
+
                 {/* Message Input */}
-                {!accessDenied && (
+                {!accessDenied && !isReadOnly && (
                 <View style={styles.inputContainer}>
                     <TextInput
                         style={styles.textInput}
@@ -416,11 +465,86 @@ const ChatScreen = ({ route, navigation }) => {
                     />
 
                     <View style={styles.modalSheet}>
-                        <View style={styles.modalHeader}>
-                            <Text style={styles.modalTitle}>Booking Details</Text>
-                            <TouchableOpacity onPress={() => setDetailsVisible(false)}>
-                                <Ionicons name="close" size={22} color={Colors.text} />
-                            </TouchableOpacity>
+                        {/* Dark ticket header: who, when, code */}
+                        <View style={styles.sheetHero}>
+                            <View style={styles.sheetHandle} />
+
+                            <View style={styles.sheetTopRow}>
+                                <Text style={styles.sheetTitle}>Booking details</Text>
+                                <TouchableOpacity
+                                    style={styles.sheetClose}
+                                    onPress={() => setDetailsVisible(false)}
+                                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                >
+                                    <Ionicons name="close" size={18} color={Colors.textLight} />
+                                </TouchableOpacity>
+                            </View>
+
+                            {bookingDetails ? (
+                                <>
+                                    <View style={styles.personRow}>
+                                        {otherParticipant?.profilePhoto ? (
+                                            <Image
+                                                source={{ uri: otherParticipant.profilePhoto }}
+                                                style={styles.personPhoto}
+                                            />
+                                        ) : (
+                                            <View style={[styles.personPhoto, styles.personPhotoFallback]}>
+                                                <Ionicons name="person" size={22} color={Colors.accent} />
+                                            </View>
+                                        )}
+
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={styles.personName} numberOfLines={1}>
+                                                {otherParticipant?.name || 'User'}
+                                            </Text>
+                                            <Text style={styles.personRole}>
+                                                {otherRole || ''}
+                                            </Text>
+                                        </View>
+
+                                        {(() => {
+                                            const pill = STATUS_PILLS[bookingDetails.status] || {
+                                                label: String(bookingDetails.status || '')
+                                                    .replace(/_/g, ' ')
+                                                    .toLowerCase()
+                                                    .replace(/^./, (c) => c.toUpperCase()),
+                                                bg: 'rgba(255,255,255,0.1)',
+                                                color: '#D8CFC3',
+                                            };
+
+                                            return (
+                                                <View style={[styles.statusBadge, { backgroundColor: pill.bg }]}>
+                                                    <Text style={[styles.statusBadgeText, { color: pill.color }]}>
+                                                        {pill.label}
+                                                    </Text>
+                                                </View>
+                                            );
+                                        })()}
+                                    </View>
+
+                                    <Text style={styles.heroTime}>
+                                        {formatTime12(bookingDetails.startTime)} - {formatTime12(bookingDetails.endTime)}
+                                    </Text>
+                                    <Text style={styles.heroDate}>
+                                        {formatDate(bookingDetails.bookingDate)}
+                                    </Text>
+
+                                    {bookingDetails.appointmentCode ? (
+                                        <View style={styles.codeChip}>
+                                            <Ionicons name="ticket-outline" size={14} color={Colors.accent} />
+                                            <Text style={styles.codeText}>
+                                                {bookingDetails.appointmentCode}
+                                            </Text>
+                                        </View>
+                                    ) : null}
+                                </>
+                            ) : null}
+                        </View>
+
+                        {/* Tear-off line */}
+                        <View style={styles.tearWrap}>
+                            <View style={styles.tearLine} />
                         </View>
 
                         {bookingDetailsLoading && !bookingDetails ? (
@@ -441,62 +565,35 @@ const ChatScreen = ({ route, navigation }) => {
                                 </TouchableOpacity>
                             </View>
                         ) : bookingDetails ? (
-                            <ScrollView showsVerticalScrollIndicator={false}>
-                                {/* Other participant */}
-                                <View style={styles.personRow}>
-                                    {otherParticipant?.profilePhoto ? (
-                                        <Image
-                                            source={{ uri: otherParticipant.profilePhoto }}
-                                            style={styles.personPhoto}
-                                        />
-                                    ) : (
-                                        <View style={[styles.personPhoto, styles.personPhotoFallback]}>
-                                            <Ionicons
-                                                name="person"
-                                                size={26}
-                                                color={Colors.accent}
-                                            />
-                                        </View>
-                                    )}
-                                    <View style={{ flex: 1 }}>
-                                        <Text style={styles.personName}>
-                                            {otherParticipant?.name || 'User'}
-                                        </Text>
-                                        <Text style={styles.personRole}>
-                                            {otherRole || ''}
-                                        </Text>
+                            <ScrollView
+                                style={styles.sheetBody}
+                                contentContainerStyle={styles.sheetBodyContent}
+                                showsVerticalScrollIndicator={false}
+                            >
+                                {/* Where */}
+                                <View style={styles.placeRow}>
+                                    <View style={styles.placeIcon}>
+                                        <Ionicons name="storefront-outline" size={18} color={Colors.secondary} />
                                     </View>
-                                    <View style={styles.statusBadge}>
-                                        <Text style={styles.statusBadgeText}>
-                                            {String(bookingDetails.status || '').replace(/_/g, ' ')}
+                                    <View style={{ flex: 1 }}>
+                                        <Text style={styles.placeName}>
+                                            {bookingDetails.branch?.name || 'Salon'}
                                         </Text>
+                                        {[
+                                            bookingDetails.branch?.address,
+                                            bookingDetails.branch?.city,
+                                        ].filter(Boolean).length > 0 ? (
+                                            <Text style={styles.placeAddress}>
+                                                {[
+                                                    bookingDetails.branch?.address,
+                                                    bookingDetails.branch?.city,
+                                                ].filter(Boolean).join(', ')}
+                                            </Text>
+                                        ) : null}
                                     </View>
                                 </View>
 
-                                <DetailRow
-                                    label="Appointment Code"
-                                    value={bookingDetails.appointmentCode}
-                                />
-                                <DetailRow
-                                    label="Date"
-                                    value={formatDate(bookingDetails.bookingDate)}
-                                />
-                                <DetailRow
-                                    label="Time"
-                                    value={`${bookingDetails.startTime} - ${bookingDetails.endTime}`}
-                                />
-                                <DetailRow
-                                    label="Branch"
-                                    value={bookingDetails.branch?.name}
-                                />
-                                <DetailRow
-                                    label="Address"
-                                    value={[
-                                        bookingDetails.branch?.address,
-                                        bookingDetails.branch?.city,
-                                    ].filter(Boolean).join(', ')}
-                                />
-
+                                {/* Services */}
                                 <Text style={styles.sectionTitle}>Services</Text>
                                 {(bookingDetails.services || []).map((service, index) => (
                                     <View
@@ -504,9 +601,7 @@ const ChatScreen = ({ route, navigation }) => {
                                         style={styles.serviceRow}
                                     >
                                         <View style={{ flex: 1 }}>
-                                            <Text style={styles.serviceName}>
-                                                {service.name}
-                                            </Text>
+                                            <Text style={styles.serviceName}>{service.name}</Text>
                                             <Text style={styles.serviceMeta}>
                                                 {service.durationMinutes} min
                                             </Text>
@@ -517,26 +612,32 @@ const ChatScreen = ({ route, navigation }) => {
                                     </View>
                                 ))}
 
-                                <Text style={styles.sectionTitle}>Payment</Text>
-                                <DetailRow
-                                    label="Total"
-                                    value={formatPKR(bookingDetails.totalAmount)}
-                                />
-                                <DetailRow
-                                    label="Deposit Paid"
-                                    value={formatPKR(bookingDetails.depositAmount)}
-                                />
-                                <DetailRow
-                                    label="Remaining"
-                                    value={formatPKR(
-                                        Number(bookingDetails.totalAmount || 0) -
-                                        Number(bookingDetails.depositAmount || 0)
-                                    )}
-                                />
+                                {/* Payment summary */}
+                                <View style={styles.summaryBox}>
+                                    <SummaryRow
+                                        label="Total"
+                                        value={formatPKR(bookingDetails.totalAmount)}
+                                    />
+                                    <SummaryRow
+                                        label="Deposit paid"
+                                        value={formatPKR(bookingDetails.depositAmount)}
+                                    />
+                                    <View style={styles.summaryDivider} />
+                                    <SummaryRow
+                                        strong
+                                        label="Due at the salon"
+                                        value={formatPKR(
+                                            Number(bookingDetails.totalAmount || 0) -
+                                            Number(bookingDetails.depositAmount || 0)
+                                        )}
+                                    />
+                                </View>
+
                                 {bookingDetails.isOffPeakBooking ? (
-                                    <Text style={styles.offPeakText}>
-                                        Off-peak booking
-                                    </Text>
+                                    <View style={styles.offPeakPill}>
+                                        <Ionicons name="moon-outline" size={13} color={Colors.secondary} />
+                                        <Text style={styles.offPeakText}>Off-peak booking</Text>
+                                    </View>
                                 ) : null}
                             </ScrollView>
                         ) : null}
@@ -616,25 +717,48 @@ const styles = StyleSheet.create({
 
     modalSheet: {
         backgroundColor: Colors.background,
-        borderTopLeftRadius: 22,
-        borderTopRightRadius: 22,
-        paddingHorizontal: 18,
-        paddingTop: 16,
-        paddingBottom: 26,
-        maxHeight: '85%',
+        borderTopLeftRadius: 26,
+        borderTopRightRadius: 26,
+        overflow: 'hidden',
+        maxHeight: '90%',
     },
 
-    modalHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
+    sheetHero: {
+        backgroundColor: Colors.primary,
+        paddingHorizontal: 20,
+        paddingTop: 10,
+        paddingBottom: 22,
+    },
+
+    sheetHandle: {
+        alignSelf: 'center',
+        width: 38,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: Colors.borderDark,
         marginBottom: 14,
     },
 
-    modalTitle: {
-        color: Colors.text,
-        fontSize: 17,
-        fontWeight: '700',
+    sheetTopRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 16,
+    },
+
+    sheetTitle: {
+        color: Colors.textMuted,
+        fontSize: 13,
+        fontWeight: '600',
+    },
+
+    sheetClose: {
+        width: 30,
+        height: 30,
+        borderRadius: 15,
+        backgroundColor: Colors.surfaceDark,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
 
     modalCenter: {
@@ -645,113 +769,229 @@ const styles = StyleSheet.create({
     personRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: Colors.surface,
-        borderWidth: 1,
-        borderColor: Colors.border,
-        borderRadius: 14,
-        padding: 12,
-        marginBottom: 8,
+        marginBottom: 20,
     },
 
     personPhoto: {
-        width: 52,
-        height: 52,
-        borderRadius: 26,
+        width: 44,
+        height: 44,
+        borderRadius: 22,
         marginRight: 12,
     },
 
     personPhotoFallback: {
         backgroundColor: Colors.surfaceDark,
+        borderWidth: 1,
+        borderColor: Colors.borderDark,
         alignItems: 'center',
         justifyContent: 'center',
     },
 
     personName: {
-        color: Colors.text,
+        color: Colors.textLight,
         fontSize: 15,
         fontWeight: '700',
     },
 
     personRole: {
-        color: Colors.textSecondary,
+        color: Colors.textMuted,
         fontSize: 12,
         marginTop: 2,
     },
 
     statusBadge: {
-        backgroundColor: Colors.surfaceDark,
-        borderRadius: 10,
-        paddingHorizontal: 9,
-        paddingVertical: 4,
+        borderRadius: 12,
+        paddingHorizontal: 11,
+        paddingVertical: 5,
     },
 
     statusBadgeText: {
-        color: Colors.accent,
-        fontSize: 10,
+        fontSize: 12,
         fontWeight: '700',
     },
 
-    detailRow: {
+    heroTime: {
+        color: Colors.white,
+        fontSize: 30,
+        fontWeight: '700',
+        letterSpacing: -0.5,
+    },
+
+    heroDate: {
+        color: Colors.accent,
+        fontSize: 14,
+        fontWeight: '600',
+        marginTop: 4,
+    },
+
+    codeChip: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
-        paddingVertical: 9,
-        borderBottomWidth: 1,
-        borderBottomColor: Colors.border,
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        gap: 6,
+        marginTop: 16,
+        paddingHorizontal: 11,
+        paddingVertical: 6,
+        borderRadius: 9,
+        borderWidth: 1,
+        borderColor: Colors.borderDark,
+        backgroundColor: Colors.surfaceDark,
     },
 
-    detailLabel: {
-        color: Colors.textSecondary,
-        fontSize: 13,
-    },
-
-    detailValue: {
-        color: Colors.text,
+    codeText: {
+        color: Colors.textLight,
         fontSize: 13,
         fontWeight: '600',
-        flex: 1,
-        textAlign: 'right',
-        marginLeft: 16,
+        letterSpacing: 0.5,
+    },
+
+    tearWrap: {
+        height: 1,
+        marginHorizontal: 20,
+        overflow: 'hidden',
+    },
+
+    tearLine: {
+        height: 2,
+        borderWidth: 1,
+        borderStyle: 'dashed',
+        borderColor: Colors.border,
+        borderRadius: 1,
+    },
+
+    sheetBody: {
+        flexGrow: 0,
+    },
+
+    sheetBodyContent: {
+        paddingHorizontal: 20,
+        paddingTop: 20,
+        paddingBottom: 30,
+    },
+
+    placeRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+    },
+
+    placeIcon: {
+        width: 40,
+        height: 40,
+        borderRadius: 12,
+        backgroundColor: Colors.surfaceSecondary,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+
+    placeName: {
+        color: Colors.text,
+        fontSize: 15,
+        fontWeight: '700',
+    },
+
+    placeAddress: {
+        color: Colors.textSecondary,
+        fontSize: 12,
+        lineHeight: 17,
+        marginTop: 2,
     },
 
     sectionTitle: {
         color: Colors.text,
-        fontSize: 14,
+        fontSize: 15,
         fontWeight: '700',
-        marginTop: 16,
+        marginTop: 24,
         marginBottom: 4,
     },
 
     serviceRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 8,
+        paddingVertical: 11,
         borderBottomWidth: 1,
         borderBottomColor: Colors.border,
     },
 
     serviceName: {
         color: Colors.text,
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: '600',
     },
 
     serviceMeta: {
-        color: Colors.textMuted,
-        fontSize: 11,
+        color: Colors.textSecondary,
+        fontSize: 12,
         marginTop: 2,
     },
 
     servicePrice: {
         color: Colors.text,
+        fontSize: 14,
+        fontWeight: '600',
+    },
+
+    summaryBox: {
+        marginTop: 18,
+        padding: 16,
+        borderRadius: 16,
+        backgroundColor: Colors.surface,
+        borderWidth: 1,
+        borderColor: Colors.border,
+    },
+
+    summaryRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingVertical: 5,
+    },
+
+    summaryLabel: {
+        color: Colors.textSecondary,
+        fontSize: 13,
+    },
+
+    summaryValue: {
+        color: Colors.text,
         fontSize: 13,
         fontWeight: '600',
     },
 
+    summaryDivider: {
+        height: 1,
+        backgroundColor: Colors.border,
+        marginVertical: 8,
+    },
+
+    summaryLabelStrong: {
+        color: Colors.text,
+        fontSize: 14,
+        fontWeight: '700',
+    },
+
+    summaryValueStrong: {
+        color: Colors.secondary,
+        fontSize: 18,
+        fontWeight: '700',
+    },
+
+    offPeakPill: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        alignSelf: 'flex-start',
+        gap: 6,
+        marginTop: 14,
+        paddingHorizontal: 11,
+        paddingVertical: 6,
+        borderRadius: 10,
+        backgroundColor: Colors.surfaceSecondary,
+    },
+
     offPeakText: {
-        color: Colors.accent,
+        color: Colors.secondary,
         fontSize: 12,
         fontWeight: '600',
-        marginTop: 10,
     },
 
     avatar: {
@@ -837,6 +1077,24 @@ const styles = StyleSheet.create({
 
     myMessageTime: {
         color: Colors.textMuted,
+    },
+
+    readOnlyBar: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        borderTopWidth: 1,
+        borderTopColor: Colors.borderDark,
+        backgroundColor: Colors.primary,
+    },
+
+    readOnlyText: {
+        flex: 1,
+        color: Colors.textMuted,
+        fontSize: 12,
+        lineHeight: 17,
     },
 
     inputContainer: {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -28,6 +28,12 @@ import LeaveModal from '../components/Barber/LeaveModal';
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
 import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import ServiceInProgressScreen from '../screens/Barber/ServiceInProgressScreen';
+import { SalonGateContext, withSalonGate } from '../components/Barber/SalonGate';
+import useBarberStore from '../store/useBarberStore';
+
+// Screens that need a salon show a "waiting for salon" message instead.
+const GatedDashboard = withSalonGate(BarberDashboardScreen);
+const GatedSchedule = withSalonGate(BarberScheduleScreen);
 
 const Tab = createBottomTabNavigator();
 const ProfileStack = createNativeStackNavigator();
@@ -44,6 +50,8 @@ const TABS = {
   Inbox: { label: 'Inbox', icon: 'chatbubble' },
 };
 
+const GatedAppointments = withSalonGate(BarberAppointmentsScreen);
+
 // Profile Stack
 const BarberProfileStackNavigator = () => (
   <ProfileStack.Navigator screenOptions={{ headerShown: false }}>
@@ -56,7 +64,7 @@ const BarberProfileStackNavigator = () => (
 // Appointments Stack
 const BarberAppointmentsStackNavigator = () => (
   <AppointmentStack.Navigator screenOptions={{ headerShown: false }}>
-    <AppointmentStack.Screen name="BarberAppointments" component={BarberAppointmentsScreen} />
+    <AppointmentStack.Screen name="BarberAppointments" component={GatedAppointments} />
     <AppointmentStack.Screen name="AppointmentDetails" component={AppointmentDetailsScreen} />
     <AppointmentStack.Screen name="ServiceInProgress" component={ServiceInProgressScreen} />
   </AppointmentStack.Navigator>
@@ -117,14 +125,14 @@ const BarberTabNavigator = () => {
     >
       <Tab.Screen
         name="Dashboard"
-        component={BarberDashboardScreen}
+        component={GatedDashboard}
         options={{
           tabBarBadge: pendingRequest ? '!' : undefined,
           tabBarBadgeStyle: { backgroundColor: Colors.accent, color: Colors.primary, fontSize: 10, fontWeight: '700' },
         }}
       />
       <Tab.Screen name="Appointments" component={BarberAppointmentsStackNavigator} />
-      <Tab.Screen name="Schedule" component={BarberScheduleScreen} />
+      <Tab.Screen name="Schedule" component={GatedSchedule} />
       <Tab.Screen name="Profile" component={BarberProfileStackNavigator} />
       <Tab.Screen name="Inbox" component={ChatStackNavigator} options={inboxOptions(unread)} />
     </Tab.Navigator>
@@ -136,7 +144,34 @@ const BarberNavigator = () => {
   // Listen for customer booking requests on every barber screen
   useBarberIncomingRequests();
 
+  // 'loading' | 'ready' | 'nosalon'
+  const [gate, setGate] = useState('loading');
+  const [checking, setChecking] = useState(false);
+  const fetchMyProfile = useBarberStore(state => state.fetchMyProfile);
+
+  const checkSalon = useCallback(async () => {
+    setChecking(true);
+    const result = await fetchMyProfile();
+
+    if (result.success) {
+      setGate(result.data?.currentBranchId ? 'ready' : 'nosalon');
+    } else if (result.code === 'PROFILE_NOT_FOUND' || result.code === 'NO_SALON_ASSOCIATED') {
+      setGate('nosalon');
+    } else {
+      // Network or server problem: do not lock the barber out.
+      setGate('ready');
+    }
+
+    setChecking(false);
+  }, [fetchMyProfile]);
+
+  useEffect(() => {
+    checkSalon();
+  }, [checkSalon]);
+
+
   return (
+    <SalonGateContext.Provider value={{ gate, checking, recheck: checkSalon }}>
     <View style={{ flex: 1 }}>
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
         <RootStack.Screen name="BarberTabs" component={BarberTabNavigator} />
@@ -150,6 +185,7 @@ const BarberNavigator = () => {
       <IncomingRequestBanner />
       <BookingStatusToast />
     </View>
+    </SalonGateContext.Provider>
   );
 };
 

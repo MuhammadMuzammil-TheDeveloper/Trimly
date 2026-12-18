@@ -311,6 +311,7 @@ const useBarberStore = create((set, get) => ({
       return {
         success: false,
         error: message,
+        code: error.response?.data?.error?.code || null,
       };
     } finally {
       set({
