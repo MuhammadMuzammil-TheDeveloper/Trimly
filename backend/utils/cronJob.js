@@ -8,6 +8,7 @@ import { runQueueCycle } from "../services/booking/queuePromotionService.js";
 import { expireReschedules } from "../services/booking/barberRescheduleService.js";
 import { processUnassignedBookings } from "../services/booking/unassignedBookingService.js";
 import { notifyOffPeakCancelled } from "../services/notification/notificationService.js";
+import { restorePointsQuietly } from "../services/customer/loyaltyService.js";
 
 export const startCronJobs = () => {
   // Booking timers and the queue need a quick turnaround: every 10 seconds.
@@ -94,6 +95,7 @@ export const startCronJobs = () => {
               statusId: getStatusId("PENDING", "REFUND"),
             });
           }
+          await restorePointsQuietly(b._id, "Barber did not respond, deposit refunded");
           await notifyOffPeakCancelled(b);
         }
       }

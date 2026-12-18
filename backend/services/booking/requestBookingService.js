@@ -33,6 +33,14 @@ import {
 } from "../notification/notificationService.js";
 import { addToQueue } from "./queueService.js";
 import { withLock } from "../../utils/keyedLock.js";
+import {
+  attachQuoteToBooking,
+  checkQuoteForBooking,
+  consumeQuote,
+  loyaltyRefusal,
+  releaseQuote,
+  selectionKeyOf,
+} from "../customer/loyaltyService.js";
 
 const DAYS_OF_WEEK = [
   "SUNDAY",
@@ -262,6 +270,29 @@ const createRequest = async (customerId, payload) => {
   await processBarberQueue(barber.userId);
   await assertNoActiveBooking(customerId);
 
+  // Spending points: the quote must belong to this customer and to exactly this
+  // booking (barber, services and prices, date, time). Nothing is changed yet.
+  const wantsPoints =
+    payload.quoteId !== undefined || payload.redeemPoints !== undefined;
+  const redemption = wantsPoints
+    ? await checkQuoteForBooking(customerId, {
+        quoteId: payload.quoteId,
+        redeemPoints: payload.redeemPoints,
+        selection: selectionKeyOf({
+          barberProfileId,
+          services: servicesSnapshot,
+          date,
+          startTime,
+        }),
+        subtotal: totalAmount,
+      })
+    : null;
+  const quoteInQueue = () =>
+    loyaltyRefusal(
+      "REDEMPTION_NOT_AVAILABLE_IN_QUEUE",
+      "Points cannot be used when joining a queue. Request again without points.",
+    );
+
   const conflicts = await bookingRepository.findOverlappingBookings({
     barberUserId: barber.userId,
     dateStart: bookingDate,
@@ -275,13 +306,30 @@ const createRequest = async (customerId, payload) => {
   );
   const activeConflict = blocking.length > 0;
 
-  const depositAmount = calculateDeposit(totalAmount);
+  // The customer pays the price after the discount; the deposit follows it.
+  const chargedTotal = redemption ? redemption.totalAmount : totalAmount;
+  const depositAmount = calculateDeposit(chargedTotal);
+  const loyaltyFields = redemption
+    ? {
+        subtotalAmount: totalAmount,
+        loyaltyDiscountAmount: redemption.discountAmount,
+        loyaltyPointsRedeemed: redemption.pointsToRedeem,
+        loyaltyQuoteId: redemption.quoteId,
+      }
+    : {};
+  const priceSummary = {
+    subtotal: totalAmount,
+    discountAmount: redemption?.discountAmount ?? 0,
+    pointsToRedeem: redemption?.pointsToRedeem ?? 0,
+    quoteId: redemption?.quoteId ?? null,
+  };
 
   if (isOffPeak) {
     // Paid slots are never queued: the slot is either free or taken.
     if (activeConflict) throw new Error("SLOT_NOT_AVAILABLE");
 
     let offPeak;
+    if (redemption) await consumeQuote(customerId, redemption.quoteId);
     try {
       offPeak = await paymentFlow.createPaidOffPeakBooking({
         customerId,
@@ -291,12 +339,15 @@ const createRequest = async (customerId, payload) => {
         startTime,
         endTime,
         services: servicesSnapshot,
-        totalAmount,
+        totalAmount: chargedTotal,
         depositAmount,
         bufferMinutes: BUFFER_MINUTES,
         exceedsWorkingHours,
+        ...loyaltyFields,
       });
+      if (redemption) await attachQuoteToBooking(redemption.quoteId, offPeak._id);
     } catch (error) {
+      if (redemption) await releaseQuote(redemption.quoteId);
       if (error.code === 11000) throw new Error("SLOT_NOT_AVAILABLE");
       throw error;
     }
@@ -314,7 +365,8 @@ const createRequest = async (customerId, payload) => {
       totalDuration,
       blockedDuration: totalBlockedDuration,
       bufferMinutes: BUFFER_MINUTES,
-      totalAmount,
+      ...priceSummary,
+      totalAmount: chargedTotal,
       depositAmount,
       holdExpiresAt: null,
       exceedsWorkingHours,
@@ -330,6 +382,7 @@ const createRequest = async (customerId, payload) => {
     if (blocking.some((c) => !HOLD_STATUSES.includes(c.statusId.name))) {
       throw new Error("SLOT_NOT_AVAILABLE");
     }
+    if (redemption) throw quoteInQueue();
     return addToQueue({
       barberId: barber.userId,
       branchId: barber.currentBranchId,
@@ -352,6 +405,7 @@ const createRequest = async (customerId, payload) => {
   const holdExpiresAt = new Date(Date.now() + 2 * 60 * 1000);
 
   let booking;
+  if (redemption) await consumeQuote(customerId, redemption.quoteId);
   try {
     booking = await bookingRepository.createPendingBooking({
       customerId,
@@ -362,15 +416,21 @@ const createRequest = async (customerId, payload) => {
       startTime,
       endTime,
       services: servicesSnapshot,
-      totalAmount,
+      totalAmount: chargedTotal,
       depositAmount,
       bufferMinutes: BUFFER_MINUTES,
       isOffPeakBooking: false,
       exceedsWorkingHours,
       holdExpiresAt,
       isActive: true,
+      ...loyaltyFields,
     });
   } catch (err) {
+    if (redemption) {
+      await releaseQuote(redemption.quoteId);
+      if (err.code === 11000) throw quoteInQueue();
+      throw err;
+    }
     if (err.code === 11000) {
       return await addToQueue({
         barberId: barber.userId,
@@ -384,6 +444,8 @@ const createRequest = async (customerId, payload) => {
     }
     throw err;
   }
+
+  if (redemption) await attachQuoteToBooking(redemption.quoteId, booking._id);
 
   await emitNewBookingRequest(booking);
   // Also saved and pushed, so a barber whose app is in the background still hears.
@@ -401,7 +463,8 @@ const createRequest = async (customerId, payload) => {
     totalDuration,
     blockedDuration: totalBlockedDuration,
     bufferMinutes: BUFFER_MINUTES,
-    totalAmount,
+    ...priceSummary,
+    totalAmount: chargedTotal,
     depositAmount,
     holdExpiresAt,
     exceedsWorkingHours,

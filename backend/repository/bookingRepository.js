@@ -403,6 +403,7 @@ export const findBookingCancellationDetails = async (bookingId, customerId) => {
     .select(
       "appointmentCode bookingDate startTime endTime " +
         "statusId cancelReason totalAmount depositAmount " +
+        "subtotalAmount loyaltyDiscountAmount loyaltyPointsRedeemed " +
         "branchId barberId updatedAt",
     )
     .populate("statusId", "name type description")

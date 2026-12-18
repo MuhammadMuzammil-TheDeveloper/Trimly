@@ -68,6 +68,9 @@ export const getBarberBookingRequestDetailsService = async (
     startTime: booking.startTime,
     endTime: booking.endTime,
     totalDuration,
+    subtotal: booking.subtotalAmount ?? booking.totalAmount,
+    discountAmount: booking.loyaltyDiscountAmount ?? 0,
+    pointsRedeemed: booking.loyaltyPointsRedeemed ?? 0,
     totalAmount: booking.totalAmount,
     depositAmount: booking.depositAmount,
     remainingAmount: Math.max(

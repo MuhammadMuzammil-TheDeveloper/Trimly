@@ -13,6 +13,10 @@ import * as paymentRepository from "../../repository/paymentRepository.js";
 import { withLock } from "../../utils/keyedLock.js";
 import { chargeDeposit } from "./paymentGatewayService.js";
 import { ensureDepositPayment } from "./depositPaymentService.js";
+import {
+  redeemPointsForBooking,
+  restorePointsQuietly,
+} from "../customer/loyaltyService.js";
 
 const generateAppointmentCode = () => {
   return `TRM-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -266,6 +270,15 @@ const takeDeposit = async (customerId, bookingId, { paymentMethod } = {}) => {
   // customer can try again.
   let payment;
   try {
+    // Points used on this booking are taken now, when the deposit is paid. If
+    // the customer no longer has them the booking goes back to waiting.
+    if (updatedBooking.loyaltyPointsRedeemed > 0) {
+      await redeemPointsForBooking({
+        customerId: updatedBooking.customerId,
+        bookingId: updatedBooking._id,
+        points: updatedBooking.loyaltyPointsRedeemed,
+      });
+    }
     const charge = await chargeDeposit({
       booking: updatedBooking,
       method: paymentMethod,
@@ -280,6 +293,7 @@ const takeDeposit = async (customerId, bookingId, { paymentMethod } = {}) => {
       rawGatewayResponse: charge.rawGatewayResponse,
     });
   } catch (error) {
+    await restorePointsQuietly(updatedBooking._id, "Payment could not be completed");
     await Booking.findOneAndUpdate(
       { _id: bookingId, statusId: confirmedStatus._id },
       {

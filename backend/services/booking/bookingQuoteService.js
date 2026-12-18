@@ -3,6 +3,10 @@ import * as serviceRepository from "../../repository/serviceRepository.js";
 
 import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
 import { calculateDeposit } from "../../config/bookingRules.js";
+import {
+  createRedemptionQuote,
+  selectionKeyOf,
+} from "../customer/loyaltyService.js";
 
 const QUOTE_MINUTES = 5;
 
@@ -14,12 +18,12 @@ const fail = (code, message, statusCode) => {
 };
 
 // Read-only price preview. It reserves nothing and does not check the slot.
-export const getBookingQuote = async ({ barberProfileId, serviceIds, redeemPoints = 0 }) => {
-  // No conversion rule has been agreed, so points cannot be spent yet.
-  if (redeemPoints > 0) {
-    fail("INSUFFICIENT_POINTS", "Redeeming points is not available yet", 409);
-  }
-
+// With `redeemPoints` it also returns a five minute quote for spending them;
+// the customer is always the signed-in one.
+export const getBookingQuote = async (
+  customerId,
+  { barberProfileId, serviceIds, date, startTime, redeemPoints = 0 },
+) => {
   const barber = await barberProfileRepository.findBarberProfile(barberProfileId);
   if (!barber || !(await isBarberBranchPublic(barber))) {
     fail("BARBER_NOT_FOUND", "Barber not found", 404);
@@ -35,6 +39,20 @@ export const getBookingQuote = async ({ barberProfileId, serviceIds, redeemPoint
 
   // Same calculation as booking creation.
   const subtotal = services.reduce((sum, s) => sum + s.price, 0);
+
+  if (redeemPoints > 0) {
+    if (!date || !startTime) {
+      fail("QUOTE_TIME_REQUIRED", "Date and start time are required to spend points", 400);
+    }
+    if (new Date(`${date}T${startTime}:00.000+05:00`) <= new Date()) {
+      fail("START_TIME_PASSED", "This time has already passed", 400);
+    }
+    return createRedemptionQuote(customerId, {
+      selection: selectionKeyOf({ barberProfileId, services, date, startTime }),
+      subtotal,
+      points: redeemPoints,
+    });
+  }
 
   return {
     subtotal,

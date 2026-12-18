@@ -5,6 +5,7 @@ import * as refundRepository from "../../repository/refundRepository.js";
 import { appointmentStartOf } from "./cancellationPolicy.js";
 import { ensureDepositPayment } from "./depositPaymentService.js";
 import { advanceQueue } from "./queuePromotionService.js";
+import { restorePointsQuietly } from "../customer/loyaltyService.js";
 import {
   notifyBookingCancelledBySalon,
   notifyBookingAutoCancelled,
@@ -83,6 +84,7 @@ export const cancelWithFullRefund = async (booking, reason) => {
     statusId: refundStatus._id,
   });
 
+  await restorePointsQuietly(updated._id, "Booking cancelled by the salon");
   await advanceQueue(updated.barberId);
   return updated;
 };

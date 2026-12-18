@@ -19,7 +19,10 @@ export const createBookingSchema = Joi.object({
     .pattern(timePattern)
     .required()
     .messages({ "string.pattern.base": "Time must be HH:MM" }),
-});
+  // Spending loyalty points: both come from POST /api/bookings/quote.
+  quoteId: Joi.string().hex().length(24),
+  redeemPoints: Joi.number().integer().min(1),
+}).and("quoteId", "redeemPoints");
 
 export const offPeakBookingSchema = createBookingSchema; // Same fields for off-peak
 

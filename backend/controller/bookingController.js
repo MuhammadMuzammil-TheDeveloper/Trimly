@@ -97,6 +97,9 @@ export const createCustomerBooking = async (req, res) => {
       });
     }
 
+    // Loyalty refusals (QUOTE_EXPIRED, INSUFFICIENT_POINTS, ...) carry their own status.
+    if (error.statusCode && error.code) return handleError(res, error, "create booking");
+
     const refusals = {
       BARBER_ON_BREAK_NOW: [
         409,
@@ -444,6 +447,8 @@ export const payBookingDeposit = async (req, res) => {
         error.message,
         "Timer expired. Booking is now EXPIRED.",
       );
+    if (error.statusCode && error.code)
+      return operationFailure(res, error.statusCode, error.code, error.message);
     console.error("Booking controller error (payBookingDeposit):", error);
     return res
       .status(500)
@@ -713,7 +718,7 @@ export const getQueueStatus = async (req, res) => {
 
 export const getCustomerBookingQuote = async (req, res) => {
   try {
-    const data = await getBookingQuote(req.body);
+    const data = await getBookingQuote(getAuthUserId(req), req.body);
     return res.status(200).json({ success: true, data });
   } catch (error) {
     if (!error.statusCode) console.error("Booking quote error:", error);

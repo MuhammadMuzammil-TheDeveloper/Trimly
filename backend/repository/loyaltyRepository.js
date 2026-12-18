@@ -22,3 +22,15 @@ export const getCachedBalance = async (customerId) => {
 
 export const setCachedBalance = async (customerId, balance) =>
   User.findByIdAndUpdate(customerId, { $set: { loyaltyPoints: Math.max(0, balance) } });
+
+// Spending: the balance only goes down if it is still high enough, in one
+// step, so two requests cannot spend the same points.
+export const debitCachedBalance = async (customerId, points) =>
+  User.findOneAndUpdate(
+    { _id: customerId, loyaltyPoints: { $gte: points } },
+    { $inc: { loyaltyPoints: -points } },
+    { returnDocument: "after" },
+  ).lean();
+
+export const creditCachedBalance = async (customerId, points) =>
+  User.updateOne({ _id: customerId }, { $inc: { loyaltyPoints: points } });

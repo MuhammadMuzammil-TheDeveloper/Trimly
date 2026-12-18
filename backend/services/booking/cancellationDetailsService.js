@@ -69,6 +69,9 @@ export const getCancellationDetails = async (
     barber: booking.barberId,
 
     payment: {
+      subtotal: booking.subtotalAmount ?? booking.totalAmount,
+      discountAmount: booking.loyaltyDiscountAmount ?? 0,
+      pointsRedeemed: booking.loyaltyPointsRedeemed ?? 0,
       totalAmount: booking.totalAmount,
       depositAmount: booking.depositAmount,
       depositForfeited: Boolean(payment?.forfeitedAt),

@@ -18,6 +18,7 @@ import {
 } from "../../config/bookingRules.js";
 import { withLock } from "../../utils/keyedLock.js";
 import { ensureDepositPayment } from "./depositPaymentService.js";
+import { restorePointsQuietly } from "../customer/loyaltyService.js";
 
 // How long the customer has to answer a proposed time (working-hours bookings).
 export const RESCHEDULE_RESPONSE_MINUTES = 5;
@@ -387,6 +388,7 @@ const reject = async (booking) => {
     reason: "Customer rejected reschedule",
     statusId: refundStatus._id,
   });
+  await restorePointsQuietly(updated._id, "Reschedule rejected, deposit refunded");
 
   await advanceQueue(updated.barberId);
   await notifications.notifyRescheduleRejected(updated);

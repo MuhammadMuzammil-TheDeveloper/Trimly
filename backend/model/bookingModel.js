@@ -118,6 +118,17 @@ const bookingSchema = new mongoose.Schema(
       default: null,
       trim: true,
     },
+    // Loyalty redemption (phase 13). totalAmount is the price after the
+    // discount; subtotalAmount is the price before it. The points are taken
+    // from the customer when the deposit is paid.
+    subtotalAmount: { type: Number, default: null },
+    loyaltyDiscountAmount: { type: Number, default: 0 },
+    loyaltyPointsRedeemed: { type: Number, default: 0 },
+    loyaltyQuoteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "LoyaltyQuote",
+      default: null,
+    },
     // Set when the salon owner moved the booking to another barber. The
     // customer may then cancel for a full refund until 1 hour before the start.
     substitutedFromBarberId: {

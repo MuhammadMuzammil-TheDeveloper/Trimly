@@ -81,6 +81,7 @@ Auth: signed-in user.
   "balance": 8, "completedCount": 1, "visitsUntilBonus": 4,
   "redeemablePoints": 0, "nextExpiryAt": null } }
 ```
+(`redeemablePoints` is the balance in whole blocks of 100 (0 above because the balance is under 100). Spending is described in `loyaltyPointsDocumentation.md`.)
 A new member gets `balance: 0`, `completedCount: 0`, `visitsUntilBonus: 5`.
 
 #### `GET /api/customer/me/loyalty/history?page=1&limit=10`
@@ -94,7 +95,7 @@ Auth: signed-in user. Newest first. `limit` is capped at 100; bad values fall ba
     "createdAt": "2026-12-17T04:48:49.196Z" } ],
   "page": 1, "limit": 10, "total": 1, "totalPages": 1 } }
 ```
-`type` is `EARN` or `ADJUST` today (`ADJUST` is the one-time opening balance for points earned before this change). `REDEEM` and `EXPIRE` exist in the model but nothing creates them.
+`type` is `EARN` or `ADJUST` today (`ADJUST` is the one-time opening balance for points earned before this change). `REDEEM` rows are created when points are spent (phase 13) and `ADJUST` also marks points returned after a refund. `EXPIRE` is not used: points do not expire.
 
 #### `PATCH /api/bookings/:bookingId/complete`
 Auth: **Barber** assigned to the booking. No body. This is what awards points.
@@ -345,7 +346,7 @@ Auth: Customer.
 | `serviceIds` | required, at least one, no duplicates |
 | `date` | optional, `YYYY-MM-DD` |
 | `startTime` | optional, `HH:mm` |
-| `redeemPoints` | optional whole number, default 0 |
+| `redeemPoints` | optional whole number, default 0. Above 0 it needs `date` and `startTime`, is a multiple of 100, and returns a real `quoteId` (see `loyaltyPointsDocumentation.md`) |
 
 ```json
 { "barberProfileId": "<barberProfileId>", "serviceIds": ["<serviceId>"] }
@@ -361,7 +362,8 @@ Auth: Customer.
 | --- | --- |
 | 400 | `VALIDATION_ERROR`, `INVALID_SERVICES` |
 | 404 | `BARBER_NOT_FOUND` |
-| 409 | `INSUFFICIENT_POINTS` (any `redeemPoints` above 0) |
+| 409 | `INSUFFICIENT_POINTS`, `POINTS_EXCEED_DISCOUNT_CAP`, `REDEMPTION_UNAVAILABLE` |
+| 400 | `INVALID_POINTS_INCREMENT`, `QUOTE_TIME_REQUIRED`, `START_TIME_PASSED` |
 
 The quote does not check or reserve the time slot.
 
@@ -459,8 +461,8 @@ There is no push notification for a message received while offline.
 
 ### 4.5 Booking screens
 - Keep reading `statusId.name`. `barberName`, `branchName`, `barberProfileId` are available if wanted.
-- **Keep redemption disabled.** Do not add `redemption` to `EXPO_PUBLIC_M5_FEATURES`. `PointsQuote.js` requires a `quoteId` and a discount; the backend returns `quoteId: null` and answers 409 to any points.
-- `PaymentScreen.js` shows `booking.discountAmount`; the backend never sends it.
+- Redemption is implemented on the backend (phase 13, see `loyaltyPointsDocumentation.md`). Enable `redemption` in `EXPO_PUBLIC_M5_FEATURES` only after the frontend test sequence there passes.
+- Bookings now carry `subtotal`, `discountAmount` and `pointsRedeemed`; `totalAmount` is the discounted price.
 
 ### 4.6 Categories and schedule (pending)
 Optional: category filter on `SalonDetailsScreen`, weekly hours on the barber card. Treat an empty array as "not set".
@@ -579,7 +581,7 @@ pm.environment.set('messageId', pm.response.json().data._id);
 | # | Token | Request | Expect |
 | --- | --- | --- | --- |
 | 1 | Customer | `POST /api/bookings/quote` `{"barberProfileId":"{{barberProfileId}}","serviceIds":["{{serviceId}}"]}` | 200, deposit 30% |
-| 2 | Customer | same with `"redeemPoints":5` | 409 |
+| 2 | Customer | same with `"redeemPoints":5` | 400 `QUOTE_TIME_REQUIRED` (add date and startTime and 100 points for a real quote) |
 | 3 | Customer | `GET /api/bookings/{{bookingId}}` | detail fields present |
 | 4 | none | `GET /api/customer/salons/{{branchId}}/categories` | 200 |
 | 5 | none | `GET /api/customer/barbers/{{barberProfileId}}/schedule` | 200 |
@@ -615,7 +617,7 @@ CONFIRMED | IN_PROGRESS | COMPLETED --> salon chat can be opened
 - Reports are only stored. There is no moderation screen or API.
 
 ### 7.4 Not implemented
-- Redeeming or expiring points (no agreed rule).
+- Expiring points (decided: points do not expire). Redeeming is done, see `loyaltyPointsDocumentation.md`.
 - Offline push for chat messages.
 - Owner replies to reviews.
 - Booking `revision` numbers.

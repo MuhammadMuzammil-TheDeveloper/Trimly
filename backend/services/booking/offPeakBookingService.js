@@ -3,6 +3,10 @@ import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as paymentRepository from "../../repository/paymentRepository.js";
 import * as refundRepository from "../../repository/refundRepository.js";
 import {
+  redeemPointsForBooking,
+  restorePointsQuietly,
+} from "../customer/loyaltyService.js";
+import {
   notifyBookingConfirmed,
   notifyOffPeakRequest,
   notifyOffPeakRejected,
@@ -35,7 +39,16 @@ export const createPaidOffPeakBooking = async (bookingData) => {
     isActive: true,
   });
 
+  // The deposit is paid now, so the points are taken now. If anything fails
+  // the booking is removed and the points go back.
   try {
+    if (booking.loyaltyPointsRedeemed > 0) {
+      await redeemPointsForBooking({
+        customerId: booking.customerId,
+        bookingId: booking._id,
+        points: booking.loyaltyPointsRedeemed,
+      });
+    }
     await paymentRepository.createPayment({
       bookingId: booking._id,
       statusId: paidStatus._id,
@@ -45,6 +58,7 @@ export const createPaidOffPeakBooking = async (bookingData) => {
       rawGatewayResponse: { mock: true },
     });
   } catch (error) {
+    await restorePointsQuietly(booking._id, "Booking could not be completed");
     await bookingRepository.removeUnpaidBooking(booking._id);
     throw error;
   }
@@ -110,6 +124,7 @@ export const barberRespondToOffPeak = async (
       statusId: refundStatus._id,
     });
   }
+  await restorePointsQuietly(updated._id, "Barber rejected the booking");
   await notifyOffPeakRejected(updated, reason);
 
   return {

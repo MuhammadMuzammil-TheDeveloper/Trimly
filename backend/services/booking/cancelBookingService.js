@@ -12,6 +12,7 @@ import { getRebookInfo } from "./rebookService.js";
 import { ensureDepositPayment } from "./depositPaymentService.js";
 import { evaluateCancellation } from "./cancellationPolicy.js";
 import { notifyBookingCancelled } from "../notification/notificationService.js";
+import { restorePointsQuietly } from "../customer/loyaltyService.js";
 
 const createError = (message, statusCode = 400, code = null) => {
   const error = new Error(message);
@@ -105,6 +106,7 @@ export const cancelBooking = async (userId, bookingId, payload = {}) => {
       reason: "Customer cancelled after the salon changed the barber",
       statusId: refundStatus._id,
     });
+    await restorePointsQuietly(booking._id, "Booking cancelled, deposit refunded");
   }
 
   await advanceQueue(booking.barberId);
