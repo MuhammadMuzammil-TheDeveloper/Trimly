@@ -9,11 +9,11 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
-  Modal,
-  TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import useReviewStore from '../../../store/useReviewStore';
+import ReviewEditor from '../../../components/shared/ReviewEditor';
+import { ReviewPager } from '../../../components/shared/ReviewList';
+import { reviewAction } from '../../../services/reviewService';
 import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
 import bookingService from '../../../services/bookingService';
@@ -24,9 +24,13 @@ import { getBarberSocket } from '../../../services/barberSocket';
 import { paymentOpen } from '../../../services/appointmentActions';
 
 const BookingsScreen = () => {
+  const account = useAuthStore(state => accountId(state.user));
+  return <BookingList key={account} account={account} />;
+};
+
+const BookingList = ({ account }) => {
   const token = useAuthStore((state) => state.token);
 
-  const account = useAuthStore(state => accountId(state.user));
   const sequence = useRef(0);
   const [activeTab, setActiveTab] = useState('upcoming');
   const [bookings, setBookings] = useState([]);
@@ -35,19 +39,19 @@ const BookingsScreen = () => {
   const [refreshingBookingId, setRefreshingBookingId] = useState(null);
   const [error, setError] = useState('');
   const navigation = useNavigation();
-  const submitReview = useReviewStore(
-    (state) => state.submitReview
-  );
+  const [target, setTarget] = useState(null);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(0);
 
-  const submittingReview = useReviewStore(
-    (state) => state.submitting
-  );
-
-  const [reviewModalVisible, setReviewModalVisible] = useState(false);
-  const [selectedBooking, setSelectedBooking] = useState(null);
-  const [reviewRating, setReviewRating] = useState(5);
-  const [reviewComment, setReviewComment] = useState('');
-  const [reviewedBookingIds, setReviewedBookingIds] = useState([]);
+  const changeList = (tab, nextPage = 1) => {
+    if (tab === activeTab && nextPage === page) return;
+    sequence.current++;
+    setBookings([]);
+    setLoading(true);
+    setPages(0);
+    setPage(nextPage);
+    setActiveTab(tab);
+  };
 
   // FETCH BOOKINGS
   const fetchBookings = useCallback(async (isRefresh = false) => {
@@ -71,7 +75,7 @@ const BookingsScreen = () => {
       const response =
         activeTab === 'upcoming'
           ? await bookingService.getUpcomingBookings(token)
-          : await bookingService.getPastBookings(token);
+          : await bookingService.getPastBookings(token, page);
 
       const bookingList = Array.isArray(response)
         ? response
@@ -82,6 +86,26 @@ const BookingsScreen = () => {
             : [];
 
       if (!current()) return;
+      if (activeTab === 'past') {
+        if (!Array.isArray(response) && !Array.isArray(response?.bookings) && !Array.isArray(response?.data?.bookings)) {
+          throw new Error('Unexpected bookings response.');
+        }
+        const count = response?.totalPages ?? response?.data?.totalPages;
+        const last = Number.isSafeInteger(count) ? Math.max(1, count) : 1;
+        if (page > last) {
+          setPage(last);
+          return;
+        }
+        setPages(last);
+        // While the editor is open, a refresh can reveal an edit from another device.
+        setTarget(open => {
+          if (!open) return null;
+          const latest = bookingList.find(row => (row._id || row.bookingId) === (open._id || open.bookingId));
+          return latest && reviewAction(latest) === reviewAction(open) &&
+            latest.review?._id === open.review?._id &&
+            latest.review?.updatedAt === open.review?.updatedAt ? open : { ...open, changed: true };
+        });
+      }
       setBookings(bookingList);
       setError('');
     } catch (err) {
@@ -96,7 +120,7 @@ const BookingsScreen = () => {
         setRefreshing(false);
       }
     }
-  }, [account, activeTab, token]);
+  }, [account, activeTab, page, token]);
 
   useFocusEffect(
     useCallback(() => {
@@ -243,60 +267,12 @@ const BookingsScreen = () => {
     };
   };
 
-  // OPEN REVIEW MODAL
-  const handleWriteReview = (booking) => {
-    setSelectedBooking(booking);
-    setReviewRating(5);
-    setReviewComment('');
-    setReviewModalVisible(true);
-  };
-
-  // SUBMIT REVIEW
-  const handleSubmitReview = async () => {
-    const bookingId =
-      selectedBooking?._id || selectedBooking?.bookingId;
-
-    if (!bookingId || !token) {
-      Alert.alert('Error', 'Unable to identify this booking.');
-      return;
-    }
-
-    try {
-      await submitReview(
-        {
-          bookingId,
-          rating: reviewRating,
-          comment: reviewComment.trim(),
-        },
-        token
-      );
-
-      setReviewedBookingIds((current) =>
-        current.includes(bookingId)
-          ? current
-          : [...current, bookingId]
-      );
-
-      setReviewModalVisible(false);
-      setSelectedBooking(null);
-
-      Alert.alert('Success', 'Your review has been submitted.');
-    } catch (err) {
-      const message =
-        err.response?.data?.message ||
-        err.message ||
-        'Unable to submit your review. Please try again.';
-
-      if (err.response?.status === 409) {
-        setReviewedBookingIds((current) =>
-          current.includes(bookingId)
-            ? current
-            : [...current, bookingId]
-        );
-      }
-
-      Alert.alert('Review', message);
-    }
+  const onSaved = review => {
+    setTarget(null);
+    setBookings(rows => rows.map(row => (row._id || row.bookingId) === review.bookingId
+      ? { ...row, review, canReview: false, canEditReview: review.canEdit === true }
+      : row));
+    fetchBookings(true);
   };
 
   // RENDER INDIVIDUAL BOOKING CARD
@@ -327,10 +303,10 @@ const BookingsScreen = () => {
     const bookingDate = booking.bookingDate || booking.date;
     const bookingId = booking._id || booking.bookingId;
 
-    const canWriteReview =
-      activeTab === 'past' &&
-      status === 'COMPLETED' &&
-      !reviewedBookingIds.includes(bookingId);
+    const action = reviewAction(booking);
+    const saved = booking.review && booking.review.bookingId === bookingId && !booking.review.deletedAt &&
+      Number.isInteger(booking.review.rating) && booking.review.rating >= 1 && booking.review.rating <= 5 &&
+      (booking.review.comment == null || typeof booking.review.comment === 'string') ? booking.review : null;
 
     const barberName =
       barber.name ||
@@ -645,33 +621,21 @@ const BookingsScreen = () => {
               </Text>
             </TouchableOpacity>
 
-            {canWriteReview ? (
-              <TouchableOpacity
-                style={styles.reviewButton}
-                onPress={() => handleWriteReview(booking)}
-              >
-                <Ionicons
-                  name="star-outline"
-                  size={17}
-                  color={Colors.background}
-                />
-
+            {!!saved && (
+              <View style={styles.savedReview}>
+                <Text style={styles.reviewedText}>Your rating · {saved.rating}/5</Text>
+                {!!saved.comment && <Text style={styles.reviewComment}>{saved.comment}</Text>}
+              </View>
+            )}
+            {action ? (
+              <TouchableOpacity style={styles.reviewButton} onPress={() => setTarget(booking)}>
+                <Ionicons name="star-outline" size={17} color={Colors.background} />
                 <Text style={styles.reviewButtonText}>
-                  Write Review
+                  {action === 'edit' ? 'Edit review' : 'Write review'}
                 </Text>
               </TouchableOpacity>
-            ) : (
-              <View style={styles.reviewedContainer}>
-                <Ionicons
-                  name="checkmark-circle"
-                  size={17}
-                  color="#34734A"
-                />
-
-                <Text style={styles.reviewedText}>
-                  Reviewed
-                </Text>
-              </View>
+            ) : !saved && (
+              <Text style={styles.reviewComment}>Review unavailable for this visit.</Text>
             )}
           </View>
         )}
@@ -712,7 +676,7 @@ const BookingsScreen = () => {
             styles.tab,
             activeTab === 'upcoming' && styles.activeTab,
           ]}
-          onPress={() => setActiveTab('upcoming')}
+          onPress={() => changeList('upcoming')}
         >
           <Text
             style={[
@@ -729,7 +693,7 @@ const BookingsScreen = () => {
             styles.tab,
             activeTab === 'past' && styles.activeTab,
           ]}
-          onPress={() => setActiveTab('past')}
+          onPress={() => changeList('past')}
         >
           <Text
             style={[
@@ -815,110 +779,16 @@ const BookingsScreen = () => {
               </Text>
             </View>
           )}
+          {activeTab === 'past' && (
+            <ReviewPager page={page} pages={pages} change={next => changeList('past', next)} />
+          )}
         </ScrollView>
       )}
 
-      {/* REVIEW MODAL - ONLY HERE */}
-      <Modal
-        visible={reviewModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => {
-          if (!submittingReview) {
-            setReviewModalVisible(false);
-          }
-        }}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.reviewModal}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                Rate Your Experience
-              </Text>
-
-              <TouchableOpacity
-                onPress={() => setReviewModalVisible(false)}
-                disabled={submittingReview}
-              >
-                <Ionicons
-                  name="close"
-                  size={24}
-                  color={Colors.primary}
-                />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.modalSubtitle}>
-              How was your experience with the barber?
-            </Text>
-
-            {/* STAR RATING */}
-            <View style={styles.ratingContainer}>
-              {[1, 2, 3, 4, 5].map((star) => (
-                <TouchableOpacity
-                  key={star}
-                  onPress={() => setReviewRating(star)}
-                  disabled={submittingReview}
-                >
-                  <Ionicons
-                    name={
-                      star <= reviewRating
-                        ? 'star'
-                        : 'star-outline'
-                    }
-                    size={34}
-                    color="#C18D4E"
-                  />
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={styles.ratingLabel}>
-              {reviewRating} out of 5
-            </Text>
-
-            {/* OPTIONAL COMMENT */}
-            <Text style={styles.commentLabel}>
-              Your Comment (Optional)
-            </Text>
-
-            <TextInput
-              style={styles.reviewInput}
-              placeholder="Share your experience..."
-              placeholderTextColor={Colors.textMuted}
-              multiline
-              numberOfLines={4}
-              maxLength={500}
-              value={reviewComment}
-              onChangeText={setReviewComment}
-              textAlignVertical="top"
-              editable={!submittingReview}
-            />
-
-            <Text style={styles.characterCount}>
-              {reviewComment.length}/500
-            </Text>
-
-            {/* SUBMIT */}
-            <TouchableOpacity
-              style={[
-                styles.submitReviewButton,
-                submittingReview && styles.disabledReviewButton,
-              ]}
-              onPress={handleSubmitReview}
-              disabled={submittingReview}
-            >
-              {submittingReview ? (
-                <ActivityIndicator color={Colors.background} />
-              ) : (
-                <Text style={styles.submitReviewText}>
-                  Submit Review
-                </Text>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+      {!!target && !!token && (
+        <ReviewEditor account={account} booking={target} review={target.review}
+          close={() => setTarget(null)} refresh={() => fetchBookings(true)} saved={onSaved} />
+      )}
     </View>
   );
 };
@@ -1242,108 +1112,10 @@ const styles = StyleSheet.create({
     marginLeft: 8,
   },
 
-  reviewedContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-  },
+  savedReview: { marginVertical: 10, gap: 5 },
+  reviewedText: { color: '#34734A', fontSize: 14, fontWeight: '700' },
+  reviewComment: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20 },
 
-  reviewedText: {
-    color: '#34734A',
-    fontSize: 13,
-    fontWeight: '600',
-    marginLeft: 7,
-  },
-
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'center',
-    paddingHorizontal: 22,
-  },
-
-  reviewModal: {
-    backgroundColor: Colors.surface,
-    borderRadius: 18,
-    padding: 20,
-  },
-
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-
-  modalTitle: {
-    fontSize: 19,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-
-  modalSubtitle: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 12,
-  },
-
-  ratingContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 13,
-    marginTop: 22,
-  },
-
-  ratingLabel: {
-    textAlign: 'center',
-    color: Colors.secondary,
-    fontWeight: '600',
-    marginTop: 10,
-  },
-
-  commentLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.primary,
-    marginTop: 23,
-    marginBottom: 9,
-  },
-
-  reviewInput: {
-    minHeight: 110,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 10,
-    padding: 12,
-    color: Colors.primary,
-    fontSize: 13,
-  },
-
-  characterCount: {
-    textAlign: 'right',
-    fontSize: 10,
-    color: Colors.textMuted,
-    marginTop: 5,
-  },
-
-  submitReviewButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: 10,
-    paddingVertical: 14,
-    alignItems: 'center',
-    marginTop: 20,
-  },
-
-  disabledReviewButton: {
-    opacity: 0.6,
-  },
-
-  submitReviewText: {
-    color: Colors.background,
-    fontWeight: '700',
-    fontSize: 14,
-  },
   paymentButton: {
     flexDirection: 'row',
     alignItems: 'center',

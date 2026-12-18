@@ -100,51 +100,92 @@ const ownerService = {
     );
   },
 
-  getServices: async (token) => {
-    if (!token) throw new Error('Authentication token is missing.');
-
+  async getServices(token, branchId, page = 1) {
     const response = await api.get(OWNER_ENDPOINTS.getServices, {
-      ...getAuthConfig(token),
-      params: { page: 1, limit: 100 },
+      ...pricingConfig(token, branchId),
+      params: { branchId, page, limit: 100 },
     });
-
-    return response.data;
+    const data = readPage(response, 'services', page);
+    if (!data.services.every(row => isId(row?._id) && typeof row.name === 'string' && Number.isFinite(row.price))) {
+      throw new Error('Some services could not be verified. Please refresh.');
+    }
+    return data;
   },
 
-  getCategories: async (token) => {
-    if (!token) throw new Error('Authentication token is missing.');
-
-    const response = await api.get(
-      OWNER_ENDPOINTS.getCategories,
-      getAuthConfig(token)
-    );
-
-    return response.data;
+  async getCategories(token, branchId) {
+    const response = await api.get(OWNER_ENDPOINTS.getCategories, {
+      ...pricingConfig(token, branchId),
+      params: { branchId },
+    });
+    const rows = response.data?.data;
+    if (response.data?.success !== true || !Array.isArray(rows) ||
+        !rows.every(row => isId(row?._id) && typeof row.name === 'string' && row.name.trim())) {
+      throw new Error('Unable to verify service categories.');
+    }
+    return rows;
   },
 
-  createService: async (payload, token) => {
-    if (!token) throw new Error('Authentication token is missing.');
-
-    const response = await api.post(
-      OWNER_ENDPOINTS.createService,
-      payload,
-      getAuthConfig(token)
-    );
-
-    return response.data;
+  async createService({ name, categoryId, price, durationMinutes }, token, branchId) {
+    const config = pricingConfig(token, branchId);
+    const body = { branchId, name: name.trim(), categoryId, price, durationMinutes };
+    if (!isId(categoryId) || body.name.length < 3 || body.name.length > 100 ||
+        !validPrice(price) || !Number.isInteger(durationMinutes) || durationMinutes < 5 || durationMinutes > 240) {
+      throw new Error('Check the service details.');
+    }
+    const response = await api.post(OWNER_ENDPOINTS.createService, body, config);
+    const saved = response.data?.data;
+    if (response.data?.success !== true || !isId(saved?._id) || saved.name !== body.name ||
+        saved.category?._id !== categoryId || saved.price !== price || saved.durationMinutes !== durationMinutes) {
+      throw new Error('Could not confirm the new service.');
+    }
+    return saved;
   },
 
-  updateServicePrice: async (serviceId, price, token) => {
-    if (!token) throw new Error('Authentication token is missing.');
+  async updateServicePrice(serviceId, price, token, branchId) {
+    const config = pricingConfig(token, branchId, { serviceId });
+    if (!validPrice(price)) throw new Error('Check the new price.');
+    const response = await api.put(OWNER_ENDPOINTS.updateService(serviceId), { branchId, price }, config);
+    const saved = response.data?.data;
+    if (response.data?.success !== true || saved?._id !== serviceId || saved.price !== price) {
+      throw new Error('Could not confirm the new price.');
+    }
+    return saved;
+  },
 
-    const response = await api.put(
-      OWNER_ENDPOINTS.updateService(serviceId),
-      { price },
-      getAuthConfig(token)
-    );
-
-    return response.data;
+  async getPriceHistory(token, branchId, serviceId, page) {
+    const response = await api.get(OWNER_ENDPOINTS.updateService(serviceId) + '/history', {
+      ...pricingConfig(token, branchId, { serviceId }),
+      params: { branchId, page, limit: 10 },
+    });
+    const data = readPage(response, 'history', page);
+    if (data.serviceId !== serviceId || !data.history.every(row =>
+      isId(row?._id) && Number.isFinite(row.newPrice) &&
+      (row.oldPrice === null || Number.isFinite(row.oldPrice)))) {
+      throw new Error('Unable to verify the price history.');
+    }
+    return data;
   },
 };
+
+const isId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
+const validPrice = price => Number.isFinite(price) && price >= 50 && price <= 50000;
+
+function pricingConfig(token, branchId, target) {
+  if (!token) throw new Error('Please sign in again.');
+  if (!isId(branchId)) throw new Error('Choose a salon first.');
+  if (target && !isId(target.serviceId)) throw new Error('Select a valid service.');
+  return getAuthConfig(token);
+}
+
+function readPage(response, key, page) {
+  const body = response.data;
+  const data = body?.data;
+  // The owner controller can return page as a query string.
+  if (body?.success !== true || !Array.isArray(data?.[key]) || Number(data.page) !== page ||
+      !Number.isSafeInteger(data.totalPages) || data.totalPages < 0) {
+    throw new Error('Unexpected response. Please refresh.');
+  }
+  return data;
+}
 
 export default ownerService;

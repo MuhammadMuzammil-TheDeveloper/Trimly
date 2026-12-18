@@ -154,6 +154,7 @@ const OwnerHubScreen = () => {
     reviewsLoading,
     scheduleConfigured,
     reviewsConfigured,
+    reviewSalon,
     scheduleError,
     reviewsError,
     refreshing,
@@ -347,10 +348,11 @@ const OwnerHubScreen = () => {
         <View style={styles.section}>
           <SectionHeader
             title="Recent Reviews"
-            action="View all"
-            onPress={() => {}}
+            action={reviewsConfigured ? 'View all' : 'Select salon'}
+            onPress={() => navigation.navigate('OwnerReviews')}
           />
 
+          {!!reviewSalon && <Text style={styles.reviewScope}>{reviewSalon}</Text>}
           {reviewsLoading ? (
             <LoadingState />
           ) : reviewsError ? (
@@ -361,8 +363,8 @@ const OwnerHubScreen = () => {
           ) : !reviewsConfigured ? (
             <EmptyState
               icon="star-outline"
-              title="Reviews connection pending"
-              description="Customer ratings and reviews will appear here once the reviews endpoint is provided."
+              title="Choose a salon"
+              description="Select an approved salon to see its customer reviews."
             />
           ) : reviews.length === 0 ? (
             <EmptyState
@@ -678,6 +680,7 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     fontSize: 10,
   },
+  reviewScope: { marginBottom: 10, color: Colors.textSecondary, fontSize: 13 },
   reviewCard: {
     backgroundColor: Colors.surface,
     borderRadius: 15,

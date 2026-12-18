@@ -1,22 +1,21 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import useAuthStore from '../../../store/useAuthStore';
+import useReviewPage, { useReviewSalon } from '../../../hooks/useReviewPage';
 import ownerService from '../../../services/ownerService';
 
 const useOwnerHub = () => {
   const token = useAuthStore((state) => state.token);
 
   const [schedule, setSchedule] = useState([]);
-  const [reviews, setReviews] = useState([]);
+  const salon = useReviewSalon();
+  const feedback = useReviewPage('owner', salon.branchId, 3);
 
   const [scheduleLoading, setScheduleLoading] = useState(true);
-  const [reviewsLoading, setReviewsLoading] = useState(true);
 
   const [scheduleConfigured, setScheduleConfigured] = useState(false);
-  const [reviewsConfigured, setReviewsConfigured] = useState(false);
 
   const [scheduleError, setScheduleError] = useState(null);
-  const [reviewsError, setReviewsError] = useState(null);
 
   const [refreshing, setRefreshing] = useState(false);
 
@@ -40,25 +39,7 @@ const useOwnerHub = () => {
     }
   }, [token]);
 
-  const loadReviews = useCallback(async () => {
-    setReviewsLoading(true);
-    setReviewsError(null);
-
-    try {
-      const result = await ownerService.getReviews(token);
-
-      setReviewsConfigured(result.configured);
-      setReviews(result.data || []);
-    } catch (error) {
-      setReviewsError(
-        error.response?.data?.message ||
-          error.message ||
-          'Unable to load reviews.'
-      );
-    } finally {
-      setReviewsLoading(false);
-    }
-  }, [token]);
+  const loadReviews = feedback.reload;
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -70,22 +51,22 @@ const useOwnerHub = () => {
 
   useEffect(() => {
     loadSchedule();
-    loadReviews();
-  }, [loadSchedule, loadReviews]);
+  }, [loadSchedule]);
 
   return {
     schedule,
-    reviews,
+    reviews: feedback.reviews,
+    reviewSalon: salon.salons.find(row => row._id === salon.branchId)?.name,
     scheduleLoading,
-    reviewsLoading,
+    reviewsLoading: salon.loading || feedback.loading,
     scheduleConfigured,
-    reviewsConfigured,
+    reviewsConfigured: !!salon.branchId,
     scheduleError,
-    reviewsError,
+    reviewsError: salon.error || feedback.error,
     refreshing,
     refresh,
     retrySchedule: loadSchedule,
-    retryReviews: loadReviews,
+    retryReviews: salon.error ? salon.load : loadReviews,
   };
 };
 

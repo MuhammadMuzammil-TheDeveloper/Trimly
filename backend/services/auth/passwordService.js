@@ -71,11 +71,24 @@ export const resetPasswordWithToken = async (token, newPassword) => {
   return { success: true };
 };
 
-export const updateUserPassword = async (userId, newPassword) => {
-  const user = await userRepository.findById(userId);
+export const updateUserPassword = async (
+  userId,
+  currentPassword,
+  newPassword,
+) => {
+  const user = await userRepository.findByIdWithPassword(userId);
 
-  if (!user || user.deletedAt !== null) {
+  if (!user) {
     throw new Error("USER_NOT_FOUND");
+  }
+
+  const currentOk = await bcrypt.compare(currentPassword, user.password);
+  if (!currentOk) {
+    throw new Error("INVALID_CURRENT_PASSWORD");
+  }
+
+  if (currentPassword === newPassword) {
+    throw new Error("SAME_PASSWORD");
   }
 
   const hashedPassword = await bcrypt.hash(newPassword, 10);

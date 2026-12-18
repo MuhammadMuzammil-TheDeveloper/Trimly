@@ -29,7 +29,9 @@ const sendEmail = async (to, subject, htmlContent) => {
 };
 
 export const sendResetPasswordLink = async (email, token) => {
-  const resetLink = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
+  // Opens the app (trimly://reset-password?token=...). Override with APP_RESET_URL if needed.
+  const resetBase = process.env.APP_RESET_URL || "trimly://reset-password";
+  const resetLink = `${resetBase}?token=${encodeURIComponent(token)}`;
   const expiryMinutes = Number(process.env.RESET_TOKEN_EXPIRY_MINUTES) || 15;
 
   const htmlContent = `
@@ -44,6 +46,10 @@ export const sendResetPasswordLink = async (email, token) => {
                     Reset Password
                 </a>
             </div>
+            <p style="font-size: 14px; color: #666;">
+                Link not opening? In the app choose "I have a reset code" and paste this code:<br />
+                <code style="word-break: break-all;">${token}</code>
+            </p>
             <p style="font-size: 14px; color: #666;">
                 This link will expire in <strong>${expiryMinutes} minutes</strong>.
              </p>

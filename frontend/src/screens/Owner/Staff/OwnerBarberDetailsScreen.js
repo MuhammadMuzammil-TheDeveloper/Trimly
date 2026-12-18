@@ -1,7 +1,9 @@
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
+  TextInput,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,12 +13,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  useFocusEffect,
   useNavigation,
   useRoute,
 } from '@react-navigation/native';
 import Colors from '../../../constants/Colors';
-import useAuthStore from '../../../store/useAuthStore';
+import { useStaffRead, useStaffScope, useStaffWrite } from './useOwnerStaff';
 import ownerStaffService from '../../../services/ownerStaffService';
 
 const formatDay = (day) => {
@@ -34,7 +35,7 @@ const formatDate = (date) => {
   return parsed.toLocaleDateString('en', {
     day: 'numeric',
     month: 'short',
-    year: 'numeric',
+    year: 'numeric', timeZone: 'Asia/Karachi',
   });
 };
 
@@ -42,82 +43,32 @@ const OwnerBarberDetailsScreen = () => {
   const navigation = useNavigation();
   const route = useRoute();
 
-  const token = useAuthStore((state) => state.token);
-
-  const {
-    barberProfileId,
-    barber: initialBarber,
-  } = route.params || {};
-
-  const [barber, setBarber] = useState(initialBarber || null);
-  const [schedule, setSchedule] = useState([]);
-  const [history, setHistory] = useState([]);
-  const [branch, setBranch] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
-
-  const fetchDetails = useCallback(async (isRefresh = false) => {
-    if (!token || !barberProfileId) {
-      setError('Barber information is unavailable.');
-      setLoading(false);
-      return;
-    }
-
-    try {
-      setError('');
-
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
+  const { barberProfileId, scope: expected } = route.params || {};
+  const scope = useStaffScope(expected || {});
+  const load = useCallback(() => ownerStaffService.getBarberDetails(scope, barberProfileId), [scope, barberProfileId]);
+  const { data: barber, loading, error, reload } = useStaffRead(scope, load);
+  const [removing, setRemoving] = useState(false);
+  const [reason, setReason] = useState('');
+  const removal = useStaffWrite(scope);
+  const { name = 'Barber', phone, email, stats = {}, schedule = [], branch, employmentHistory: history = [] } = barber || {};
+  const openBookings = () => navigation.navigate('OwnerBarberBookings', {
+    scope, barberProfileId, barberName: name, barberUserId: barber.userId,
+  });
+  const remove = () => {
+    const send = removal.prepare(
+      () => ownerStaffService.removeBarber(scope, barberProfileId, reason),
+      () => { navigation.goBack(); Alert.alert('Barber removed', name + ' has left this salon.'); },
+      count => {
+        setRemoving(false);
+        Alert.alert('Upcoming bookings', name + ' has ' + (count || 'some') +
+          ' upcoming paid bookings. Reassign or cancel each one before removing this barber.',
+        [{ text: 'Close' }, { text: 'View bookings', onPress: openBookings }]);
       }
-
-      const [detailsResponse, scheduleResponse] = await Promise.all([
-        ownerStaffService.getBarberDetails(token, barberProfileId),
-        ownerStaffService.getBarberSchedule(token, barberProfileId),
-      ]);
-
-      const details = detailsResponse?.data || {};
-      const scheduleData = scheduleResponse?.data;
-
-      setBarber(details);
-      setBranch(details.branch || details.branchId || null);
-      setHistory(
-        Array.isArray(details.history)
-          ? details.history
-          : Array.isArray(details.employmentHistory)
-            ? details.employmentHistory
-            : []
-      );
-
-      const scheduleList = Array.isArray(scheduleData)
-        ? scheduleData
-        : scheduleData?.schedule || [];
-
-      setSchedule(Array.isArray(scheduleList) ? scheduleList : []);
-    } catch (err) {
-      setError(
-        err?.response?.data?.error?.message ||
-        err?.response?.data?.message ||
-        'Unable to load barber details.'
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [token, barberProfileId]);
-
- useFocusEffect(
-  useCallback(() => {
-    fetchDetails();
-  }, [fetchDetails])
-);
-
-  const name = barber?.name || initialBarber?.name || 'Barber';
-  const phone = barber?.phone || initialBarber?.phone;
-  const email = barber?.email || initialBarber?.email;
-  const stats = barber?.stats || initialBarber?.stats || {};
+    );
+    Alert.alert('Remove ' + name + '?', 'This ends their employment at ' + branch.name + '.', [
+      { text: 'Keep barber', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: send },
+    ]);
+  };
 
   const renderSectionTitle = (title, action, onPress) => (
     <View style={styles.sectionHeader}>
@@ -130,55 +81,8 @@ const OwnerBarberDetailsScreen = () => {
     </View>
   );
 
-  if (loading) {
-    return (
-      <View style={styles.centerState}>
-        <ActivityIndicator size="large" color={Colors.secondary} />
-        <Text style={styles.stateText}>Loading barber details...</Text>
-      </View>
-    );
-  }
-
-  return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => fetchDetails(true)}
-          tintColor={Colors.secondary}
-        />
-      }
-    >
-      <View style={styles.topBar}>
-        <Pressable
-          style={styles.backButton}
-          onPress={() => navigation.goBack()}
-        >
-          <Ionicons name="arrow-back" size={21} color={Colors.text} />
-        </Pressable>
-
-        <Text style={styles.topBarTitle}>Barber Details</Text>
-
-        <View style={styles.backButton} />
-      </View>
-
-      {error ? (
-        <View style={styles.errorCard}>
-          <Ionicons
-            name="alert-circle-outline"
-            size={20}
-            color={Colors.error}
-          />
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={() => fetchDetails()}>
-            <Text style={styles.retryText}>Retry</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
+  const renderProfile = () => (
+    <>
       <View style={styles.profileCard}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>
@@ -212,7 +116,7 @@ const OwnerBarberDetailsScreen = () => {
       {renderSectionTitle('Performance', 'View statistics', () =>
         navigation.navigate('OwnerBarberStatistics', {
           barberProfileId,
-          branchId: branch?._id || branch,
+          branchId: scope.branchId,
           barberName: name,
         })
       )}
@@ -253,8 +157,9 @@ const OwnerBarberDetailsScreen = () => {
         <InfoRow icon="mail-outline" label="Email" value={email} />
       </View>
 
-      {renderSectionTitle('Work Schedule', 'Manage Schedule', () =>
+      {renderSectionTitle('Work Schedule', 'View schedule', () =>
         navigation.navigate('OwnerBarberSchedule', {
+          scope,
           barberProfileId,
           barberName: name,
         })
@@ -317,7 +222,7 @@ const OwnerBarberDetailsScreen = () => {
 
               <View style={styles.historyContent}>
                 <Text style={styles.historyTitle}>
-                  {item.branchName || item.branch?.name || 'Salon Branch'}
+                  {item.branchId?.name || item.branchName || item.branch?.name || 'Salon Branch'}
                 </Text>
                 <Text style={styles.historyDate}>
                   {formatDate(item.joinedAt || item.startDate)}
@@ -338,17 +243,85 @@ const OwnerBarberDetailsScreen = () => {
 
       <Pressable
         style={styles.bookingsButton}
-        onPress={() =>
-          navigation.navigate('OwnerBarberBookings', {
-            barberProfileId,
-            barberName: name,
-          })
-        }
+        onPress={openBookings}
       >
         <Ionicons name="calendar-outline" size={19} color={Colors.white} />
-        <Text style={styles.bookingsButtonText}>View Barber Bookings</Text>
+        <Text style={styles.bookingsButtonText}>Upcoming paid bookings</Text>
         <Ionicons name="chevron-forward" size={18} color={Colors.white} />
       </Pressable>
+      <View style={styles.removal}>
+        {removing ? <>
+          <Text style={styles.sectionTitle}>Remove from {branch.name}</Text>
+          <TextInput style={styles.reason} value={reason} editable={!removal.busy && !removal.uncertain}
+            placeholder="Reason for removal" accessibilityLabel="Reason for removal" maxLength={500} multiline
+            onChangeText={text => { setReason(text); removal.clearError(); }} />
+          {!!removal.error && <Text style={styles.errorText}>{removal.error}</Text>}
+          {!removal.uncertain && <Pressable disabled={removal.busy || reason.trim().length < 3}
+            style={[styles.removeAction, (removal.busy || reason.trim().length < 3) && { opacity: 0.5 }]} onPress={remove}>
+            <Text style={styles.danger}>{removal.busy ? 'Removing…' : 'Confirm removal'}</Text>
+          </Pressable>}
+          <Pressable disabled={removal.busy} style={styles.removeAction}
+            onPress={() => { if (removal.uncertain) navigation.goBack(); else { setRemoving(false); removal.clearError(); } }}>
+            <Text style={styles.sectionTitle}>{removal.uncertain ? 'Return to Staff' : 'Keep barber'}</Text>
+          </Pressable>
+        </> : <Pressable style={styles.removeAction} onPress={() => setRemoving(true)}>
+          <Text style={styles.danger}>Remove barber</Text>
+        </Pressable>}
+      </View>
+    </>
+  );
+
+  if (loading) {
+    return (
+      <View style={styles.centerState}>
+        <ActivityIndicator size="large" color={Colors.secondary} />
+        <Text style={styles.stateText}>Loading barber details...</Text>
+      </View>
+    );
+  }
+
+  return (
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={false}
+          enabled={!removal.busy}
+          onRefresh={() => { if (!removal.busy) reload(); }}
+          tintColor={Colors.secondary}
+        />
+      }
+    >
+      <View style={styles.topBar}>
+        <Pressable
+          style={styles.backButton}
+          onPress={() => navigation.goBack()}
+        >
+          <Ionicons name="arrow-back" size={21} color={Colors.text} />
+        </Pressable>
+
+        <Text style={styles.topBarTitle}>Barber Details</Text>
+
+        <View style={styles.backButton} />
+      </View>
+
+      {error ? (
+        <View style={styles.errorCard}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={20}
+            color={Colors.error}
+          />
+          <Text style={styles.errorText}>{error}</Text>
+          <Pressable onPress={scope ? reload : () => navigation.goBack()}>
+            <Text style={styles.retryText}>{scope ? 'Retry' : 'Go back'}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {barber && renderProfile()}
     </ScrollView>
   );
 };
@@ -364,6 +337,10 @@ const InfoRow = ({ icon, label, value }) => (
 );
 
 const styles = StyleSheet.create({
+  removal: { marginTop: 20, gap: 8 },
+  danger: { color: Colors.error, fontWeight: '700' },
+  removeAction: { minHeight: 46, alignItems: 'center', justifyContent: 'center' },
+  reason: { padding: 12, borderRadius: 10, backgroundColor: Colors.surface, minHeight: 56, color: Colors.text },
   container: {
     flex: 1,
     backgroundColor: Colors.background,
