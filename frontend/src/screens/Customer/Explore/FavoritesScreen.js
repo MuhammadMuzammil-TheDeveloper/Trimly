@@ -1,558 +1,218 @@
-
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Image,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
+  ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useIsFocused } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Colors from '../../../constants/Colors';
-import useAuthStore from '../../../store/useAuthStore';
+import { BarberAvatar, barberName, barberPhoto, barberSkills } from '../../../components/Customer/BarberCard';
+import SalonThumb from '../../../components/Customer/SalonThumb';
+import useSalonPhotos from '../../../hooks/useSalonPhotos';
 import favoriteService from '../../../services/favoriteService';
+import useAuthStore from '../../../store/useAuthStore';
+import { accountOf, idOf } from '../../../utils/bookingUtils';
+import { ratingLabel } from '../../../utils/recommendations';
+import { messageOf } from '../../../utils/responseUtils';
+import { salonPlace } from '../../../utils/salonMap';
+
+const TABS = {
+  salon: { title: 'Salons', read: 'getFavoriteSalons', remove: 'removeFavoriteSalon',
+    empty: 'Tap the heart on a salon and it will be kept here.' },
+  barber: { title: 'Barbers', read: 'getFavoriteBarbers', remove: 'removeFavoriteBarber',
+    empty: 'Tap the heart beside a barber on a salon’s page and they will be kept here.' },
+};
+const START = { account: '', rows: [], loading: true, error: '' };
+
+// One saved salon or barber. The heart is a separate control beside the card's main press.
+function FavoriteCard({ name, detail, rating, picture, hint, onOpen, removing, onRemove }) {
+  return (
+    <View style={styles.card}>
+      <Pressable style={({ pressed }) => [styles.main, pressed && styles.pressed]} onPress={onOpen} accessibilityRole="button"
+        accessibilityLabel={[name, detail, rating].filter(Boolean).join(', ')} accessibilityHint={hint}>
+        {picture}
+        <View style={styles.text}>
+          <Text style={styles.name} numberOfLines={2}>{name}</Text>
+          {!!detail && <Text style={styles.detail} numberOfLines={2}>{detail}</Text>}
+          <View style={styles.rating}>
+            <Ionicons name="star" size={13} color={Colors.secondary} />
+            <Text style={styles.detail}>{rating}</Text>
+          </View>
+        </View>
+      </Pressable>
+      <Pressable style={styles.heart} onPress={onRemove} disabled={removing} accessibilityRole="button"
+        accessibilityState={{ busy: removing }} accessibilityLabel={`Remove from favourites: ${name}`}>
+        {removing ? <ActivityIndicator size="small" color={Colors.secondary} /> : <Ionicons name="heart" size={22} color="#A23B33" />}
+      </Pressable>
+    </View>
+  );
+}
 
 const FavoritesScreen = ({ navigation }) => {
-  const { token } = useAuthStore();
-
-  const [activeTab, setActiveTab] = useState('salons');
-  const [salons, setSalons] = useState([]);
-  const [barbers, setBarbers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
+  const account = useAuthStore(accountOf);
+  const [tab, setTab] = useState('salon');
+  const [lists, setLists] = useState({ salon: START, barber: START });
   const [refreshing, setRefreshing] = useState(false);
-  const [removingIds, setRemovingIds] = useState([]);
+  const [removing, setRemoving] = useState([]);
+  const reading = useRef({ salon: 0, barber: 0 });
+  const sending = useRef(new Set());
 
-  const fetchFavorites = useCallback(async (showLoader = true) => {
-    if (!token) {
-      setLoading(false);
+  // Salons and barbers load separately, so one failing never hides the other.
+  const load = useCallback(async (kind) => {
+    const number = ++reading.current[kind];
+    const current = () => number === reading.current[kind] && accountOf(useAuthStore.getState()) === account;
+    const { token } = useAuthStore.getState();
+    const put = change => setLists(previous => ({
+      ...previous, [kind]: { ...(previous[kind].account === account ? previous[kind] : START), account, ...change },
+    }));
+    if (!account || !token) {
+      put({ rows: [], loading: false, error: 'Please sign in to see your favourites.' });
       return;
     }
-
+    put({ loading: true, error: '' });
     try {
-      if (showLoader) setLoading(true);
-
-      const [salonResponse, barberResponse] = await Promise.all([
-        favoriteService.getFavoriteSalons(token),
-        favoriteService.getFavoriteBarbers(token),
-      ]);
-
-      setSalons(salonResponse?.favorites || []);
-      setBarbers(barberResponse?.favorites || []);
+      const reply = await favoriteService[TABS[kind].read](token);
+      const rows = (Array.isArray(reply?.favorites) ? reply.favorites : []).filter(row => row?.[kind]?._id);
+      if (current()) put({ rows, loading: false });
     } catch (error) {
-      console.error(
-        'Fetch favorites error:',
-        error.response?.data || error.message
-      );
-
-      Alert.alert(
-        'Unable to load favorites',
-        'Please try again in a moment.'
-      );
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (current()) put({ loading: false, error: messageOf(error, 'Your favourites could not be loaded.') });
     }
-  }, [token]);
+  }, [account]);
 
-  useFocusEffect(
-    useCallback(() => {
-      fetchFavorites();
-    }, [fetchFavorites])
-  );
+  useEffect(() => {
+    if (!focused) return undefined;
+    load('salon');
+    load('barber');
+    return () => { reading.current.salon++; reading.current.barber++; };
+  }, [focused, load]);
 
-  const handleRefresh = () => {
+  const refresh = async () => {
     setRefreshing(true);
-    fetchFavorites(false);
+    await load(tab);
+    setRefreshing(false);
   };
 
-  const handleRemove = async (item, type) => {
-    const itemId =
-      type === 'salon' ? item.salon?._id : item.barber?._id;
-
-    if (!itemId || !token || removingIds.includes(itemId)) return;
-
+  const remove = async (kind, id) => {
+    if (!account || !useAuthStore.getState().token ||
+        accountOf(useAuthStore.getState()) !== account ||
+        sending.current.has(id)) return;
+    sending.current.add(id);
+    setRemoving([...sending.current]);
     try {
-      setRemovingIds(previous => [...previous, itemId]);
-
-      if (type === 'salon') {
-        await favoriteService.removeFavoriteSalon(itemId, token);
-        setSalons(previous =>
-          previous.filter(favorite => favorite.salon?._id !== itemId)
-        );
-      } else {
-        await favoriteService.removeFavoriteBarber(itemId, token);
-        setBarbers(previous =>
-          previous.filter(favorite => favorite.barber?._id !== itemId)
-        );
-      }
+      await favoriteService[TABS[kind].remove](id, useAuthStore.getState().token);
+      if (accountOf(useAuthStore.getState()) !== account) return;
+      // A list still on its way was read before this change.
+      reading.current[kind]++;
+      setLists(previous => (previous[kind].account !== account ? previous : { ...previous, [kind]: {
+        ...previous[kind], loading: false, rows: previous[kind].rows.filter(row => row[kind]._id !== id) } }));
     } catch (error) {
-      console.error(
-        'Remove favorite error:',
-        error.response?.data || error.message
-      );
-
-      Alert.alert(
-        'Unable to remove',
-        'This item could not be removed from your favorites.'
-      );
+      if (accountOf(useAuthStore.getState()) === account) {
+        Alert.alert('Not removed', messageOf(error, 'Check your connection and try again.'));
+      }
     } finally {
-      setRemovingIds(previous =>
-        previous.filter(id => id !== itemId)
-      );
+      sending.current.delete(id);
+      setRemoving([...sending.current]);
     }
   };
 
-  const renderSalon = (item) => {
-    const salon = item.salon;
+  const openBarber = (barber) => {
+    const branchId = idOf(barber.currentBranchId);
+    if (branchId) navigation.navigate('SalonDetails', { branchId, preselectBarberId: barber._id });
+    else Alert.alert(barberName(barber), 'This barber is not working at a salon on Trimly right now.');
+  };
 
-    if (!salon) return null;
+  const shown = kind => (lists[kind].account === account ? lists[kind] : START);
+  const { rows, loading, error } = shown(tab);
+  const [visiblePhotos, setVisiblePhotos] = useState([]);
+  const onVisiblePhotos = useRef(({ viewableItems }) => {
+    setVisiblePhotos(viewableItems.map(row => row.item?.salon?._id).filter(Boolean));
+  }).current;
+  const photosOf = useSalonPhotos(tab === 'salon'
+    ? [...visiblePhotos.filter(id => rows.some(row => row.salon._id === id)),
+       ...rows.map(row => row.salon._id)]
+    : []);
 
-    return (
-      <View key={item.favoriteId || salon._id} style={styles.card}>
-        <View style={styles.itemIcon}>
-          <Ionicons name="business-outline" size={24} color={Colors.accent} />
-        </View>
-
-        <View style={styles.itemContent}>
-          <Text style={styles.itemName} numberOfLines={1}>
-            {salon.name || 'Salon'}
-          </Text>
-
-          <Text style={styles.itemSubtitle} numberOfLines={1}>
-            {[salon.area, salon.city].filter(Boolean).join(', ') ||
-              salon.address ||
-              'Location unavailable'}
-          </Text>
-
-          <View style={styles.metaRow}>
-            <Ionicons name="star" size={13} color={Colors.accent} />
-            <Text style={styles.rating}>
-              {Number(salon.avgRating || 0).toFixed(1)}
-            </Text>
-            <Text style={styles.ratingCount}>
-              ({salon.ratingCount || 0} reviews)
-            </Text>
-          </View>
-        </View>
-
-        <Pressable
-          style={styles.removeButton}
-          onPress={() => handleRemove(item, 'salon')}
-          disabled={removingIds.includes(salon._id)}
-          hitSlop={8}
-        >
-          {removingIds.includes(salon._id) ? (
-            <ActivityIndicator size="small" color={Colors.error} />
-          ) : (
-            <Ionicons name="heart" size={21} color={Colors.error} />
-          )}
-        </Pressable>
-      </View>
+  const renderItem = ({ item }) => {
+    const row = item[tab];
+    const common = { rating: ratingLabel(row.avgRating, row.ratingCount), removing: removing.includes(row._id), onRemove: () => remove(tab, row._id) };
+    return tab === 'salon' ? (
+      <FavoriteCard {...common} name={row.name || 'Salon'} detail={salonPlace(row)} hint="Opens the salon"
+        picture={<SalonThumb name={row.name} photos={photosOf(row._id)} size={68} radius={16} />}
+        onOpen={() => navigation.navigate('SalonDetails', { branchId: row._id })} />
+    ) : (
+      <FavoriteCard {...common} name={barberName(row)} detail={barberSkills(row)} hint="Opens the salon with this barber chosen"
+        picture={<BarberAvatar name={barberName(row)} photo={barberPhoto(row)} size={68} />} onOpen={() => openBarber(row)} />
     );
   };
 
-  const renderBarber = (item) => {
-    const barber = item.barber;
-
-    if (!barber) return null;
-
-    const barberName =
-      barber.userId?.name || barber.user?.name || barber.name || 'Barber';
-
-    const photo =
-      barber.userId?.profilePhoto || barber.user?.profilePhoto ||
-      barber.profilePhoto;
-
-    const photoUri =
-      typeof photo === 'string' ? photo : photo?.url || photo?.secure_url;
-
-    const specialties = Array.isArray(barber.specialties)
-      ? barber.specialties.join(' · ')
-      : '';
-
-    return (
-      <View key={item.favoriteId || barber._id} style={styles.card}>
-        {photoUri ? (
-          <Image source={{ uri: photoUri }} style={styles.avatar} />
-        ) : (
-          <View style={styles.avatarFallback}>
-            <Ionicons name="person" size={23} color={Colors.textSecondary} />
-          </View>
-        )}
-
-        <View style={styles.itemContent}>
-          <Text style={styles.itemName} numberOfLines={1}>
-            {barberName}
-          </Text>
-
-          <Text style={styles.itemSubtitle} numberOfLines={1}>
-            {specialties || 'Professional barber'}
-          </Text>
-
-          <View style={styles.metaRow}>
-            <Ionicons name="star" size={13} color={Colors.accent} />
-            <Text style={styles.rating}>
-              {Number(barber.avgRating || 0).toFixed(1)}
-            </Text>
-            <Text style={styles.ratingCount}>
-              ({barber.ratingCount || 0} reviews)
-            </Text>
-          </View>
-        </View>
-
-        <Pressable
-          style={styles.removeButton}
-          onPress={() => handleRemove(item, 'barber')}
-          disabled={removingIds.includes(barber._id)}
-          hitSlop={8}
-        >
-          {removingIds.includes(barber._id) ? (
-            <ActivityIndicator size="small" color={Colors.error} />
-          ) : (
-            <Ionicons name="heart" size={21} color={Colors.error} />
-          )}
-        </Pressable>
-      </View>
-    );
-  };
-
-  const currentItems = activeTab === 'salons' ? salons : barbers;
+  const message = (title, text, action, onPress) => (
+    <View style={styles.message}>
+      <Text style={styles.messageTitle}>{title}</Text>
+      <Text style={styles.messageText}>{text}</Text>
+      <Pressable style={styles.button} onPress={onPress} accessibilityRole="button">
+        <Text style={styles.buttonText}>{action}</Text>
+      </Pressable>
+    </View>
+  );
+  let empty = message(`No saved ${TABS[tab].title.toLowerCase()} yet`, TABS[tab].empty, 'Find a salon', () => navigation.navigate('ExploreHome'));
+  if (loading) empty = <ActivityIndicator style={styles.message} size="large" color={Colors.secondary} />;
+  else if (error) empty = message('Favourites could not be loaded', error, 'Try again', () => load(tab));
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable
-          style={styles.backButton}
-          onPress={() => navigation.goBack()}
-          hitSlop={8}
-        >
+        <Pressable style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"
+          onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('ExploreHome'))}>
           <Ionicons name="arrow-back" size={22} color={Colors.primary} />
         </Pressable>
-
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Your Favorites</Text>
-          <Text style={styles.subtitle}>
-            The places and people you love
-          </Text>
-        </View>
-
-        <View style={styles.headerIcon}>
-          <Ionicons name="heart" size={21} color={Colors.accent} />
-        </View>
+        <Text style={styles.title} accessibilityRole="header">Favourites</Text>
       </View>
-
-      <View style={styles.tabs}>
-        <Pressable
-          style={[styles.tab, activeTab === 'salons' && styles.activeTab]}
-          onPress={() => setActiveTab('salons')}
-        >
-          <Ionicons
-            name="business-outline"
-            size={17}
-            color={activeTab === 'salons' ? Colors.white : Colors.textSecondary}
-          />
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === 'salons' && styles.activeTabText,
-            ]}
-          >
-            Salons ({salons.length})
-          </Text>
-        </Pressable>
-
-        <Pressable
-          style={[styles.tab, activeTab === 'barbers' && styles.activeTab]}
-          onPress={() => setActiveTab('barbers')}
-        >
-          <Ionicons
-            name="person-outline"
-            size={17}
-            color={activeTab === 'barbers' ? Colors.white : Colors.textSecondary}
-          />
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === 'barbers' && styles.activeTabText,
-            ]}
-          >
-            Barbers ({barbers.length})
-          </Text>
-        </Pressable>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {Object.keys(TABS).map(kind => (
+          <Pressable key={kind} style={[styles.tab, tab === kind && styles.tabOn]} onPress={() => setTab(kind)}
+            accessibilityRole="tab" accessibilityState={{ selected: tab === kind }}>
+            <Text style={[styles.tabText, tab === kind && styles.tabTextOn]} numberOfLines={1} maxFontSizeMultiplier={1.4}>
+              {TABS[kind].title}{shown(kind).rows.length ? ` (${shown(kind).rows.length})` : ''}
+            </Text>
+          </Pressable>
+        ))}
       </View>
-
-      {loading ? (
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color={Colors.secondary} />
-          <Text style={styles.loadingText}>Loading your favorites...</Text>
-        </View>
-      ) : (
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={handleRefresh}
-              tintColor={Colors.secondary}
-            />
-          }
-        >
-          {currentItems.length > 0 ? (
-            currentItems.map(item =>
-              activeTab === 'salons'
-                ? renderSalon(item)
-                : renderBarber(item)
-            )
-          ) : (
-            <View style={styles.emptyState}>
-              <View style={styles.emptyIcon}>
-                <Ionicons
-                  name="heart-outline"
-                  size={34}
-                  color={Colors.accent}
-                />
-              </View>
-
-              <Text style={styles.emptyTitle}>
-                Nothing saved yet
-              </Text>
-
-              <Text style={styles.emptyDescription}>
-                {activeTab === 'salons'
-                  ? 'Save salons you would love to visit and they will appear here.'
-                  : 'Save your favourite barbers and find them here whenever you need.'}
-              </Text>
-
-              <Pressable
-                style={styles.exploreButton}
-                onPress={() => navigation.navigate('ExploreHome')}
-              >
-                <Text style={styles.exploreButtonText}>
-                  Explore {activeTab === 'salons' ? 'Salons' : 'Barbers'}
-                </Text>
-                <Ionicons name="arrow-forward" size={16} color={Colors.white} />
-              </Pressable>
-            </View>
-          )}
-        </ScrollView>
-      )}
+      <FlatList data={rows} onViewableItemsChanged={onVisiblePhotos} keyExtractor={row => String(row.favoriteId || row[tab]._id)} renderItem={renderItem}
+        contentContainerStyle={styles.list} ListEmptyComponent={empty}
+        ListHeaderComponent={error && rows.length ? <Text style={styles.stale}>Not refreshed: {error}</Text> : null}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.secondary} colors={[Colors.secondary]} />} />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-  backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: Colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  headerText: {
-    flex: 1,
-  },
-  title: {
-    fontSize: 23,
-    fontWeight: '700',
-    fontFamily: 'serif',
-    color: Colors.primary,
-  },
-  subtitle: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 4,
-  },
-  headerIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabs: {
-    flexDirection: 'row',
-    marginHorizontal: 18,
-    marginTop: 20,
-    marginBottom: 8,
-    padding: 4,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  tab: {
-    flex: 1,
-    minHeight: 43,
-    borderRadius: 11,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  activeTab: {
-    backgroundColor: Colors.primary,
-  },
-  tabText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-  activeTabText: {
-    color: Colors.white,
-  },
-  listContent: {
-    padding: 18,
-    paddingBottom: 35,
-    flexGrow: 1,
-  },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 13,
-    marginBottom: 12,
-  },
-  itemIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    marginRight: 12,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  avatarFallback: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  itemContent: {
-    flex: 1,
-    minWidth: 0,
-  },
-  itemName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.primary,
-    marginBottom: 4,
-  },
-  itemSubtitle: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginBottom: 7,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  rating: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-  ratingCount: {
-    fontSize: 10,
-    color: Colors.textMuted,
-  },
-  removeButton: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 5,
-  },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingText: {
-    fontSize: 12,
-    color: Colors.textSecondary,
-    marginTop: 12,
-  },
-  emptyState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 25,
-    paddingVertical: 65,
-  },
-  emptyIcon: {
-    width: 75,
-    height: 75,
-    borderRadius: 25,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
-  },
-  emptyTitle: {
-    fontSize: 19,
-    fontWeight: '700',
-    fontFamily: 'serif',
-    color: Colors.primary,
-    marginBottom: 8,
-  },
-  emptyDescription: {
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: 'center',
-    color: Colors.textSecondary,
-    maxWidth: 270,
-  },
-  exploreButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    backgroundColor: Colors.primary,
-    borderRadius: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    marginTop: 22,
-  },
-  exploreButtonText: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  screen: { flex: 1, backgroundColor: Colors.background },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14 },
+  back: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface },
+  title: { flex: 1, fontSize: 25, fontWeight: '700', fontFamily: 'serif', color: Colors.text },
+  tabs: { flexDirection: 'row', marginHorizontal: 20, padding: 4, borderRadius: 16, backgroundColor: Colors.surfaceSecondary },
+  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
+  tabOn: { backgroundColor: Colors.primary },
+  tabText: { fontSize: 15, fontWeight: '600', color: Colors.text },
+  tabTextOn: { color: Colors.accent },
+  list: { flexGrow: 1, gap: 10, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 },
+  card: { flexDirection: 'row', alignItems: 'center', borderRadius: 20, backgroundColor: Colors.surface },
+  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: 20 },
+  pressed: { opacity: 0.7 },
+  text: { flex: 1, gap: 3 },
+  name: { fontSize: 16, fontWeight: '700', color: Colors.text },
+  detail: { fontSize: 13, lineHeight: 18, color: Colors.textSecondary },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  heart: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center' },
+  stale: { fontSize: 13, lineHeight: 19, color: Colors.textSecondary },
+  message: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 20 },
+  messageTitle: { fontSize: 18, fontWeight: '700', textAlign: 'center', color: Colors.text },
+  messageText: { fontSize: 15, lineHeight: 22, textAlign: 'center', color: Colors.textSecondary },
+  button: { minHeight: 50, marginTop: 8, paddingHorizontal: 24, justifyContent: 'center', borderRadius: 16, backgroundColor: Colors.primary },
+  buttonText: { fontSize: 15, fontWeight: '700', color: Colors.accent },
 });
 
 export default FavoritesScreen;

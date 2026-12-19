@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   ScrollView,
@@ -11,6 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
+import SalonSwitcher from '../../../components/Owner/SalonSwitcher';
 
 const formatCurrency = (value) => {
   if (value === null || value === undefined) return '—';
@@ -42,7 +43,12 @@ const OwnerAnalyticsScreen = ({
   onRetry,
   onPeriodChange,
   selectedPeriod = 'week',
+  salons = [],
+  activeId = '',
+  onSelectSalon,
 }) => {
+  const [switching, setSwitching] = useState(false);
+  const activeName = salons.find((row) => row._id === activeId)?.name;
   const revenueTrend = analytics?.revenueTrend ?? [];
   const peakHours = analytics?.peakHours ?? [];
   const topBarbers = analytics?.topBarbers ?? [];
@@ -62,14 +68,20 @@ const OwnerAnalyticsScreen = ({
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backButton}>
+        <TouchableOpacity onPress={onBack} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Go back">
           <Ionicons name="arrow-back" size={22} color={Colors.text} />
         </TouchableOpacity>
 
         <View style={styles.headerText}>
-          <Text style={styles.title}>Analytics</Text>
-          <Text style={styles.subtitle}>Your salon performance</Text>
+          <Text style={styles.title} accessibilityRole="header">Analytics</Text>
+          <Text style={styles.subtitle} numberOfLines={1}>{activeName || 'Your salon performance'}</Text>
         </View>
+        {salons.length > 1 && (
+          <TouchableOpacity style={styles.changeSalon} onPress={() => setSwitching(true)} accessibilityRole="button"
+            accessibilityLabel="Change salon">
+            <Text style={styles.changeSalonText}>Change salon</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <ScrollView
@@ -88,6 +100,8 @@ const OwnerAnalyticsScreen = ({
               <TouchableOpacity
                 key={period.value}
                 onPress={() => onPeriodChange?.(period.value)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
                 style={[
                   styles.periodButton,
                   active && styles.activePeriodButton,
@@ -120,7 +134,7 @@ const OwnerAnalyticsScreen = ({
             />
             <Text style={styles.stateTitle}>Couldn't load analytics</Text>
             <Text style={styles.stateText}>{error}</Text>
-            <TouchableOpacity style={styles.retryButton} onPress={onRetry}>
+            <TouchableOpacity style={styles.retryButton} onPress={onRetry} accessibilityRole="button">
               <Text style={styles.retryText}>Try again</Text>
             </TouchableOpacity>
           </View>
@@ -173,7 +187,8 @@ const OwnerAnalyticsScreen = ({
               {revenueTrend.length === 0 ? (
                 <EmptySection message="No revenue trend data available." />
               ) : (
-                <View style={styles.chart}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chart}>
                   {revenueTrend.map((item, index) => {
                     const revenue = Number(item.revenue) || 0;
                     const barHeight =
@@ -198,7 +213,7 @@ const OwnerAnalyticsScreen = ({
                       </View>
                     );
                   })}
-                </View>
+                </ScrollView>
               )}
             </View>
 
@@ -262,6 +277,9 @@ const OwnerAnalyticsScreen = ({
           </>
         )}
       </ScrollView>
+
+      <SalonSwitcher visible={switching} salons={salons} activeId={activeId} onSelect={onSelectSalon}
+        onClose={() => setSwitching(false)} />
     </SafeAreaView>
   );
 };
@@ -289,6 +307,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.background,
+  },
+  changeSalon: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  changeSalonText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.secondary,
   },
   headerText: {
     marginLeft: 12,
@@ -388,11 +415,12 @@ const styles = StyleSheet.create({
   },
   barColumn: {
     flex: 1,
+    minWidth: 58,
     alignItems: 'center',
     marginHorizontal: 3,
   },
   barValue: {
-    fontSize: 9,
+    fontSize: 11,
     color: Colors.textSecondary,
     marginBottom: 7,
   },
@@ -410,7 +438,7 @@ const styles = StyleSheet.create({
     borderRadius: 7,
   },
   barLabel: {
-    fontSize: 10,
+    fontSize: 12,
     color: Colors.textSecondary,
     marginTop: 8,
   },

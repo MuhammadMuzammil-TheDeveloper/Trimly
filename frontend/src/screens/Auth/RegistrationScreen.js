@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -46,7 +46,24 @@ const ErrorText = ({ message }) => {
 };
 
 const RegistrationScreen = ({ navigation }) => {
-  const { isLoading } = useAuthStore();
+  const { isLoading: registering } = useAuthStore();
+  // True from the tap until Firebase answers, which the store does not know about.
+  const [sending, setSending] = useState(false);
+  const sendingNow = useRef(false);
+  const attempt = useRef(0);
+  useEffect(() => {
+    const cancel = () => {
+      attempt.current++;
+      sendingNow.current = false;
+      setSending(false);
+    };
+    const unsubscribe = navigation.addListener?.('blur', cancel);
+    return () => {
+      attempt.current++;
+      unsubscribe?.();
+    };
+  }, [navigation]);
+  const isLoading = registering || sending;
 
   const [formData, setFormData] = useState({
     name: '',
@@ -83,60 +100,69 @@ const RegistrationScreen = ({ navigation }) => {
     }
   };
 
-  // EXISTING REGISTRATION LOGIC
+  // Sends the verification code. One request at a time: the button is busy until it answers.
   const handleSubmit = async () => {
-  const result = validateRegistration(formData);
+    if (sendingNow.current) return;
 
-  setErrors(result.errors);
+    const result = validateRegistration(formData);
 
-  if (!result.isValid) return;
+    setErrors(result.errors);
 
-  try {
-    // Format Pakistani phone number
-    let phone = formData.phone.replace(/[\s-]/g, '');
+    if (!result.isValid) return;
 
-    if (phone.startsWith('0')) {
-      phone = '+92' + phone.slice(1);
-    } else if (phone.startsWith('92')) {
-      phone = '+' + phone;
-    } else if (!phone.startsWith('+')) {
-      phone = '+92' + phone;
+    const request = ++attempt.current;
+    sendingNow.current = true;
+    setSending(true);
+
+    try {
+      // Format Pakistani phone number
+      let phone = formData.phone.replace(/[\s-]/g, '');
+
+      if (phone.startsWith('0')) {
+        phone = '+92' + phone.slice(1);
+      } else if (phone.startsWith('92')) {
+        phone = '+' + phone;
+      } else if (!phone.startsWith('+')) {
+        phone = '+92' + phone;
+      }
+
+      // Prepare registration data
+      const userData = {
+        name: formData.name.trim(),
+        email: formData.email.trim().toLowerCase(),
+        phone,
+        password: formData.password,
+        roles: [formData.role],
+      };
+
+      if (formData.role === 'SALON_OWNER') {
+        userData.cnic = formData.cnic;
+      }
+
+      // Send OTP through Firebase
+      const confirmation = await signInWithPhoneNumber(firebaseAuth, phone);
+      if (request !== attempt.current || navigation.isFocused?.() === false) return;
+
+      // Store Firebase confirmation
+      setConfirmation(confirmation);
+
+      // Navigate to OTP verification
+      navigation.navigate('Verification', {
+        registrationData: userData,
+      });
+    } catch (error) {
+      if (request !== attempt.current || navigation.isFocused?.() === false) return;
+      Alert.alert(
+        'OTP Error',
+        error.message || 'Unable to send verification code. Please try again.'
+      );
+    } finally {
+      if (request === attempt.current) {
+        sendingNow.current = false;
+        setSending(false);
+      }
     }
-
-    // Prepare registration data
-    const userData = {
-      name: formData.name.trim(),
-      email: formData.email.trim().toLowerCase(),
-      phone,
-      password: formData.password,
-      roles: [formData.role],
-    };
-
-    if (formData.role === 'SALON_OWNER') {
-      userData.cnic = formData.cnic;
-    }
-
-    // Send OTP through Firebase
-    //const confirmation = await auth().signInWithPhoneNumber(phone);
-    console.log('Phone being sent to Firebase:', phone);
-    const confirmation = await signInWithPhoneNumber( firebaseAuth,  phone );
-// Store Firebase confirmation
-setConfirmation(confirmation);
-
-// Navigate to OTP verification
-navigation.navigate('Verification', {
-  registrationData: userData,
-});
-
-  } catch (error) {
-    console.log('Firebase OTP Error:', error);
-
-    Alert.alert(
-      'OTP Error',
-      error.message || 'Unable to send verification code. Please try again.'
-    );
-  }
-};
+  };
 
   // REUSABLE INPUT
   const renderInput = (
@@ -520,7 +546,7 @@ navigation.navigate('Verification', {
               activeOpacity={0.85}
             >
               <Text style={styles.submitText}>
-                {isLoading ? 'Creating Account...' : 'Create Account'}
+                {sending ? 'Sending code…' : registering ? 'Creating Account...' : 'Create Account'}
               </Text>
 
               {!isLoading && (

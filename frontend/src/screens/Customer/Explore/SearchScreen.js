@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -24,12 +24,17 @@ const SearchScreen = ({ navigation }) => {
   const [hasSearched, setHasSearched] = useState(false);
   const [error, setError] = useState('');
 
+  // Only the latest search may fill the list.
+  const searching = useRef(0);
+
   const handleSearch = async () => {
     const query = searchText.trim();
+    const number = ++searching.current;
 
     if (!query) {
       setResults([]);
       setHasSearched(false);
+      setLoading(false);
       setError('');
       return;
     }
@@ -40,8 +45,10 @@ const SearchScreen = ({ navigation }) => {
       setHasSearched(true);
 
       const data = await salonService.searchSalons(query, token);
+      if (number !== searching.current) return;
       setResults(Array.isArray(data) ? data : []);
     } catch (err) {
+      if (number !== searching.current) return;
       setResults([]);
       setError(
         err.response?.data?.message ||
@@ -49,7 +56,7 @@ const SearchScreen = ({ navigation }) => {
         'Unable to search salons. Please try again.'
       );
     } finally {
-      setLoading(false);
+      if (number === searching.current) setLoading(false);
     }
   };
 
@@ -140,28 +147,26 @@ const SearchScreen = ({ navigation }) => {
         </View>
       </View>
 
-     
-<Pressable
-  style={styles.searchContainer}
-  onPress={() => navigation.navigate('Search')}
->
-  <Ionicons
-    name="search-outline"
-    size={20}
-    color={Colors.textMuted}
-  />
-
-  <Text style={styles.searchInput}>
-    Search salons by name...
-  </Text>
-
-  <Ionicons
-    name="arrow-forward"
-    size={18}
-    color={Colors.secondary}
-  />
-</Pressable>
-
+      <View style={styles.searchContainer}>
+        <TextInput
+          style={styles.searchInput}
+          value={searchText}
+          onChangeText={setSearchText}
+          onSubmitEditing={handleSearch}
+          placeholder="Salon, area or street"
+          placeholderTextColor={Colors.textSecondary}
+          returnKeyType="search"
+          accessibilityLabel="Search salons by name, area or street"
+        />
+        <Pressable
+          style={styles.searchButton}
+          onPress={handleSearch}
+          accessibilityRole="button"
+          accessibilityLabel="Search"
+        >
+          <Ionicons name="search" size={19} color={Colors.accent} />
+        </Pressable>
+      </View>
 
       <View style={styles.resultsHeader}>
         <Text style={styles.sectionTitle}>

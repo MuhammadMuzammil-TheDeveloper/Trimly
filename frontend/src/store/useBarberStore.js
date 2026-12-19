@@ -149,6 +149,9 @@ const useBarberStore = create((set, get) => ({
   stats: EMPTY_STATS,
   isAvailable: true,
   dashboardLoading: false,
+  // The last dashboard load: why it failed, and whether any load has worked for this account.
+  dashboardError: '',
+  dashboardLoaded: false,
   activeBreak: null,
   breakLoading: false,
 
@@ -238,13 +241,18 @@ const useBarberStore = create((set, get) => ({
       set({
         appointments,
         stats: computeStats(appointments),
+        dashboardError: '',
+        dashboardLoaded: true,
       });
 
       return { success: true };
     } catch (error) {
+      const message = getError(error, 'Unable to load dashboard.');
+      // Only the newest read may say it failed; the list already shown stays.
+      if (current()) set({ dashboardError: message });
       return {
         success: false,
-        error: getError(error, 'Unable to load dashboard.'),
+        error: message,
       };
     } finally {
       if (current()) set({ dashboardLoading: false });
@@ -839,6 +847,8 @@ const useBarberStore = create((set, get) => ({
       stats: EMPTY_STATS,
       isAvailable: true,
       dashboardLoading: false,
+      dashboardError: '',
+      dashboardLoaded: false,
       activeBreak: null,
       todayBreaks: null,
       todayBreaksError: null,
@@ -919,6 +929,8 @@ useAuthStore.subscribe?.((state, previous) => {
     appointments: [],
     stats: EMPTY_STATS,
     dashboardLoading: false,
+    dashboardError: '',
+    dashboardLoaded: false,
     dailyTimeline: null,
     timelineLoading: false,
     timelineError: null,

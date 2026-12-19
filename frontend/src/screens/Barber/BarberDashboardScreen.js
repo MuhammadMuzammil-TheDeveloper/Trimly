@@ -65,7 +65,7 @@ const QuickButton = ({ icon, label, onPress }) => (
 export default function BarberDashboardScreen({ navigation }) {
   const { user } = useAuthStore();
   const {
-    appointments, stats, dashboardLoading, fetchDashboard, setAvailable,
+    appointments, stats, dashboardLoading, dashboardError, dashboardLoaded, fetchDashboard, setAvailable,
     dailyTimeline, timelineLoading, timelineError, fetchDailyTimeline, activeBreak, fetchActiveBreak,
     incomingBookingRequest: request, clearIncomingBookingRequest,
   } = useBarberStore();
@@ -105,6 +105,8 @@ export default function BarberDashboardScreen({ navigation }) {
     [appointments]
   );
 
+  // A failed first load is not an empty day: the counts and earnings are unknown.
+  const unknown = !!dashboardError && !dashboardLoaded;
   const total = stats.total || appointments.length;
   const completed = stats.completed || appointments.filter((a) => a.status === 'COMPLETED').length;
   const weekly = stats.weekly || [];
@@ -251,9 +253,11 @@ export default function BarberDashboardScreen({ navigation }) {
             <Text style={styles.greeting} numberOfLines={1}>
               {getGreeting()}, {(user?.name || 'Barber').split(' ')[0]}
             </Text>
-            <Text style={styles.count}>
-              {appointments.length} {appointments.length === 1 ? 'appointment' : 'appointments'} today
-            </Text>
+            {!unknown && (
+              <Text style={styles.count}>
+                {appointments.length} {appointments.length === 1 ? 'appointment' : 'appointments'} today
+              </Text>
+            )}
           </View>
         </View>
 
@@ -274,6 +278,26 @@ export default function BarberDashboardScreen({ navigation }) {
         ) : (
           <>
             {renderTimeline()}
+
+            {unknown ? (
+              <View style={[styles.card, styles.center, styles.spaced]}>
+                <MaterialCommunityIcons name="cloud-alert" size={28} color={Colors.error} />
+                <Text style={styles.cardTitle}>Today's appointments could not be loaded</Text>
+                <Text style={[styles.muted, styles.centerText]}>{dashboardError}</Text>
+                <TouchableOpacity style={styles.retry} activeOpacity={0.85} onPress={() => fetchDashboard()}
+                  accessibilityRole="button">
+                  <Text style={styles.retryText}>Try again</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <>
+            {!!dashboardError && (
+              <TouchableOpacity style={styles.stale} onPress={() => fetchDashboard()} accessibilityRole="button"
+                accessibilityLabel={`Not refreshed: ${dashboardError}. Try again`}>
+                <Text style={styles.error}>Not refreshed: {dashboardError}</Text>
+                <Text style={styles.link}>Try again</Text>
+              </TouchableOpacity>
+            )}
 
             <View style={styles.stats}>
               <Stat icon="calendar-check-outline" value={total} label="Appointments" />
@@ -328,6 +352,9 @@ export default function BarberDashboardScreen({ navigation }) {
               </View>
             )}
 
+              </>
+            )}
+
             <View style={styles.quickRow}>
               <QuickButton icon="stats-chart-outline" label="View stats" onPress={() => navigation.navigate('BarberStatistics')} />
               <QuickButton icon="star-outline" label="Reviews" onPress={() => navigation.navigate('Reviews')} />
@@ -351,6 +378,10 @@ const styles = StyleSheet.create({
   muted: { color: Colors.textSecondary, fontSize: 12 },
   link: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
   error: { color: '#B33A3A', fontSize: 12, marginVertical: 6 },
+  centerText: { textAlign: 'center', marginTop: 4 },
+  retry: { minHeight: 44, minWidth: 120, marginTop: 12, paddingHorizontal: 20, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },
+  retryText: { color: Colors.accent, fontSize: 14, fontWeight: '800' },
+  stale: { marginTop: 16, minHeight: 44, paddingVertical: 4, justifyContent: 'center' },
 
   flex: { flex: 1, paddingRight: 12 },
   center: { alignItems: 'center' },

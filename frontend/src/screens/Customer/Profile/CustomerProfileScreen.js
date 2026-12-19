@@ -119,6 +119,8 @@ const CustomerProfileScreen = () => {
   const openFavorites = () => {
     navigation.getParent()?.navigate('Explore', {
       screen: 'Favorites',
+      // Keeps Explore's first screen underneath, so Back and the tab work.
+      initial: false,
     });
   };
   const [activeModal, setActiveModal] = useState(null);

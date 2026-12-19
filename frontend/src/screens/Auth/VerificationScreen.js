@@ -28,6 +28,16 @@ const confirmation = getConfirmation();
       return;
     }
 
+    // The pending code is kept in memory only, so an app restart loses it.
+    if (!confirmation) {
+      Alert.alert(
+        'Request a new code',
+        'This verification has expired. Go back and request a new code.',
+        [{ text: 'Go back', onPress: () => navigation.goBack() }]
+      );
+      return;
+    }
+
     try {
       setIsVerifying(true);
 
@@ -52,8 +62,6 @@ const confirmation = getConfirmation();
       }
 
     } catch (error) {
-      console.log('OTP Verification Error:', error);
-
       Alert.alert(
         'Verification Failed',
         error.message || 'Invalid or expired verification code.'

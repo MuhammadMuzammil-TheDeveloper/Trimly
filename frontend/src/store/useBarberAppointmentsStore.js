@@ -123,6 +123,9 @@ const useBarberAppointmentsStore = create((set) => ({
   appointments: [],
   loading: false,
   actionId: null,
+  // The last load: why it failed, and whether any load has worked for this account.
+  error: '',
+  loaded: false,
 
   // GET upcoming and completed appointments
   fetchAppointments: async () => {
@@ -187,15 +190,18 @@ const useBarberAppointmentsStore = create((set) => ({
       set({
         appointments: uniqueAppointments,
         loading: false,
+        error: '',
+        loaded: true,
       });
 
       return { success: true };
     } catch (error) {
-      if (current()) set({ loading: false });
+      const message = getErrorMessage(error);
+      if (current()) set({ loading: false, error: message });
 
       return {
         success: false,
-        message: getErrorMessage(error),
+        message,
       };
     }
   },
@@ -220,6 +226,8 @@ const useBarberAppointmentsStore = create((set) => ({
       appointments: [],
       loading: false,
       actionId: null,
+      error: '',
+      loaded: false,
     });
   },
 }));
