@@ -23,6 +23,8 @@ import { accountId } from '../../../utils/noticeRoute';
 import { getBarberSocket } from '../../../services/barberSocket';
 import { QueueCard } from '../Explore/QueueStatus';
 import { paymentOpen } from '../../../services/appointmentActions';
+import CancelBooking, { RefundNote } from './CancelBooking';
+import { cancellableStatus } from '../../../utils/cancellation';
 
 const BookingsScreen = () => {
   const account = useAuthStore(state => accountId(state.user));
@@ -31,6 +33,7 @@ const BookingsScreen = () => {
 
 const BookingList = ({ account }) => {
   const token = useAuthStore((state) => state.token);
+  const signedIn = !!token;
 
   const sequence = useRef(0);
   const [activeTab, setActiveTab] = useState('upcoming');
@@ -58,7 +61,9 @@ const BookingList = ({ account }) => {
   const fetchBookings = useCallback(async (isRefresh = false) => {
     const reading = ++sequence.current;
     const current = () => sequence.current === reading && accountId(useAuthStore.getState().user) === account;
-    if (!token) {
+    // Read here, so a refreshed token does not reload the list and close an open cancel panel.
+    const token = useAuthStore.getState().token;
+    if (!signedIn || !token) {
       setBookings([]);
       setError('Please sign in to view your bookings.');
       setLoading(false);
@@ -121,7 +126,7 @@ const BookingList = ({ account }) => {
         setRefreshing(false);
       }
     }
-  }, [account, activeTab, page, token]);
+  }, [account, activeTab, page, signedIn]);
 
   useFocusEffect(
     useCallback(() => {
@@ -581,6 +586,16 @@ const BookingList = ({ account }) => {
             <Text style={styles.statusRefreshText}>Review new time</Text>
           </TouchableOpacity>
         )}
+        {activeTab === 'upcoming' && status === 'PENDING_CUSTOMER_RESCHEDULE' && (
+          <Text style={styles.statusRefreshText}>
+            Answer the barber's new time first. Rejecting it refunds your deposit.
+          </Text>
+        )}
+        {activeTab === 'upcoming' && cancellableStatus(status) && (
+          <CancelBooking bookingId={bookingId} account={account}
+            onChanged={() => fetchBookings(true)} />
+        )}
+        {status === 'CANCELLED' && <RefundNote bookingId={bookingId} account={account} />}
         {/* PAYMENT BUTTON */}
         {activeTab === 'upcoming' && paymentOpen(booking) && (
           <TouchableOpacity

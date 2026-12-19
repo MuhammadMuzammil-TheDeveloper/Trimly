@@ -229,6 +229,44 @@ const bookingService = {
     return response.data.data;
   },
 
+  // Customer cancellation. The preview calls change nothing.
+  getCancellationEligibility: async (bookingId, token) => {
+    const response = await api.get(
+      `/api/bookings/${bookingId}/cancellation-eligibility`,
+      getAuthConfig(token)
+    );
+
+    return response.data;
+  },
+
+  getRefundEstimate: async (bookingId, token) => {
+    const response = await api.get(
+      `/api/bookings/${bookingId}/calculate-refund`,
+      getAuthConfig(token)
+    );
+
+    return response.data;
+  },
+
+  cancelBooking: async (bookingId, reason, token) => {
+    const response = await api.patch(
+      `/api/bookings/${bookingId}/cancel`,
+      { reason },
+      getAuthConfig(token)
+    );
+
+    return response.data;
+  },
+
+  getRefundStatus: async (bookingId, token) => {
+    const response = await api.get(
+      `/api/bookings/${bookingId}/refund-status`,
+      getAuthConfig(token)
+    );
+
+    return response.data;
+  },
+
   // Pay the booking deposit
   payForBooking: async (bookingId, token) => {
     const response = await api.patch(

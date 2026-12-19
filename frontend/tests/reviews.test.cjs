@@ -189,6 +189,8 @@ function harness(api, mocks = {}) {
       useFocusEffect: fn => react.useEffect(fn, [fn]), useNavigation: () => ({}),
     },
     'screens/Customer/Explore/QueueStatus': { QueueCard: 'QueueCard' },
+    // The cancel panel has its own tests in cancellation.test.cjs.
+    'screens/Customer/Bookings/CancelBooking': { __esModule: true, default: () => null, RefundNote: () => null },
     'services/barberSocket': { getBarberSocket: () => null },
     'services/appointmentActions': { paymentOpen: () => false },
     ...mocks,
@@ -345,6 +347,26 @@ test('Past shows the saved review on reopen, keeps chat and lets customers reach
   await tick();
   assert.deepEqual(reads, [1, 2]);
   assert.ok(button('Write review'));
+});
+
+test('a token refresh keeps the open booking cards, and later reads use the new token', async () => {
+  const tokens = [];
+  const upcoming = { ...visit, status: 'CONFIRMED' };
+  const h = harness({}, { 'services/bookingService': {
+    getUpcomingBookings: async token => { tokens.push(token); return { bookings: [upcoming] }; },
+  } });
+  const Screen = h.load('screens/Customer/Bookings/BookingScreen').default;
+  const run = () => nodes(h.render(() => { const root = Screen(); return root.type(root.props); }));
+  const card = () => run().find(n => n.props.onChanged);
+  run();
+  await tick();
+  assert.ok(card());
+  h.auth.token = 'refreshed';
+  run();
+  assert.ok(card(), 'an open cancel panel is not closed by a spinner');
+  card().props.onChanged();
+  await tick();
+  assert.deepEqual(tokens, ['token', 'refreshed']);
 });
 
 test('a refreshed booking changed elsewhere cannot be overwritten by an open editor', async () => {

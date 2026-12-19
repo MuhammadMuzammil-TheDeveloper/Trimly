@@ -4,6 +4,8 @@ const bookingEvents = [
   'BOOKING_CONFIRMED', 'APPOINTMENT_REMINDER_1H', 'QUEUE_PROMOTED',
   // A refused or lapsed request opens its current state without replaying a booking.
   'BOOKING_REJECTED', 'BOOKING_TIMEOUT', 'OFF_PEAK_REJECTED', 'OFF_PEAK_CANCELLED',
+  // The salon or the barber changed or ended the appointment.
+  'BOOKING_SUBSTITUTED', 'BOOKING_CANCELLED_BY_SALON', 'RESCHEDULE_ACCEPTED', 'RESCHEDULE_REJECTED',
 ];
 const barberRequests = ['OFF_PEAK_REQUEST', 'BOOKING_REQUEST', 'NEW_BOOKING_REQUEST', 'BOOKING_PENDING'];
 // In the same order RootNavigator uses to choose a home screen.
