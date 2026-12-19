@@ -79,6 +79,16 @@ const salonService = {
     return response.data.data;
   },
 
+  // Opening hours as customers see them: { salonId, salonName, openingHours: [{ dayOfWeek, openTime, closeTime, isClosed }] }.
+  // Answers 404 while a salon has none.
+  getSalonOpeningHours: async (branchId, token) => {
+    const response = await api.get(`/api/customer/salons/${branchId}/opening-hours`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    return response.data.data;
+  },
+
   getSalonBarbers: async (branchId, token) => {
     const response = await api.get(
       `/api/customer/salons/${branchId}/barbers`,

@@ -1,11 +1,11 @@
-
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import useAuthStore from '../../../store/useAuthStore';
 import useReviewPage, { useReviewSalon } from '../../../hooks/useReviewPage';
 import ownerService from '../../../services/ownerService';
+import { accountOf } from '../../../utils/bookingUtils';
 
 const useOwnerHub = () => {
-  const token = useAuthStore((state) => state.token);
+  const account = useAuthStore(accountOf);
 
   const [schedule, setSchedule] = useState([]);
   const salon = useReviewSalon();
@@ -18,26 +18,32 @@ const useOwnerHub = () => {
   const [scheduleError, setScheduleError] = useState(null);
 
   const [refreshing, setRefreshing] = useState(false);
+  const reading = useRef(0);
 
   const loadSchedule = useCallback(async () => {
+    const number = ++reading.current;
+    const current = () => number === reading.current && accountOf(useAuthStore.getState()) === account;
     setScheduleLoading(true);
     setScheduleError(null);
 
     try {
-      const result = await ownerService.getTodaySchedule(token);
+      const result = await ownerService.getTodaySchedule(useAuthStore.getState().token);
+      if (!current()) return;
 
       setScheduleConfigured(result.configured);
       setSchedule(result.data || []);
     } catch (error) {
+      if (!current()) return;
+      setSchedule([]);
       setScheduleError(
         error.response?.data?.message ||
           error.message ||
           'Unable to load today\'s schedule.'
       );
     } finally {
-      setScheduleLoading(false);
+      if (number === reading.current) setScheduleLoading(false);
     }
-  }, [token]);
+  }, [account]);
 
   const loadReviews = feedback.reload;
 
@@ -50,13 +56,25 @@ const useOwnerHub = () => {
   }, [loadSchedule, loadReviews]);
 
   useEffect(() => {
+    // Nothing of another account's day stays on screen.
+    setSchedule([]);
     loadSchedule();
+    return () => { reading.current++; };
   }, [loadSchedule]);
+
+  const active = salon.salons.find(row => row._id === salon.branchId);
 
   return {
     schedule,
     reviews: feedback.reviews,
-    reviewSalon: salon.salons.find(row => row._id === salon.branchId)?.name,
+    reviewSalon: active?.name,
+    salons: salon.salons,
+    activeId: salon.branchId,
+    activeName: active?.name || '',
+    salonsLoading: salon.loading,
+    salonsError: salon.error,
+    selectSalon: salon.select,
+    reloadSalons: salon.load,
     scheduleLoading,
     reviewsLoading: salon.loading || feedback.loading,
     scheduleConfigured,

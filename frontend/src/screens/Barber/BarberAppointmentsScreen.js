@@ -163,8 +163,12 @@ export default function BarberAppointmentsScreen({ navigation }) {
     appointments,
     loading,
     actionId,
+    error,
+    loaded,
     fetchAppointments,
   } = useBarberAppointmentsStore();
+  // A failed first load is not an empty list: nothing is known about the counts.
+  const unknown = !!error && !loaded;
 
   const [tab, setTab] = useState('upcoming');
   const [refreshing, setRefreshing] = useState(false);
@@ -425,7 +429,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
                 tab === 'upcoming' && styles.tabTextActive,
               ]}
             >
-              Upcoming ({upcoming.length})
+              Upcoming{unknown ? '' : ` (${upcoming.length})`}
             </Text>
           </TouchableOpacity>
 
@@ -443,7 +447,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
                 tab === 'completed' && styles.tabTextActive,
               ]}
             >
-              Completed ({completed.length})
+              Completed{unknown ? '' : ` (${completed.length})`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -454,6 +458,16 @@ export default function BarberAppointmentsScreen({ navigation }) {
             color={Colors.secondary}
             style={{ marginVertical: 60 }}
           />
+        ) : unknown ? (
+          <View style={styles.emptyCard}>
+            <MaterialCommunityIcons name="cloud-alert" size={30} color={Colors.error} />
+            <Text style={styles.emptyTitle}>Appointments could not be loaded</Text>
+            <Text style={styles.emptySub}>{error}</Text>
+            <TouchableOpacity style={styles.retryButton} activeOpacity={0.85} onPress={() => fetchAppointments()}
+              accessibilityRole="button">
+              <Text style={styles.retryText}>Try again</Text>
+            </TouchableOpacity>
+          </View>
         ) : list.length === 0 ? (
           <View style={styles.emptyCard}>
             <MaterialCommunityIcons
@@ -479,12 +493,20 @@ export default function BarberAppointmentsScreen({ navigation }) {
             </Text>
           </View>
         ) : (
-          list.map((item) => (
+          <>
+          {!!error && (
+            <TouchableOpacity style={styles.staleNotice} onPress={() => fetchAppointments()} accessibilityRole="button"
+              accessibilityLabel={`Not refreshed: ${error}. Try again`}>
+              <Text style={styles.staleText}>Not refreshed: {error}. Try again</Text>
+            </TouchableOpacity>
+          )}
+          {list.map((item) => (
             <AppointmentCard
               key={item._id || item.id}
               item={item}
             />
-          ))
+          ))}
+          </>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -499,6 +521,31 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Colors.primary,
+  },
+
+  retryButton: {
+    minHeight: 44,
+    minWidth: 120,
+    marginTop: 14,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+  },
+  retryText: {
+    color: Colors.accent,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  staleNotice: {
+    minHeight: 44,
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  staleText: {
+    color: '#B33A3A',
+    fontSize: 12,
   },
 
   header: {

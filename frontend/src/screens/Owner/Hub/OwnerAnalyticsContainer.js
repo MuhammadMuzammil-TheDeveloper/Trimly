@@ -1,63 +1,80 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import useAuthStore from '../../../store/useAuthStore';
+import { useReviewSalon } from '../../../hooks/useReviewPage';
 import statisticsService, { getErrorMessage } from '../../../services/statisticsService';
+import { accountOf } from '../../../utils/bookingUtils';
 import OwnerAnalyticsScreen from './OwnerAnalyticsScreen';
 
-// Loads salon statistics and hands them to the existing analytics UI.
-// Optional route param: { branchId } (defaults to the owner's first salon).
-const OwnerAnalyticsContainer = ({ navigation, route }) => {
-  const token = useAuthStore((state) => state.token);
-  const initialBranchId = route?.params?.branchId || null;
-
+// Loads statistics for the salon the owner has selected and hands them to the analytics UI.
+// What is shown always belongs to the current account, salon and period: a slower answer for an
+// earlier choice is dropped, and nothing from another choice stays on screen while the next loads.
+const OwnerAnalyticsContainer = ({ navigation }) => {
+  const account = useAuthStore(accountOf);
+  const salon = useReviewSalon();
+  const branchId = salon.branchId;
   const [period, setPeriod] = useState('week');
-  const [analytics, setAnalytics] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const scope = [account, branchId, period].join('/');
+  const [result, setResult] = useState({ scope: '', analytics: null, error: null });
+  const reading = useRef(0);
 
   const load = useCallback(async () => {
+    const number = ++reading.current;
+    if (!account || !branchId) return;
+    const current = () => number === reading.current && accountOf(useAuthStore.getState()) === account;
+    setResult({ scope: '', analytics: null, error: null });
+
     try {
-      setLoading(true);
-      setError(null);
+      const data = await statisticsService.getSalonStatistics(useAuthStore.getState().token, branchId, period);
+      if (!current()) return;
 
-      let branchId = initialBranchId;
-      if (!branchId) {
-        const salons = await statisticsService.getOwnerSalons(token);
-        branchId = salons[0]?._id;
-      }
-      if (!branchId) throw new Error('No salon found for this account.');
-
-      const data = await statisticsService.getSalonStatistics(token, branchId, period);
-
-      setAnalytics({
-        totalRevenue: data.summary.totalRevenue,
-        totalAppointments: data.summary.totalAppointments,
-        completedAppointments: data.summary.completedAppointments,
-        averageRating: Number(data.rating?.average || 0).toFixed(1),
-        revenueTrend: data.revenueTrend,
-        peakHours: data.peakHours,
-        topBarbers: data.topBarbers,
+      setResult({
+        scope,
+        error: null,
+        analytics: {
+          totalRevenue: data.summary.totalRevenue,
+          totalAppointments: data.summary.totalAppointments,
+          completedAppointments: data.summary.completedAppointments,
+          averageRating: Number(data.rating?.average || 0).toFixed(1),
+          revenueTrend: data.revenueTrend,
+          peakHours: data.peakHours,
+          topBarbers: data.topBarbers,
+        },
       });
     } catch (err) {
-      setError(getErrorMessage(err, 'Unable to load analytics.'));
-    } finally {
-      setLoading(false);
+      if (current()) setResult({ scope, analytics: null, error: getErrorMessage(err, 'Unable to load analytics.') });
     }
-  }, [token, period, initialBranchId]);
+  }, [account, branchId, period, scope]);
 
   useEffect(() => {
     load();
+    return () => { reading.current++; };
   }, [load]);
+
+  const mine = result.scope === scope ? result : { analytics: null, error: null };
+  let error = mine.error;
+  let onRetry = load;
+  if (salon.error) {
+    error = salon.error;
+    onRetry = salon.load;
+  } else if (!branchId && !salon.loading) {
+    error = salon.salons.length ? 'Choose a salon to see its statistics.' : 'No approved salon is registered to this account.';
+    onRetry = salon.load;
+  }
+  const loading = !error && (salon.loading || (!!branchId && !mine.analytics));
 
   return (
     <OwnerAnalyticsScreen
-      analytics={analytics}
+      analytics={mine.analytics}
       loading={loading}
       error={error}
       selectedPeriod={period}
       onPeriodChange={setPeriod}
-      onRetry={load}
+      onRetry={onRetry}
       onBack={() => navigation.goBack()}
+      salons={salon.salons}
+      activeId={branchId}
+      onSelectSalon={salon.select}
     />
   );
 };
