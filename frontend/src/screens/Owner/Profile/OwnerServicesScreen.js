@@ -230,6 +230,32 @@ function ServiceMenu({ account, salonId, navigation }) {
     return Object.keys(errors).length === 0;
   };
 
+  // P4-39: a discount set from a suggestion stays until removed here (0 clears it).
+  const [removingDiscount, setRemovingDiscount] = useState('');
+  const removeDiscount = (service) => {
+    Alert.alert('Remove discount?', `${service.name} will no longer show ${service.discountPercentage}% off.`, [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: async () => {
+        if (writing.current || !current() || !salonId || loading || refreshing || loadError) return;
+        writing.current = true;
+        setRemovingDiscount(service._id);
+        try {
+          await ownerService.updateServiceDiscount(service._id, 0, useAuthStore.getState().token, salonId);
+          if (!current()) return;
+          const reloaded = await fetchServices();
+          if (current() && !reloaded) Alert.alert('Discount removed', 'Refresh the list to see your change.');
+        } catch (error) {
+          if (!current()) return;
+          Alert.alert('Discount not removed', messageOf(error, 'Please refresh and try again.'));
+          fetchServices();
+        } finally {
+          writing.current = false;
+          setRemovingDiscount('');
+        }
+      } },
+    ]);
+  };
+
   const saveChange = async (isEdit) => {
     if (writing.current || !current() || !salonId || loading || refreshing || loadError) return;
     writing.current = true;
@@ -421,6 +447,15 @@ function ServiceMenu({ account, salonId, navigation }) {
             <Text style={styles.editPriceButtonText}>Edit price</Text>
           </TouchableOpacity>
         </View>
+        {service.discountPercentage > 0 && (
+          <View style={styles.discountRow}>
+            <Text style={styles.discountText}>{service.discountPercentage}% discount set</Text>
+            <TouchableOpacity accessibilityRole="button" disabled={refreshing || !!removingDiscount}
+              onPress={() => removeDiscount(service)} style={{ paddingVertical: 8, paddingLeft: 12 }}>
+              <Text style={styles.editPriceButtonText}>{removingDiscount === service._id ? 'Removing…' : 'Remove discount'}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
         <TouchableOpacity onPress={() => setHistory(service)} disabled={refreshing} accessibilityRole="button"
           style={{ paddingVertical: 12, alignSelf: 'flex-end' }}>
           <Text style={styles.editPriceButtonText}>View price history</Text>
@@ -902,6 +937,8 @@ function ServiceMenu({ account, salonId, navigation }) {
 }
 
 const styles = StyleSheet.create({
+  discountRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
+  discountText: { color: Colors.textSecondary, fontSize: 13, fontWeight: '600' },
   safeArea: {
     flex: 1,
     backgroundColor: Colors.backgroundDark,

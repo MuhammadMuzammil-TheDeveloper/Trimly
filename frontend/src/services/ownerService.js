@@ -152,6 +152,51 @@ const ownerService = {
     return saved;
   },
 
+  // P4-39: quieter upcoming days for one salon, with the server's suggested discount.
+  async getDiscountSuggestions(token, branchId, days = 7) {
+    const response = await api.get('/api/owner/discount-suggestions', {
+      ...pricingConfig(token, branchId),
+      params: { branchId, days },
+    });
+    const data = response.data?.data;
+    if (response.data?.success !== true || data?.branchId !== branchId || !Array.isArray(data.suggestions) ||
+        !Number.isFinite(data.thresholdPercent) || !data.suggestions.every(validSuggestion)) {
+      throw new Error('Unexpected response. Please refresh.');
+    }
+    return data;
+  },
+
+  async acceptDiscountSuggestion(token, branchId, suggestionId, { serviceIds, discountPercentage }) {
+    const config = pricingConfig(token, branchId, { serviceId: suggestionId });
+    if (!Array.isArray(serviceIds) || !serviceIds.length || !serviceIds.every(isId) ||
+        new Set(serviceIds).size !== serviceIds.length || !validDiscount(discountPercentage)) {
+      throw new Error('Check the services and discount.');
+    }
+    const response = await api.patch(`/api/owner/discount-suggestions/${suggestionId}/accept`,
+      { branchId, serviceIds, discountPercentage }, config);
+    return decided(response, suggestionId, 'ACCEPTED');
+  },
+
+  async ignoreDiscountSuggestion(token, branchId, suggestionId) {
+    const config = pricingConfig(token, branchId, { serviceId: suggestionId });
+    const response = await api.patch(`/api/owner/discount-suggestions/${suggestionId}/ignore`, { branchId }, config);
+    return decided(response, suggestionId, 'IGNORED');
+  },
+
+  // Owner services accept discountPercentage 0-70; 0 removes a discount.
+  async updateServiceDiscount(serviceId, discountPercentage, token, branchId) {
+    const config = pricingConfig(token, branchId, { serviceId });
+    if (!Number.isInteger(discountPercentage) || discountPercentage < 0 || discountPercentage > 70) {
+      throw new Error('Check the discount.');
+    }
+    const response = await api.put(OWNER_ENDPOINTS.updateService(serviceId), { branchId, discountPercentage }, config);
+    const saved = response.data?.data;
+    if (response.data?.success !== true || saved?._id !== serviceId || saved.discountPercentage !== discountPercentage) {
+      throw new Error('Could not confirm the discount change.');
+    }
+    return saved;
+  },
+
   async getPriceHistory(token, branchId, serviceId, page) {
     const response = await api.get(OWNER_ENDPOINTS.updateService(serviceId) + '/history', {
       ...pricingConfig(token, branchId, { serviceId }),
@@ -169,6 +214,19 @@ const ownerService = {
 
 const isId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
 const validPrice = price => Number.isFinite(price) && price >= 50 && price <= 50000;
+const validDiscount = value => Number.isInteger(value) && value >= 1 && value <= 70;
+const SUGGESTION_STATUS = ['PENDING', 'ACCEPTED', 'IGNORED', 'EXPIRED'];
+const validSuggestion = row => isId(row?.suggestionId) && /^\d{4}-\d{2}-\d{2}$/.test(row.date) &&
+  SUGGESTION_STATUS.includes(row.status) && Number.isFinite(row.occupancyPercent) &&
+  Number.isFinite(row.suggestedDiscountPercent);
+function decided(response, suggestionId, status) {
+  const saved = response.data?.data;
+  if (response.data?.success !== true || saved?.suggestionId !== suggestionId || saved.status !== status ||
+      !validSuggestion(saved)) {
+    throw new Error('Could not confirm the decision. Refresh to see the latest state.');
+  }
+  return saved;
+}
 
 function pricingConfig(token, branchId, target) {
   if (!token) throw new Error('Please sign in again.');
