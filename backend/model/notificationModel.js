@@ -58,6 +58,10 @@ const notificationSchema = new mongoose.Schema(
         "BOOKING_AUTO_CANCELLED",
         // Reminder to the owner: bookings still need a substitute barber.
         "SUBSTITUTE_NEEDED",
+        // To the salon owner: things that happened to a booking of the salon.
+        "OWNER_BOOKING_CANCELLED",
+        "OWNER_BOOKING_NO_SHOW",
+        "OWNER_OFF_PEAK_DECLINED",
       ],
       required: true,
     },

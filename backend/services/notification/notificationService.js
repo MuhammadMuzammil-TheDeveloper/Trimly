@@ -6,6 +6,7 @@ import Status from "../../model/statusModel.js";
 import * as notificationRepository from "../../repository/notificationRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
+import * as branchRepository from "../../repository/branchRepository.js";
 import { getRebookInfo } from "../booking/rebookService.js";
 import { getIO } from "../../config/socket.js";
 import { sendExpoPushNotification } from "./expoPushService.js";
@@ -25,6 +26,12 @@ const getAppointmentDateTime = (booking) => {
     `${date}T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00+05:00`
   );
 };
+
+// The reminder text for one person: the customer or the barber of the booking.
+const reminderMessage = (booking, userId) =>
+  String(userId) === String(booking.barberId)
+    ? `You have an appointment scheduled for ${booking.startTime}.`
+    : `Your TRIMLY appointment is scheduled for ${booking.startTime}. Please arrive on time.`;
 
 const getRecipients = (booking) => [
   booking.customerId,
@@ -134,7 +141,8 @@ export const scheduleAppointmentReminder = async (booking) => {
     const scheduledAt =
       reminderAt <= new Date() ? new Date() : reminderAt;
 
-    const recipients = [booking.customerId].filter(Boolean);
+    // The customer and the barber each get one reminder.
+    const recipients = [booking.customerId, booking.barberId].filter(Boolean);
 
     for (const userId of recipients) {
       const existing = await Notification.findOne({
@@ -150,7 +158,7 @@ export const scheduleAppointmentReminder = async (booking) => {
             bookingId: booking._id,
             type: REMINDER_TYPE,
             title: "Appointment Reminder",
-            message: `Your TRIMLY appointment is scheduled for ${booking.startTime}. Please arrive on time.`,
+            message: reminderMessage(booking, userId),
             data: {
               bookingId: String(booking._id),
               startTime: booking.startTime,
@@ -185,7 +193,7 @@ export const scheduleAppointmentReminder = async (booking) => {
             isRead: false,
             readAt: null,
             sentAt: null,
-            message: `Your TRIMLY appointment is scheduled for ${booking.startTime}. Please arrive on time.`,
+            message: reminderMessage(booking, userId),
             data: {
               bookingId: String(booking._id),
               startTime: booking.startTime,
@@ -562,6 +570,25 @@ export const processDueNotifications = async () => {
   }
 };
 
+// The owner gave the booking to another barber: the old barber's reminder is
+// cancelled and the new barber gets one (the customer's stays).
+export const moveAppointmentReminderToBarber = async (booking, previousBarberId) => {
+  try {
+    await Notification.updateMany(
+      {
+        bookingId: booking._id,
+        userId: previousBarberId,
+        type: REMINDER_TYPE,
+        status: "SCHEDULED",
+      },
+      { $set: { status: "CANCELLED" } },
+    );
+    await scheduleAppointmentReminder(booking);
+  } catch (error) {
+    console.error("Reminder move error:", error.message);
+  }
+};
+
 // ======================================
 // CANCEL PENDING REMINDERS
 // ======================================
@@ -913,4 +940,58 @@ export const notifyBookingAutoCancelled = (ownerId, booking) =>
     "Booking cancelled automatically",
     `The booking of ${bookingDay(booking)} at ${booking.startTime} had no available barber 2 hours before the start, so it was cancelled and the customer's deposit is refunded.`,
     bookingData(booking),
+  );
+
+// ======================================
+// OWNER NOTIFICATIONS
+// ======================================
+
+// Sends to the owner of the booking's salon. The text has no customer name,
+// price or appointment code, and the push only says to open the app.
+const toOwner = async (booking, type, title, message, extra = {}) => {
+  try {
+    const branchId = String(booking.branchId?._id ?? booking.branchId);
+    const ownerId = (await branchRepository.findBranchById(branchId))?.ownerId;
+    if (!ownerId) return;
+    await sendNow(ownerId, booking._id, type, title, message, {
+      ...bookingData(booking),
+      branchId,
+      barberId: String(booking.barberId?._id ?? booking.barberId),
+      ...extra,
+    });
+  } catch (error) {
+    console.error(`${type} owner notification error:`, error.message);
+  }
+};
+
+// A customer cancelled a paid booking of the salon.
+export const notifyOwnerBookingCancelled = (booking, { isLateCancel }) =>
+  toOwner(
+    booking,
+    "OWNER_BOOKING_CANCELLED",
+    "Booking cancelled by the customer",
+    `A customer cancelled the booking of ${bookingDay(booking)} at ${booking.startTime}.${isLateCancel ? " It was a late cancellation, so the deposit is kept." : ""}`,
+    { isLateCancel: Boolean(isLateCancel) },
+  );
+
+// A customer did not come to a booking of the salon.
+export const notifyOwnerNoShow = (booking) =>
+  toOwner(
+    booking,
+    "OWNER_BOOKING_NO_SHOW",
+    "Customer did not show up",
+    `A customer did not come to the booking of ${bookingDay(booking)} at ${booking.startTime}.`,
+  );
+
+// A paid off-peak booking was refused by the barber or got no answer in time;
+// the customer's deposit is refunded.
+export const notifyOwnerOffPeakDeclined = (booking, { byTimeout }) =>
+  toOwner(
+    booking,
+    "OWNER_OFF_PEAK_DECLINED",
+    byTimeout ? "Booking cancelled: no answer from the barber" : "Barber declined a booking",
+    byTimeout
+      ? `The barber did not answer the booking of ${bookingDay(booking)} at ${booking.startTime} in time, so it was cancelled and the deposit is refunded.`
+      : `The barber declined the booking of ${bookingDay(booking)} at ${booking.startTime}. The deposit is refunded.`,
+    { byTimeout: Boolean(byTimeout) },
   );

@@ -105,13 +105,15 @@ it("preserves the Phase 10 acceptance deadline, cancellation reason and live eve
   expect(JSON.stringify(emit.mock.calls)).not.toContain("private-code");
 });
 
-it("confirms both recipients and schedules a customer reminder if sockets are offline", async () => {
+it("confirms both recipients and schedules a reminder for each if sockets are offline", async () => {
   getIO.mockImplementation(() => { throw new Error("offline"); });
   const b = await booking();
   await notifyBookingConfirmed(b);
   expect(send).toHaveBeenCalledTimes(2);
   expect(await Notification.countDocuments({ type: "BOOKING_CONFIRMED" })).toBe(2);
-  expect(await Notification.countDocuments({ type: "APPOINTMENT_REMINDER_1H", status: "SCHEDULED" })).toBe(1);
+  // The customer and the barber each get one reminder.
+  expect(await Notification.countDocuments({ type: "APPOINTMENT_REMINDER_1H", status: "SCHEDULED" })).toBe(2);
+  expect(await Notification.countDocuments({ type: "APPOINTMENT_REMINDER_1H", userId: b.barberId })).toBe(1);
   expect(await Notification.countDocuments({ "data.appointmentCode": { $exists: true } })).toBe(0);
 });
 

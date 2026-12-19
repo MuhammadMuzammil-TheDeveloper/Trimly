@@ -17,6 +17,7 @@ import {
   notifyBookingCancelledBySalon,
   notifyBookingReassigned,
   notifyBookingSubstituted,
+  moveAppointmentReminderToBarber,
 } from "../notification/notificationService.js";
 
 // Only paid bookings that have not started can be given to another barber.
@@ -284,6 +285,8 @@ export const substituteBarberBooking = async (
     reason: cleanReason,
   });
   await notifyBookingReassigned(updated, previousBarberId, { reason: cleanReason });
+  // The new barber gets the 1-hour reminder, the old barber does not.
+  await moveAppointmentReminderToBarber(updated, previousBarberId);
 
   return {
     message: "Booking assigned to the substitute barber. The customer was notified.",

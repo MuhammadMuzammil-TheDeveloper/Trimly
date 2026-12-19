@@ -7,7 +7,10 @@ import * as requestRepo from "../repository/scheduleUpdateRequestRepository.js";
 import { runQueueCycle } from "../services/booking/queuePromotionService.js";
 import { expireReschedules } from "../services/booking/barberRescheduleService.js";
 import { processUnassignedBookings } from "../services/booking/unassignedBookingService.js";
-import { notifyOffPeakCancelled } from "../services/notification/notificationService.js";
+import {
+  notifyOffPeakCancelled,
+  notifyOwnerOffPeakDeclined,
+} from "../services/notification/notificationService.js";
 import { restorePointsQuietly } from "../services/customer/loyaltyService.js";
 
 export const startCronJobs = () => {
@@ -97,6 +100,7 @@ export const startCronJobs = () => {
           }
           await restorePointsQuietly(b._id, "Barber did not respond, deposit refunded");
           await notifyOffPeakCancelled(b);
+          await notifyOwnerOffPeakDeclined(b, { byTimeout: true });
         }
       }
 

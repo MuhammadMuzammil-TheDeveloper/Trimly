@@ -13,6 +13,7 @@ import { NO_SHOW_GRACE_MINUTES } from "../../config/bookingRules.js";
 import {
   emitBookingStatusChanged,
   notifyBookingNoShow,
+  notifyOwnerNoShow,
   notifyBookingCompleted,
 } from "../notification/notificationService.js";
 
@@ -219,6 +220,7 @@ export const markNoShow = async (barberUserId, bookingId) => {
   );
 
   await notifyBookingNoShow(booking);
+  await notifyOwnerNoShow(booking);
 
   return {
     bookingId,

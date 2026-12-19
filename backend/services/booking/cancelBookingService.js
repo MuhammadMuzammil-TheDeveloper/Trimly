@@ -11,7 +11,11 @@ import { advanceQueue } from "./queuePromotionService.js";
 import { getRebookInfo } from "./rebookService.js";
 import { ensureDepositPayment } from "./depositPaymentService.js";
 import { evaluateCancellation } from "./cancellationPolicy.js";
-import { notifyBookingCancelled } from "../notification/notificationService.js";
+import {
+  notifyBookingCancelled,
+  notifyOwnerBookingCancelled,
+  cancelPendingBookingReminders,
+} from "../notification/notificationService.js";
 import { restorePointsQuietly } from "../customer/loyaltyService.js";
 
 const createError = (message, statusCode = 400, code = null) => {
@@ -115,6 +119,9 @@ export const cancelBooking = async (userId, bookingId, payload = {}) => {
     reason,
     isLateCancel: decision.isLateCancel,
   });
+  await notifyOwnerBookingCancelled(booking, { isLateCancel: decision.isLateCancel });
+  // The 1-hour reminders (customer and barber) are no longer needed.
+  await cancelPendingBookingReminders(booking._id);
 
   return {
     bookingId: updatedBooking._id,

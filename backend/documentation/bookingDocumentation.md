@@ -561,6 +561,22 @@ Not covered: notifications to salon owners (none exist yet), a barber reminder b
 
 Tests: `substituteBarber.test.js`, `rescheduleBooking.test.js`, `backendHandoverFixes.test.js`.
 
+### 8A.7 Barber 1-hour reminder and owner notifications (20 Dec 2026)
+
+**Barber reminder.** The `APPOINTMENT_REMINDER_1H` reminder is now scheduled for the customer **and** the barber, one hour before the appointment. The barber's text is "You have an appointment scheduled for HH:MM." (no customer data). When the owner gives the booking to a substitute, the old barber's reminder is cancelled and the new barber gets one (`moveAppointmentReminderToBarber`); the customer's stays. When the customer cancels, the pending reminders are cancelled. At send time a reminder is dropped anyway if the booking is no longer CONFIRMED.
+
+**Owner notifications.** The owner of the booking's salon (looked up from the branch) gets:
+
+| Type | When | `data` |
+|---|---|---|
+| `OWNER_BOOKING_CANCELLED` | A customer cancels a booking | bookingId, branchId, barberId, startTime, isLateCancel |
+| `OWNER_BOOKING_NO_SHOW` | The barber marks a no-show | bookingId, branchId, barberId, startTime |
+| `OWNER_OFF_PEAK_DECLINED` | A barber declines a paid off-peak booking, or does not answer in time (cron) | same, plus byTimeout |
+
+Already existing: `SUBSTITUTE_NEEDED` and `BOOKING_AUTO_CANCELLED`. The texts have no customer name, price or appointment code. A missing owner never fails the booking action (errors are logged only). **Frontend:** show these types in the owner notification list and open the booking or the salon from `data.bookingId` and `data.branchId`. Not added: new-booking and completion notices to the owner (they would be one per booking and mostly noise); say so if you want them.
+
+Tests: `tests/unit/ownerBarberNotifications.test.js` (7).
+
 ## 9. API reference
 
 Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and discovery). All routes require authentication.

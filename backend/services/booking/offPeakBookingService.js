@@ -10,6 +10,7 @@ import {
   notifyBookingConfirmed,
   notifyOffPeakRequest,
   notifyOffPeakRejected,
+  notifyOwnerOffPeakDeclined,
 } from "../notification/notificationService.js";
 
 // A barber has to answer, and a customer has to book, at least this long before.
@@ -126,6 +127,7 @@ export const barberRespondToOffPeak = async (
   }
   await restorePointsQuietly(updated._id, "Barber rejected the booking");
   await notifyOffPeakRejected(updated, reason);
+  await notifyOwnerOffPeakDeclined(updated, { byTimeout: false });
 
   return {
     bookingId: updated._id,
