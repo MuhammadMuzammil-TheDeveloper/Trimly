@@ -30,7 +30,7 @@ const MESSAGES = {
 // keeps the appointment lists in sync, whichever screen is open.
 //
 // Listens to:
-//   - "booking:status-changed"  (planned backend event)
+//   - "booking:status-changed"  (sent next to most notices, so one change can arrive twice)
 //   - "new_notification"        (BOOKING_CONFIRMED / BOOKING_PAID / BOOKING_EXPIRED)
 export default function BookingStatusToast() {
   const insets = useSafeAreaInsets();
@@ -40,10 +40,19 @@ export default function BookingStatusToast() {
 
   useEffect(() => {
     let socket = null;
+    let refreshTimer = null;
 
-    const refreshBookings = () => {
+    const refreshNow = () => {
+      refreshTimer = null;
       useBarberAppointmentsStore.getState().fetchAppointments?.();
       useBarberStore.getState().fetchDashboard?.();
+      // The hourly timeline has its own read; a cancel or substitution changes it too.
+      useBarberStore.getState().fetchDailyTimeline?.();
+    };
+
+    // Events that arrive together share one refresh.
+    const refreshBookings = () => {
+      if (!refreshTimer) refreshTimer = setTimeout(refreshNow, 300);
     };
 
     const show = (kind, bookingId) => {
@@ -85,7 +94,8 @@ export default function BookingStatusToast() {
         notification.metadata?.bookingId;
 
       if (['RESCHEDULE_ACCEPTED', 'RESCHEDULE_EXPIRED', 'RESCHEDULE_FAILED',
-          'RESCHEDULE_REJECTED', 'BOOKING_CANCELLED'].includes(type)) {
+          'RESCHEDULE_REJECTED', 'BOOKING_CANCELLED', 'BOOKING_ASSIGNED', 'BOOKING_REASSIGNED',
+          'BOOKING_CANCELLED_BY_SALON'].includes(type)) {
         refreshBookings();
       } else if (PAID_TYPES.includes(type)) {
         refreshBookings();
@@ -122,6 +132,7 @@ export default function BookingStatusToast() {
 
     return () => {
       clearInterval(timer);
+      clearTimeout(refreshTimer);
       clearTimeout(hideTimer.current);
       detach();
     };

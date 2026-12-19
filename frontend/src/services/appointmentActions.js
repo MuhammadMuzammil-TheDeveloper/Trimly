@@ -10,6 +10,8 @@ const cash = value => Number.isFinite(value) && value >= 0;
 const status = row => row?.statusId?.name || row?.status?.name || row?.status;
 const pending = new Set();
 
+const pkt = ms => new Date(ms).toLocaleString('en-PK', { timeZone: 'Asia/Karachi' }) + ' PKT';
+
 export function atSalon(date, time) {
   if (!clock(time) || !/^\d{4}-\d\d-\d\d$/.test(date)) return NaN;
   const stamp = Date.parse(date + 'T00:00:00Z');
@@ -114,7 +116,9 @@ export function barberAction(id, owner, action, input, current) {
         result = verified(reply, id, reject ? 'REJECTED' : 'PENDING_CUSTOMER');
       }
     } else if (action === 'START') {
-      check(input === true && state === 'CONFIRMED' && starts <= Date.now());
+      // An unreadable date or time is never treated as a time that has passed.
+      check(input === true && state === 'CONFIRMED' && Number.isFinite(starts));
+      if (starts > Date.now()) throw new Error('You can start this service from ' + pkt(starts) + '.');
       result = verified(await barberService.startBooking(id, token), id, 'IN_PROGRESS');
     } else if (action === 'COMPLETE') {
       check(state === 'IN_PROGRESS' && typeof input?.paid === 'boolean' &&
@@ -122,7 +126,8 @@ export function barberAction(id, owner, action, input, current) {
       result = verified(await barberService.completeBooking(id, token, input.paid), id, 'COMPLETED');
       check(result.remainingPaid === input.paid && result.remainingAmount === input.amount);
     } else if (action === 'NO_SHOW') {
-      check(state === 'CONFIRMED' && starts + 600000 <= Date.now());
+      check(state === 'CONFIRMED' && Number.isFinite(starts));
+      if (starts + 600000 > Date.now()) throw new Error('You can mark a no-show from ' + pkt(starts + 600000) + '.');
       result = verified(await patch(id, 'no-show', {}, token), id, 'NO_SHOW');
       check(result.depositForfeited === true);
     } else {

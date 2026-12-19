@@ -8,6 +8,9 @@ const bookingEvents = [
   'BOOKING_SUBSTITUTED', 'BOOKING_CANCELLED_BY_SALON', 'RESCHEDULE_ACCEPTED', 'RESCHEDULE_REJECTED',
 ];
 const barberRequests = ['OFF_PEAK_REQUEST', 'BOOKING_REQUEST', 'NEW_BOOKING_REQUEST', 'BOOKING_PENDING'];
+// Booking changes that still belong to this barber. BOOKING_REASSIGNED is left out on purpose:
+// the booking has moved to another barber, so the barber's own detail route would not find it.
+const barberChanges = ['BOOKING_CANCELLED', 'BOOKING_ASSIGNED', 'BOOKING_CANCELLED_BY_SALON'];
 // In the same order RootNavigator uses to choose a home screen.
 const supportedRoles = ['SALON_OWNER', 'BARBER', 'CUSTOMER'];
 export const roleRoots = { Owner: 'SALON_OWNER', Barber: 'BARBER', Customer: 'CUSTOMER' };
@@ -65,7 +68,7 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
   const isBooking = validBooking && bookingEvents.includes(data.type);
 
   if (role === 'BARBER') {
-    return validBooking && barberRequests.includes(data.type)
+    return validBooking && (barberRequests.includes(data.type) || barberChanges.includes(data.type))
       ? ['Barber', { screen: 'BookingRequestDetails', initial: false, params: target }]
       : ['Barber', { screen: 'Notifications', initial: false }];
   }
