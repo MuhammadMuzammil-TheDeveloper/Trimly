@@ -143,7 +143,8 @@ function app(server = {}, extra = {}) {
   const api = {};
   for (const method of ['get', 'post', 'delete', 'put', 'request']) {
     api[method] = async (...args) => {
-      calls.push([method, ...args]);
+      // With the redemption flag on, the review also reads the points balance. That is not a booking call.
+      if (args[0] !== '/api/customer/me/loyalty') calls.push([method, ...args]);
       if (server[method]) return server[method](...args);
       throw new Error('Unexpected ' + method);
     };
@@ -245,7 +246,7 @@ for (const [label, changed] of Object.entries({
   });
 }
 test('account switch during slot verification sends nothing', async () => {
-  const a = app({ get: () => { a.session.user = { id: 'next' }; return ok(times()); } });
+  const a = app({ get: url => { if (url.endsWith('/available-slots')) a.session.user = { id: 'next' }; return ok(times()); } });
   await a.review().submit();
   assert.equal(a.calls.length, 1);
   assert.equal(a.alerts.length, 0);

@@ -116,7 +116,9 @@ test('authenticated reads use the existing customer endpoints and page size', as
   assert.equal(result.balance, 53);
   assert.equal(result.completedCount, 5);
   assert.equal(result.visitsUntilBonus, 5);
-  assert.equal('redeemablePoints' in result, false);
+  // Backend 6b10e24 made redeemablePoints the real spendable balance (it was always 0 before),
+  // so it is now passed through for the redemption step on the booking review.
+  assert.equal(result.redeemablePoints, 0);
   const history = await s.getLoyaltyHistory('secret', 2);
   assert.equal(history.items[0].balanceAfter, 53);
   assert.equal(history.items[0].title, row.reason);

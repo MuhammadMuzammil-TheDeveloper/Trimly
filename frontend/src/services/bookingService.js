@@ -180,6 +180,15 @@ const bookingService = {
     return response.data;
   },
 
+  // P4-31: server-priced discount for spending points on this exact selection (5 minutes, single use)
+  getBookingQuote: async ({ barberProfileId, serviceIds, date, startTime, redeemPoints }, token) => {
+    const response = await api.post('/api/bookings/quote',
+      { barberProfileId, serviceIds: normalizeServiceIds(serviceIds), date, startTime, redeemPoints },
+      getAuthConfig(token));
+    if (response.data?.success !== true || !response.data.data) throw new Error('The discount could not be checked.');
+    return response.data.data;
+  },
+
   // Get the current status of a booking
   getBookingStatus: async (bookingId, token) => {
     const response = await api.get(
