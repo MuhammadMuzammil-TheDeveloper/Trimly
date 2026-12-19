@@ -7,6 +7,7 @@ import {
   Pressable,
 } from 'react-native';
 import formatDuration from '../../utils/formatDuration';
+import RiskBadge from './RiskBadge';
 
 const TodayAppointmentCard = ({ appointment, onPress }) => {
   if (!appointment) return null;
@@ -104,6 +105,8 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
         </View>
       </View>
 
+      <RiskBadge booking={appointment} status={appointment.status} style={styles.risk} />
+
       <View style={styles.divider} />
 
       <View style={styles.detailsRow}>
@@ -145,6 +148,10 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     borderWidth: 1,
     borderColor: '#E8E2DA',
+  },
+
+  risk: {
+    marginTop: 10,
   },
 
   topRow: {

@@ -1,11 +1,13 @@
 
 import { create } from 'zustand';
+import { pickRisk } from '../utils/noShowRisk';
 
 import useAuthStore from './useAuthStore';
 import barberService from '../services/BarberService';
 
 import { accountOf, karachiDate } from '../utils/bookingUtils';
 
+let dashboardRead = 0;
 let timelineRead = 0;
 let todayRead = 0;
 let activeRead = 0;
@@ -127,6 +129,9 @@ const normalizeBooking = (b, requestedDate) => {
     price: Number(
       b.totalPrice ?? b.totalAmount ?? b.price ?? 0
     ),
+
+    // P4-38: the server's no-show risk, kept for the barber's card
+    ...pickRisk(b),
   };
 };
 
@@ -202,6 +207,9 @@ const useBarberStore = create((set, get) => ({
 
   // GET /api/barber/appointments/today
   fetchDashboard: async () => {
+    const owner = accountOf(session());
+    const seq = ++dashboardRead;
+    const current = () => seq === dashboardRead && isCurrent(owner);
     const token = useAuthStore.getState().token;
 
     if (!token) {
@@ -215,6 +223,8 @@ const useBarberStore = create((set, get) => ({
 
     try {
       const res = await barberService.getTodayAppointments(token);
+
+      if (!current()) return { success: false };
 
       const date = res.data?.date || getLocalDateString();
 
@@ -237,7 +247,7 @@ const useBarberStore = create((set, get) => ({
         error: getError(error, 'Unable to load dashboard.'),
       };
     } finally {
-      set({ dashboardLoading: false });
+      if (current()) set({ dashboardLoading: false });
     }
   },
 
@@ -895,6 +905,29 @@ useAuthStore.subscribe?.((next, previous) => {
     useBarberStore.setState({ activeBreak: null, breakLoading: false, todayBreaks: null,
       todayBreaksError: null, dailyTimeline: null, timelineLoading: false, timelineError: null });
   }
+});
+
+// What the dashboard shows belongs to one barber. On sign-out or another account it is
+// cleared and pending reads are dropped. A refreshed token keeps everything.
+useAuthStore.subscribe?.((state, previous) => {
+  if (accountOf(state) === accountOf(previous) && (state?.token || !previous?.token)) return;
+  dashboardRead++;
+  timelineRead++;
+  todayRead++;
+  activeRead++;
+  useBarberStore.setState({
+    appointments: [],
+    stats: EMPTY_STATS,
+    dashboardLoading: false,
+    dailyTimeline: null,
+    timelineLoading: false,
+    timelineError: null,
+    activeBreak: null,
+    breakLoading: false,
+    todayBreaks: null,
+    todayBreaksError: null,
+    incomingBookingRequest: null,
+  });
 });
 
 export default useBarberStore;

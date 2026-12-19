@@ -20,6 +20,7 @@ import { getBarberSocket } from '../../../services/barberSocket';
 import useChatStore from '../../../store/useChatStore';
 import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
+import { ACCESS_MESSAGES, MESSAGE_MAX, hasOlder, visibleCode } from '../../../utils/chatRules';
 
 const formatPKR = (amount) =>
     `PKR ${Number(amount || 0).toLocaleString('en-PK')}`;
@@ -67,6 +68,9 @@ const ChatScreen = ({ route, navigation }) => {
     const flatListRef = useRef(null);
     const [messageText, setMessageText] = useState('');
     const [detailsVisible, setDetailsVisible] = useState(false);
+    const [sendError, setSendError] = useState('');
+    // Loading earlier messages must not jump the list to the newest one.
+    const keepPosition = useRef(false);
 
     const user = useAuthStore((state) => state.user);
     const currentUserId = user?._id || user?.id;
@@ -74,6 +78,9 @@ const ChatScreen = ({ route, navigation }) => {
     const {
         conversations,
         messages,
+        pagination,
+        loadingOlder,
+        fetchOlderMessages,
         chatLoading,
         sendingMessage,
         chatError,
@@ -83,6 +90,7 @@ const ChatScreen = ({ route, navigation }) => {
         bookingDetailsLoading,
         bookingDetailsError,
         fetchMessages,
+        refreshMessages,
         fetchMyConversations,
         checkChatAccess,
         fetchBookingDetails,
@@ -99,12 +107,7 @@ const ChatScreen = ({ route, navigation }) => {
     const accessDenied = !!chatAccess && !canRead;
     const isReadOnly = !!chatAccess && canRead && !canSend;
 
-    const ACCESS_DENIED_MESSAGES = {
-        NOT_CONFIRMED: 'Chat is only available for confirmed or completed bookings.',
-        NOT_PARTICIPANT: 'You are not a participant of this booking.',
-        BOOKING_NOT_FOUND: 'This booking could not be found.',
-        NO_CONVERSATION: 'There are no messages for this booking.',
-    };
+    const ACCESS_DENIED_MESSAGES = ACCESS_MESSAGES;
 
     // Find the other participant from the conversations list
     const conversation = conversations.find(
@@ -136,21 +139,18 @@ const ChatScreen = ({ route, navigation }) => {
     useEffect(() => {
         const socket = getBarberSocket();
 
-        if (!socket) {
-            console.log('Socket is not initialized');
-            return;
-        }
-
-        console.log('Socket available:', !!socket);
-        console.log('Socket connected:', socket.connected);
-        console.log('Socket ID:', socket.id);
+        // No room is joined until the server confirms this account may read the chat.
+        if (!socket || !chatAccess || !canRead || String(chatAccess.bookingId) !== String(bookingId)) return;
 
         const joinChatRoom = () => {
-            console.log('Joining booking room:', bookingId);
+            socket.emit('join_booking_chat', { bookingId });
+        };
 
-            socket.emit('join_booking_chat', { bookingId }, (response) => {
-                console.log('Join room response:', response);
-            });
+        // The room and any messages sent meanwhile are lost with the connection.
+        const handleConnect = async () => {
+            joinChatRoom();
+            const latest = await refreshMessages(bookingId);
+            if (latest.success) markAsRead(bookingId);
         };
 
         const handleReceiveMessage = (payload) => {
@@ -183,18 +183,18 @@ const ChatScreen = ({ route, navigation }) => {
             joinChatRoom();
         }
 
-        socket.on('connect', joinChatRoom);
+        socket.on('connect', handleConnect);
 
         return () => {
             socket.off('receive_message', handleReceiveMessage);
             socket.off('booking_chat_status_updated', handleStatusUpdated);
-            socket.off('connect', joinChatRoom);
+            socket.off('connect', handleConnect);
 
             if (socket.connected) {
                 socket.emit('leave_booking_chat', { bookingId });
             }
         };
-    }, [bookingId, addMessage, markAsRead, currentUserId, applyChatStatusUpdate]);
+    }, [bookingId, addMessage, markAsRead, currentUserId, applyChatStatusUpdate, refreshMessages, canRead, chatAccess?.bookingId]);
 
     useEffect(() => {
         const loadChat = async () => {
@@ -216,21 +216,23 @@ const ChatScreen = ({ route, navigation }) => {
         loadChat();
 
         return () => {
-            clearActiveChat();
+            clearActiveChat(bookingId);
         };
     }, [bookingId]);
 
     const handleSendMessage = async () => {
         const text = messageText.trim();
 
-        if (!text || sendingMessage) return;
+        if (!text || sendingMessage || text.length > MESSAGE_MAX) return;
 
         setMessageText('');
+        setSendError('');
 
         const result = await sendMessage(bookingId, { text });
 
-        if (result?.success === false) {
+        if (result?.success === false && !result.stale) {
             setMessageText(text);
+            if (!result.accessChanged) setSendError(result.error || 'Message not sent. Try again.');
         }
     };
 
@@ -394,9 +396,21 @@ const ChatScreen = ({ route, navigation }) => {
                                 </Text>
                             </View>
                         }
-                        onContentSizeChange={() =>
-                            flatListRef.current?.scrollToEnd({ animated: true })
-                        }
+                        ListHeaderComponent={hasOlder(pagination) ? (
+                            <TouchableOpacity
+                                style={styles.olderButton}
+                                disabled={loadingOlder}
+                                onPress={() => { keepPosition.current = true; fetchOlderMessages(bookingId); }}
+                            >
+                                {loadingOlder
+                                    ? <ActivityIndicator size="small" color={Colors.accent} />
+                                    : <Text style={styles.olderText}>Load earlier messages</Text>}
+                            </TouchableOpacity>
+                        ) : null}
+                        onContentSizeChange={() => {
+                            if (keepPosition.current) { keepPosition.current = false; return; }
+                            flatListRef.current?.scrollToEnd({ animated: true });
+                        }}
                     />
                 )}
 
@@ -416,6 +430,9 @@ const ChatScreen = ({ route, navigation }) => {
                 )}
 
                 {/* Message Input */}
+                {!accessDenied && !isReadOnly && !!sendError && (
+                    <Text style={styles.sendError}>{sendError}</Text>
+                )}
                 {!accessDenied && !isReadOnly && (
                 <View style={styles.inputContainer}>
                     <TextInput
@@ -423,7 +440,8 @@ const ChatScreen = ({ route, navigation }) => {
                         placeholder="Type a message..."
                         placeholderTextColor={Colors.textMuted}
                         value={messageText}
-                        onChangeText={setMessageText}
+                        onChangeText={text => { setMessageText(text); if (sendError) setSendError(""); }}
+                        maxLength={MESSAGE_MAX}
                         multiline
                     />
 
@@ -452,7 +470,7 @@ const ChatScreen = ({ route, navigation }) => {
 
             {/* Booking Details */}
             <Modal
-                visible={detailsVisible}
+                visible={detailsVisible && !accessDenied}
                 transparent
                 animationType="slide"
                 onRequestClose={() => setDetailsVisible(false)}
@@ -530,11 +548,11 @@ const ChatScreen = ({ route, navigation }) => {
                                         {formatDate(bookingDetails.bookingDate)}
                                     </Text>
 
-                                    {bookingDetails.appointmentCode ? (
+                                    {visibleCode(bookingDetails, currentUserId) ? (
                                         <View style={styles.codeChip}>
                                             <Ionicons name="ticket-outline" size={14} color={Colors.accent} />
                                             <Text style={styles.codeText}>
-                                                {bookingDetails.appointmentCode}
+                                                {visibleCode(bookingDetails, currentUserId)}
                                             </Text>
                                         </View>
                                     ) : null}
@@ -651,6 +669,9 @@ const ChatScreen = ({ route, navigation }) => {
 export default ChatScreen;
 
 const styles = StyleSheet.create({
+    olderButton: { alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 16, marginBottom: 6 },
+    olderText: { color: Colors.accent, fontSize: 12, fontWeight: '700' },
+    sendError: { color: Colors.error, fontSize: 12, paddingHorizontal: 16, paddingTop: 6 },
     container: {
         flex: 1,
         backgroundColor: Colors.background,

@@ -15,26 +15,14 @@ import {
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { getBarberSocket } from '../../../services/barberSocket';
 
 import useChatStore from '../../../store/useChatStore';
 import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
+import { TAB_COMPLETED, TAB_UPCOMING, chatTab, matchesSearch, otherParticipant } from '../../../utils/chatRules';
 
-const TAB_UPCOMING = 'UPCOMING';
-const TAB_COMPLETED = 'COMPLETED';
-
-// Which tab a conversation belongs to. Conversations the backend marks as
-// unreadable (e.g. cancelled bookings) are hidden. Older backend responses
-// without a status are treated as upcoming.
-const getTab = (item) => {
-    if (item.canRead === false) return null;
-
-    const status = item.bookingId?.status;
-
-    if (status === 'COMPLETED') return TAB_COMPLETED;
-    return TAB_UPCOMING;
-};
+// Tabs follow the backend chat rules in utils/chatRules.js.
+const getTab = chatTab;
 
 export default function ChatListScreen({ navigation }) {
     const [searchText, setSearchText] = useState('');
@@ -45,10 +33,8 @@ export default function ChatListScreen({ navigation }) {
     const {
         conversations,
         conversationsLoading,
-        chatError,
+        conversationsError,
         fetchMyConversations,
-        updateConversationLastMessage,
-        applyChatStatusUpdate,
     } = useChatStore();
 
     useEffect(() => {
@@ -64,43 +50,8 @@ export default function ChatListScreen({ navigation }) {
         return unsubscribe;
     }, [navigation, fetchMyConversations]);
 
-    // LISTEN FOR NEW MESSAGE NOTIFICATIONS
-    useEffect(() => {
-        const socket = getBarberSocket();
-
-        if (!socket) {
-            console.log('ChatList: Socket not available');
-            return;
-        }
-
-        const handleNewMessage = (payload) => {
-            console.log('New message notification:', payload);
-
-            const conversationFound = updateConversationLastMessage(
-                payload.bookingId,
-                payload.message,
-                true
-            );
-
-            if (!conversationFound) {
-                fetchMyConversations();
-            }
-        };
-
-        // A booking was completed: its chat moves to the Completed tab
-        const handleStatusUpdated = (payload) => {
-            applyChatStatusUpdate(payload);
-            fetchMyConversations();
-        };
-
-        socket.on('new_message_notification', handleNewMessage);
-        socket.on('booking_chat_status_updated', handleStatusUpdated);
-
-        return () => {
-            socket.off('new_message_notification', handleNewMessage);
-            socket.off('booking_chat_status_updated', handleStatusUpdated);
-        };
-    }, [updateConversationLastMessage, fetchMyConversations, applyChatStatusUpdate]);
+    // Live messages and status changes reach the store through useUnreadChats, which the tabs
+    // keep mounted. Listening here as well would count every unread message twice.
 
     // Conversations per tab, plus unread totals for the tab badges
     const tabData = useMemo(() => {
@@ -125,26 +76,9 @@ export default function ChatListScreen({ navigation }) {
         const query = searchText.trim().toLowerCase();
 
         const tabItems = tabData[activeTab].items;
+        const me = user?._id || user?.id;
 
-        if (!query) return tabItems;
-
-        return tabItems.filter((item) => {
-            const otherParticipant = item.participants?.find(
-                (participant) =>
-                    String(participant._id) !==
-                    String(user?._id || user?.id)
-            );
-
-            const name = otherParticipant?.name || '';
-            const bookingCode = item.bookingId?.appointmentCode || '';
-            const lastMessage = item.lastMessage || '';
-
-            return (
-                name.toLowerCase().includes(query) ||
-                bookingCode.toLowerCase().includes(query) ||
-                lastMessage.toLowerCase().includes(query)
-            );
-        });
+        return query ? tabItems.filter(item => matchesSearch(item, me, query)) : tabItems;
     }, [tabData, activeTab, searchText, user]);
 
     const handleOpenChat = (bookingId) => {
@@ -159,13 +93,10 @@ export default function ChatListScreen({ navigation }) {
         const unreadCount = item.unreadCount || 0;
         const hasUnread = unreadCount > 0;
 
-        const otherParticipant = item.participants?.find(
-            (participant) =>
-                String(participant._id) !== String(currentUserId)
-        );
+        const other = otherParticipant(item, currentUserId);
 
-        const name = otherParticipant?.name || 'User';
-        const profilePhoto = otherParticipant?.profilePhoto;
+        const name = other?.name || 'User';
+        const profilePhoto = other?.profilePhoto;
 
         const isCompleted = item.bookingId?.status === 'COMPLETED';
 
@@ -173,8 +104,10 @@ export default function ChatListScreen({ navigation }) {
             item.lastMessage ||
             (isCompleted ? 'No messages' : 'Start a conversation');
 
-        const bookingCode =
-            item.bookingId?.appointmentCode || 'Booking';
+        // The appointment code is the customer's proof at the salon and is not listed here.
+        const bookingCode = item.bookingId?.startTime
+            ? 'Booking ' + item.bookingId.startTime
+            : 'Booking';
 
         const bookingDate = item.bookingId?.bookingDate
             ? new Date(item.bookingId.bookingDate).toLocaleDateString(
@@ -375,13 +308,13 @@ export default function ChatListScreen({ navigation }) {
                             Loading conversations...
                         </Text>
                     </View>
-                ) : chatError && conversations.length === 0 ? (
+                ) : conversationsError && conversations.length === 0 ? (
                     <TouchableOpacity
                         style={styles.centerContent}
                         onPress={fetchMyConversations}
                     >
                         <Text style={styles.errorText}>
-                            {chatError}
+                            {conversationsError}
                         </Text>
 
                         <Text style={styles.retryText}>
@@ -406,7 +339,7 @@ export default function ChatListScreen({ navigation }) {
 
                         <Text style={styles.emptyText}>
                             {searchText.trim()
-                                ? 'Try searching with another name or booking code.'
+                                ? 'Try searching with another name or message.'
                                 : activeTab === TAB_COMPLETED
                                     ? 'Conversations of completed bookings are kept here to read.'
                                     : 'Chats for your confirmed bookings will appear here.'}

@@ -1,8 +1,8 @@
-
 import { create } from 'zustand';
 
 import chatService from '../services/chatService';
 import useAuthStore from './useAuthStore';
+import { ACCESS_CHANGED, mergeLatest, mergeOlder } from '../utils/chatRules';
 
 const getErrorMessage = (error) => {
   return (
@@ -13,478 +13,442 @@ const getErrorMessage = (error) => {
   );
 };
 
-const useChatStore = create((set, get) => ({
-  // STATES
+const errorCode = error => error?.response?.data?.error?.code;
 
-  conversations: [],
+// Every reply is applied only if the same account (and the same open chat) is still in front.
+const session = () => {
+  const state = useAuthStore.getState();
+  return { token: state.token, account: state.user?._id || state.user?.id || null };
+};
+// The account decides, not the token: a refreshed access token must not drop a valid reply.
+const same = start => {
+  const now = session();
+  return !!start.token && !!now.token && now.account === start.account;
+};
+
+const noToken = { success: false, error: 'Authentication token not found.' };
+
+const emptyChat = {
   messages: [],
   pagination: null,
   activeBookingId: null,
-
-  conversationsLoading: false,
   chatLoading: false,
+  loadingOlder: false,
   sendingMessage: false,
-  markingAsRead: false,
-
   chatError: null,
-
   chatAccess: null,
-  bookingDetails: null,
   accessLoading: false,
+  bookingDetails: null,
   bookingDetailsLoading: false,
   bookingDetailsError: null,
+};
 
-  // CHECK CHAT ACCESS
+const useChatStore = create((set, get) => {
+  const openChat = (start, bookingId) =>
+    same(start) && String(get().activeBookingId) === String(bookingId);
 
-  checkChatAccess: async (bookingId) => {
-    const token = useAuthStore.getState().token;
+  return {
+    // STATES
 
-    if (!token) {
-      return {
-        success: false,
-        error: 'Authentication token not found.',
-      };
-    }
+    conversations: [],
+    owner: null,
+    conversationsLoading: false,
+    // Kept apart from chatError, so a failed inbox refresh never covers an open chat.
+    conversationsError: null,
+    markingAsRead: false,
+    ...emptyChat,
 
-    set({ accessLoading: true, chatAccess: null });
+    // CHECK CHAT ACCESS
 
-    try {
-      const res = await chatService.getChatAccess(bookingId, token);
+    checkChatAccess: async (bookingId) => {
+      const start = session();
+      if (!start.token) return noToken;
 
-      set({ chatAccess: res.data, accessLoading: false });
+      set({ accessLoading: true, chatAccess: null, activeBookingId: bookingId });
 
-      return {
-        success: true,
-        data: res.data,
-      };
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
+      try {
+        const res = await chatService.getChatAccess(bookingId, start.token);
+        if (!openChat(start, bookingId)) return { success: false, stale: true };
 
-      set({ accessLoading: false, chatError: errorMessage });
+        set({ chatAccess: res.data, accessLoading: false });
 
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
-  },
+        return { success: true, data: res.data };
+      } catch (error) {
+        const errorMessage = getErrorMessage(error);
+        if (openChat(start, bookingId)) set({ accessLoading: false, chatError: errorMessage });
 
-  // GET BOOKING DETAILS
+        return { success: false, error: errorMessage };
+      }
+    },
 
-  fetchBookingDetails: async (bookingId) => {
-    const token = useAuthStore.getState().token;
+    // Reads access and details again after a booking change, keeping the messages on screen.
+    recheckChat: async (bookingId) => {
+      const start = session();
+      if (!start.token || !openChat(start, bookingId)) return { success: false };
 
-    if (!token) {
-      return {
-        success: false,
-        error: 'Authentication token not found.',
-      };
-    }
+      try {
+        const res = await chatService.getChatAccess(bookingId, start.token);
+        if (!openChat(start, bookingId)) return { success: false, stale: true };
+        set({ chatAccess: res.data });
+        if (res.data?.canRead) {
+          get().fetchBookingDetails(bookingId);
+          // The chat was opened while it was locked, so its history was never read.
+          const { pagination, chatLoading, accessLoading } = get();
+          if (!pagination && !chatLoading && !accessLoading) {
+            const history = await get().fetchMessages(bookingId);
+            if (history.success) get().markAsRead(bookingId);
+          }
+        }
+        return { success: true, data: res.data };
+      } catch (error) {
+        return { success: false, error: getErrorMessage(error) };
+      }
+    },
 
-    set({
-      bookingDetailsLoading: true,
-      bookingDetailsError: null,
-    });
+    // GET BOOKING DETAILS
 
-    try {
-      const res = await chatService.getBookingDetails(bookingId, token);
+    fetchBookingDetails: async (bookingId) => {
+      const start = session();
+      if (!start.token) return noToken;
 
-      set({
-        bookingDetails: res.data,
-        bookingDetailsLoading: false,
-      });
+      set({ bookingDetailsLoading: true, bookingDetailsError: null });
 
-      return {
-        success: true,
-        data: res.data,
-      };
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
+      try {
+        const res = await chatService.getBookingDetails(bookingId, start.token);
+        if (!openChat(start, bookingId)) return { success: false, stale: true };
 
-      set({
-        bookingDetailsLoading: false,
-        bookingDetailsError: errorMessage,
-      });
+        set({ bookingDetails: res.data, bookingDetailsLoading: false });
 
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
-  },
+        return { success: true, data: res.data };
+      } catch (error) {
+        const errorMessage = getErrorMessage(error);
+        if (openChat(start, bookingId)) {
+          set({ bookingDetailsLoading: false, bookingDetailsError: errorMessage });
+        }
 
-  // GET MY CONVERSATIONS
+        return { success: false, error: errorMessage };
+      }
+    },
 
-  fetchMyConversations: async () => {
-    const token = useAuthStore.getState().token;
+    // GET MY CONVERSATIONS
 
-    if (!token) {
-      return {
-        success: false,
-        error: 'Authentication token not found.',
-      };
-    }
+    fetchMyConversations: async () => {
+      const start = session();
+      if (!start.token) return noToken;
 
-    set({
-      conversationsLoading: true,
-      chatError: null,
-    });
+      // Another account's inbox is never shown while this one loads.
+      if (get().owner !== start.account) {
+        set({ conversations: [], owner: start.account });
+      }
+      set({ conversationsLoading: true, conversationsError: null });
 
-    try {
-      const res = await chatService.getMyConversations(token);
+      try {
+        const res = await chatService.getMyConversations(start.token);
+        if (!same(start)) return { success: false, stale: true };
 
-      set({
-        conversations: res.data,
-        conversationsLoading: false,
-      });
+        set({
+          conversations: Array.isArray(res.data) ? res.data : [],
+          owner: start.account,
+          conversationsLoading: false,
+        });
 
-      return {
-        success: true,
-        data: res.data,
-      };
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
+        return { success: true, data: res.data };
+      } catch (error) {
+        const errorMessage = getErrorMessage(error);
+        if (same(start)) set({ conversationsLoading: false, conversationsError: errorMessage });
 
-      set({
-        conversationsLoading: false,
-        chatError: errorMessage,
-      });
+        return { success: false, error: errorMessage };
+      }
+    },
 
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
-  },
+    // START OR RETRIEVE CHAT
 
-  // START OR RETRIEVE CHAT
+    startChat: async (bookingId) => {
+      const start = session();
+      if (!start.token) return noToken;
 
-  startChat: async (bookingId) => {
-    const token = useAuthStore.getState().token;
+      set({ chatError: null });
 
-    if (!token) {
-      return {
-        success: false,
-        error: 'Authentication token not found.',
-      };
-    }
+      try {
+        const res = await chatService.startChat(bookingId, start.token);
+        if (!same(start)) return { success: false, stale: true };
 
-    set({ chatError: null });
+        set({ activeBookingId: bookingId });
 
-    try {
-      const res = await chatService.startChat(
-        bookingId,
-        token
-      );
+        return { success: true, data: res.data };
+      } catch (error) {
+        const errorMessage = getErrorMessage(error);
+        if (same(start)) set({ chatError: errorMessage });
 
-      set({
-        activeBookingId: bookingId,
-      });
+        return { success: false, error: errorMessage };
+      }
+    },
 
-      return {
-        success: true,
-        data: res.data,
-      };
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
+    // GET CHAT HISTORY (newest page)
+    fetchMessages: async (bookingId, params = {}) => {
+      const start = session();
+      if (!start.token) return noToken;
 
-      set({ chatError: errorMessage });
+      set({ chatLoading: true, chatError: null, activeBookingId: bookingId });
 
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
-  },
+      try {
+        const res = await chatService.getMessages(bookingId, params, start.token);
+        if (!openChat(start, bookingId)) return { success: false, stale: true };
 
-  // GET CHAT HISTORY
-  fetchMessages: async (bookingId, params = {}) => {
-    const token = useAuthStore.getState().token;
+        set({
+          messages: res.data.messages || [],
+          pagination: res.data.pagination || null,
+          chatLoading: false,
+        });
 
-    if (!token) {
-      return {
-        success: false,
-        error: 'Authentication token not found.',
-      };
-    }
+        return { success: true, data: res.data };
+      } catch (error) {
+        const errorMessage = getErrorMessage(error);
+        if (openChat(start, bookingId)) set({ chatLoading: false, chatError: errorMessage });
 
-    set({
-      chatLoading: true,
-      chatError: null,
-      activeBookingId: bookingId,
-    });
+        return { success: false, error: errorMessage };
+      }
+    },
 
-    try {
-      const res = await chatService.getMessages(
-        bookingId,
-        params,
-        token
-      );
-
-      set({
-        messages: res.data.messages,
-        pagination: res.data.pagination,
-        chatLoading: false,
-      });
-
-      return {
-        success: true,
-        data: res.data,
-      };
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
-
-      set({
-        chatLoading: false,
-        chatError: errorMessage,
-      });
-
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
-  },
-
-  // ADD MESSAGE (REST / SOCKET)
-
-  addMessage: (bookingId, newMessage) => {
-    if (!newMessage) return;
-    console.log('Adding message to store:', newMessage.text);
-    console.log('Active booking:', get().activeBookingId);
-    console.log('Incoming booking:', bookingId);
-    set((state) => {
-      if (state.activeBookingId !== bookingId) {
-        return state;
+    // Messages missed while the connection was down. The list stays on screen.
+    refreshMessages: async (bookingId) => {
+      const start = session();
+      const { pagination, chatLoading } = get();
+      if (!start.token || chatLoading || !pagination || !openChat(start, bookingId)) {
+        return { success: false };
       }
 
-      const alreadyExists = state.messages.some(
-        (message) =>
-          String(message._id) === String(newMessage._id)
-      );
+      try {
+        const res = await chatService.getMessages(
+          bookingId, { page: 1, limit: pagination.limit }, start.token
+        );
+        if (!openChat(start, bookingId)) return { success: false, stale: true };
 
-      if (alreadyExists) {
-        return state;
+        set(state => {
+          const merged = mergeLatest(state.messages, res.data.messages);
+          return merged
+            ? { messages: merged, pagination: { ...res.data.pagination, page: state.pagination?.page || 1 } }
+            : { messages: res.data.messages || [], pagination: res.data.pagination || null };
+        });
+
+        return { success: true };
+      } catch (error) {
+        return { success: false, error: getErrorMessage(error) };
+      }
+    },
+
+    // Earlier messages for the open chat, kept in order without duplicates.
+    fetchOlderMessages: async (bookingId) => {
+      const start = session();
+      const { pagination, loadingOlder } = get();
+      if (!start.token || loadingOlder || !openChat(start, bookingId) || !pagination) {
+        return { success: false };
       }
 
-      return {
-        messages: [...state.messages, newMessage],
-      };
-    });
-  },
+      set({ loadingOlder: true });
+      const page = Number(pagination.page) + 1;
 
-  // SEND MESSAGE
-  sendMessage: async (bookingId, messageData) => {
-    const token = useAuthStore.getState().token;
+      try {
+        const res = await chatService.getMessages(
+          bookingId, { page, limit: pagination.limit }, start.token
+        );
+        if (!openChat(start, bookingId)) return { success: false, stale: true };
 
-    if (!token) {
-      return {
-        success: false,
-        error: 'Authentication token not found.',
-      };
-    }
-
-    set({
-      sendingMessage: true,
-      chatError: null,
-    });
-
-    try {
-      const res = await chatService.sendMessage(
-        bookingId,
-        messageData,
-        token
-      );
-
-      const newMessage = res.data;
-
-      get().addMessage(bookingId, newMessage);
-
-      set({ sendingMessage: false });
-
-      return {
-        success: true,
-        data: newMessage,
-      };
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
-
-      // Booking was completed while the chat was open: switch to read-only
-      // instead of replacing the whole chat with an error.
-      if (error.response?.data?.error?.code === 'CHAT_READ_ONLY') {
-        set((state) => ({
-          sendingMessage: false,
-          chatAccess: state.chatAccess
-            ? { ...state.chatAccess, canSend: false, canChat: false }
-            : state.chatAccess,
+        set(state => ({
+          messages: mergeOlder(state.messages, res.data.messages),
+          pagination: res.data.pagination || state.pagination,
+          loadingOlder: false,
         }));
 
-        return {
-          success: false,
-          error: errorMessage,
-        };
-      }
+        return { success: true };
+      } catch (error) {
+        if (openChat(start, bookingId)) set({ loadingOlder: false });
 
-      set({
-        sendingMessage: false,
-        chatError: errorMessage,
+        return { success: false, error: getErrorMessage(error) };
+      }
+    },
+
+    // ADD MESSAGE (REST / SOCKET)
+
+    addMessage: (bookingId, newMessage) => {
+      if (!newMessage) return;
+      set((state) => {
+        if (String(state.activeBookingId) !== String(bookingId)) {
+          return state;
+        }
+
+        const alreadyExists = state.messages.some(
+          (message) => String(message._id) === String(newMessage._id)
+        );
+
+        if (alreadyExists) {
+          return state;
+        }
+
+        return { messages: [...state.messages, newMessage] };
+      });
+    },
+
+    // SEND MESSAGE
+    sendMessage: async (bookingId, messageData) => {
+      const start = session();
+      if (!start.token) return noToken;
+
+      set({ sendingMessage: true, chatError: null });
+
+      try {
+        const res = await chatService.sendMessage(bookingId, messageData, start.token);
+        if (!openChat(start, bookingId)) return { success: false, stale: true };
+
+        const newMessage = res.data;
+
+        get().addMessage(bookingId, newMessage);
+        set({ sendingMessage: false });
+
+        return { success: true, data: newMessage };
+      } catch (error) {
+        const errorMessage = getErrorMessage(error);
+        if (!openChat(start, bookingId)) return { success: false, error: errorMessage };
+
+        // The booking changed while the chat was open (completed, started, cancelled or
+        // given to another barber). Read the access again instead of hiding the history.
+        if (ACCESS_CHANGED.includes(errorCode(error))) {
+          set({ sendingMessage: false });
+          await get().recheckChat(bookingId);
+          return { success: false, error: errorMessage, accessChanged: true };
+        }
+
+        // The message stays in the input, so the error is shown next to it, not over the chat.
+        set({ sendingMessage: false });
+
+        return { success: false, error: errorMessage };
+      }
+    },
+
+    // MARK MESSAGES AS READ
+
+    markAsRead: async (bookingId) => {
+      const start = session();
+      if (!start.token) return noToken;
+
+      set({ markingAsRead: true });
+
+      try {
+        const res = await chatService.markAsRead(bookingId, start.token);
+        if (!same(start)) return { success: false, stale: true };
+
+        set((state) => ({
+          markingAsRead: false,
+          conversations: state.conversations.map((item) => {
+            const itemBookingId = item.bookingId?._id || item.bookingId;
+
+            return String(itemBookingId) === String(bookingId)
+              ? { ...item, unreadCount: 0 }
+              : item;
+          }),
+        }));
+
+        return { success: true, data: res.data };
+      } catch (error) {
+        // A missed read receipt must not replace the conversation with an error.
+        if (same(start)) set({ markingAsRead: false });
+
+        return { success: false, error: getErrorMessage(error) };
+      }
+    },
+
+    updateConversationLastMessage: (bookingId, message, incrementUnread = false) => {
+      let conversationFound = false;
+
+      set((state) => {
+        const updatedConversations = state.conversations.map((item) => {
+          const itemBookingId = item.bookingId?._id || item.bookingId;
+
+          if (String(itemBookingId) !== String(bookingId)) {
+            return item;
+          }
+
+          conversationFound = true;
+
+          return {
+            ...item,
+            lastMessage: message?.text || (message?.imageUrl ? 'Photo' : ''),
+            lastMessageAt: message?.createdAt,
+            unreadCount: (item.unreadCount || 0) + (incrementUnread ? 1 : 0),
+          };
+        });
+
+        updatedConversations.sort(
+          (a, b) => new Date(b.lastMessageAt || 0) - new Date(a.lastMessageAt || 0),
+        );
+
+        return { conversations: updatedConversations };
       });
 
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
-  },
+      return conversationFound;
+    },
 
-  // MARK MESSAGES AS READ
-
-  markAsRead: async (bookingId) => {
-    const token = useAuthStore.getState().token;
-
-    if (!token) {
-      return {
-        success: false,
-        error: 'Authentication token not found.',
-      };
-    }
-
-    set({ markingAsRead: true });
-
-    try {
-      const res = await chatService.markAsRead(
-        bookingId,
-        token
-      );
+    // BOOKING CHAT STATUS CHANGED (socket: booking_chat_status_updated)
+    applyChatStatusUpdate: (payload) => {
+      if (!payload?.bookingId) return;
 
       set((state) => ({
-        markingAsRead: false,
-        conversations: state.conversations.map((item) => {
-          const itemBookingId =
-            item.bookingId?._id || item.bookingId;
+        chatAccess:
+          state.chatAccess &&
+          String(state.chatAccess.bookingId) === String(payload.bookingId)
+            ? {
+                ...state.chatAccess,
+                bookingStatus: payload.bookingStatus,
+                canRead: payload.canRead,
+                canSend: payload.canSend,
+                canChat: payload.canSend,
+              }
+            : state.chatAccess,
 
-          return String(itemBookingId) === String(bookingId)
-            ? { ...item, unreadCount: 0 }
-            : item;
+        conversations: state.conversations.map((item) => {
+          const itemBookingId = item.bookingId?._id || item.bookingId;
+
+          if (String(itemBookingId) !== String(payload.bookingId)) {
+            return item;
+          }
+
+          return {
+            ...item,
+            canRead: payload.canRead,
+            canSend: payload.canSend,
+            bookingId:
+              typeof item.bookingId === 'object' && item.bookingId
+                ? { ...item.bookingId, status: payload.bookingStatus }
+                : item.bookingId,
+          };
         }),
       }));
+    },
 
-      return {
-        success: true,
-        data: res.data,
-      };
-    } catch (error) {
-      const errorMessage = getErrorMessage(error);
+    // CLEAR ACTIVE CHAT
 
-      set({
-        markingAsRead: false,
-        chatError: errorMessage,
-      });
+    clearActiveChat: (bookingId) => {
+      // A newer chat may already be open; only clear the one that is closing.
+      if (bookingId != null && String(get().activeBookingId) !== String(bookingId)) return;
+      set({ ...emptyChat });
+    },
 
-      return {
-        success: false,
-        error: errorMessage,
-      };
-    }
-  },
+    // Everything, on sign-out or account switch.
+    resetChat: () => set({ ...emptyChat, conversations: [], owner: null, conversationsLoading: false, conversationsError: null }),
 
-  updateConversationLastMessage: (
-    bookingId,
-    message,
-    incrementUnread = false,
-  ) => {
-    let conversationFound = false;
+    // CLEAR CHAT ERROR
 
-    set((state) => {
-      const updatedConversations = state.conversations.map((item) => {
-        const itemBookingId = item.bookingId?._id || item.bookingId;
+    clearChatError: () => {
+      set({ chatError: null });
+    },
+  };
+});
 
-        if (String(itemBookingId) !== String(bookingId)) {
-          return item;
-        }
-
-        conversationFound = true;
-
-        return {
-          ...item,
-          lastMessage:
-            message.text || (message.imageUrl ? 'Photo' : ''),
-          lastMessageAt: message.createdAt,
-          unreadCount:
-            (item.unreadCount || 0) + (incrementUnread ? 1 : 0),
-        };
-      });
-
-      updatedConversations.sort(
-        (a, b) =>
-          new Date(b.lastMessageAt || 0) -
-          new Date(a.lastMessageAt || 0),
-      );
-
-      return {
-        conversations: updatedConversations,
-      };
-    });
-
-    return conversationFound;
-  },
-
-  // BOOKING CHAT STATUS CHANGED (socket: booking_chat_status_updated)
-  applyChatStatusUpdate: (payload) => {
-    if (!payload?.bookingId) return;
-
-    set((state) => ({
-      chatAccess:
-        state.chatAccess &&
-        String(state.chatAccess.bookingId) === String(payload.bookingId)
-          ? {
-              ...state.chatAccess,
-              bookingStatus: payload.bookingStatus,
-              canRead: payload.canRead,
-              canSend: payload.canSend,
-              canChat: payload.canSend,
-            }
-          : state.chatAccess,
-
-      conversations: state.conversations.map((item) => {
-        const itemBookingId = item.bookingId?._id || item.bookingId;
-
-        if (String(itemBookingId) !== String(payload.bookingId)) {
-          return item;
-        }
-
-        return {
-          ...item,
-          canRead: payload.canRead,
-          canSend: payload.canSend,
-          bookingId:
-            typeof item.bookingId === 'object' && item.bookingId
-              ? { ...item.bookingId, status: payload.bookingStatus }
-              : item.bookingId,
-        };
-      }),
-    }));
-  },
-
-  // CLEAR ACTIVE CHAT
-
-  clearActiveChat: () => {
-    set({
-      messages: [],
-      pagination: null,
-      activeBookingId: null,
-      chatError: null,
-      chatAccess: null,
-      bookingDetails: null,
-      bookingDetailsError: null,
-    });
-  },
-
-  // CLEAR CHAT ERROR
-
-  clearChatError: () => {
-    set({ chatError: null });
-  },
-}));
+// A different account never sees the previous account's inbox or open chat.
+useAuthStore.subscribe?.((state, previous) => {
+  const now = state?.user?._id || state?.user?.id || null;
+  const before = previous?.user?._id || previous?.user?.id || null;
+  if (now !== before || (!state?.token && previous?.token)) useChatStore.getState().resetChat();
+});
 
 export default useChatStore;

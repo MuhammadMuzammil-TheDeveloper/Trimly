@@ -224,4 +224,12 @@ const useBarberAppointmentsStore = create((set) => ({
   },
 }));
 
+// One barber's bookings are never shown to the next account. A refreshed token keeps them.
+const accountOf = state => state?.user?._id || state?.user?.id || null;
+useAuthStore.subscribe?.((state, previous) => {
+  if (accountOf(state) !== accountOf(previous) || (!state?.token && previous?.token)) {
+    useBarberAppointmentsStore.getState().reset();
+  }
+});
+
 export default useBarberAppointmentsStore;

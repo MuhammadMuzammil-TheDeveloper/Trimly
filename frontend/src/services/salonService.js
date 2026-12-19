@@ -15,6 +15,16 @@ const extractSalons = (response) => {
 };
 
 const salonService = {
+  // P4-36: salons, barbers (with availability groups) and services for this customer
+  getRecommendations: async (token, limit = 6) => {
+    const response = await api.get('/api/customer/me/recommendations', {
+      params: { limit },
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (response.data?.success !== true || !response.data.data) throw new Error('Could not load recommendations.');
+    return response.data.data;
+  },
+
   getSalons: async (token) => {
     const response = await api.get('/api/customer/salons', {
       headers: { Authorization: `Bearer ${token}` },

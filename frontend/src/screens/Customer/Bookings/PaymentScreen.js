@@ -210,6 +210,13 @@ const PaymentScreen = () => {
             <Row label="Date" value={formatDate(booking.date || booking.bookingDate)} />
             <Row label="Time" value={formatTime(booking.startTime) || '-'} />
             <View style={styles.divider} />
+            {Number(booking?.discountAmount) > 0 && Number.isFinite(Number(booking?.subtotal)) && (
+              <>
+                <Row label="Services" value={money(Number(booking.subtotal))} />
+                <Row label={'Points discount' + (Number(booking.pointsRedeemed) > 0 ? ' (' + booking.pointsRedeemed + ')' : '')}
+                  value={'- ' + money(Number(booking.discountAmount))} />
+              </>
+            )}
             <Row label="Total" value={money(totalAmount)} />
             <Row label="Remaining at the salon" value={money(totalAmount - depositAmount)} />
             <Row label="Deposit" value={money(depositAmount)} bold />

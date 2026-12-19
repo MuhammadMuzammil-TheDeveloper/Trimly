@@ -20,6 +20,7 @@ import OwnerTabNavigator from './OwnerTabNavigator';
 
 import useAuthStore from '../store/useAuthStore';
 import useNotificationStore from '../store/useNotificationStore';
+import useOwnerSalonStore from '../store/useOwnerSalonStore';
 import usePushNotificationHandler from '../hooks/usePushNotificationHandler';
 
 import PaymentScreen from '../screens/Customer/Bookings/PaymentScreen';
@@ -50,7 +51,7 @@ const RootNavigator = () => {
   }, [restoreSession]);
 
   // Handle push taps / foreground pushes (booking, expiry, payment updates)
-  usePushNotificationHandler();
+  usePushNotificationHandler(useOwnerSalonStore((state) => state.errorKind === 'denied'));
 
   // Fetch unread notifications
   useEffect(() => {

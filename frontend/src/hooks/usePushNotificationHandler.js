@@ -37,9 +37,17 @@ function activeRole() {
 }
 
 // RootNavigator stays mounted across session restoration, login and logout.
-const usePushNotificationHandler = () => {
+// ownerDenied: the server refused this account's salon list.
+const usePushNotificationHandler = (ownerDenied = false) => {
   const handled = useRef(new Set());
   const pending = useRef(null);
+  const denied = useRef(false);
+
+  // Once ready, only an owner tap can still be waiting. A refused owner does not keep it.
+  useEffect(() => {
+    denied.current = ownerDenied;
+    if (ownerDenied) pending.current = null;
+  }, [ownerDenied]);
 
   useEffect(() => {
     let active = true;
@@ -68,14 +76,24 @@ const usePushNotificationHandler = () => {
         return;
       }
       if (!navigationRef.isReady() || !navigationRef.getRootState()?.routeNames?.includes(route[0])) return;
-      pending.current = null;
-      const owner = navigationRef.getRootState()?.routes?.find(item => item.name === 'Owner');
-      if (route[0] === 'Owner' && !owner?.state?.routeNames?.includes('Notifications')) {
-        // Pending owners must stay in the registration-only flow.
-        navigationRef.navigate('Owner');
-      } else {
-        navigationRef.navigate(...route);
+      if (route[0] === 'Owner') {
+        const owner = navigationRef.getRootState().routes?.find(item => item.name === 'Owner');
+        const screens = owner?.state?.routeNames;
+        if (!screens?.includes('Notifications')) {
+          if (screens || denied.current) {
+            // Registration only, or refused: the owner gate decides what is shown.
+            pending.current = null;
+            navigationRef.navigate('Owner');
+          } else if (!owner && !tap.ownerOpened) {
+            tap.ownerOpened = true;
+            navigationRef.navigate('Owner');
+          }
+          // Otherwise the gate is still deciding. Its stack emits 'state' when it mounts.
+          return;
+        }
       }
+      pending.current = null;
+      navigationRef.navigate(...route);
       refreshBadge();
     };
 

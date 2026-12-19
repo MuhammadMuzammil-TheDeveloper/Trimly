@@ -19,6 +19,8 @@ import useAuthStore from '../../../store/useAuthStore';
 import { getBarberSocket } from '../../../services/barberSocket';
 
 import { karachiDate } from '../../../utils/bookingUtils';
+import useSuggestedSlots from '../../../hooks/useSuggestedSlots';
+import SuggestedTimes from '../../../components/shared/SuggestedTimes';
 
 const heading = barber => ({ available: 'Available', onBreak: 'On break', onLeave: 'On leave' })[barber.group];
 const canBook = barber => !!barber && barber.isAvailable === true && !barber.currentBreak;
@@ -362,6 +364,16 @@ const BookingDetailsScreen = ({ navigation, route }) => {
     serviceIds,
     token,
   ]);
+
+  // P4-37: suggestions re-rank the real slots above; they never add one.
+  const suggestions = useSuggestedSlots({
+    barberId: selectedBarberId,
+    date: selectedDate,
+    serviceIds,
+    slots: availableSlots,
+    ready: focused && hasValidServices && canBook(selectedBarber) && !loadingSlots && !slotError,
+    token,
+  });
 
   const formatDate = (dateString) => {
     const date = new Date(`${dateString}T00:00:00Z`);
@@ -803,6 +815,15 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               {slotMessage || 'No available time slots for this date.'}
             </Text>
           ) : (
+            <>
+            <SuggestedTimes
+              view={suggestions.view}
+              loading={suggestions.loading}
+              error={suggestions.error}
+              onRetry={suggestions.retry}
+              selected={selectedSlot}
+              onSelect={handleSlotSelect}
+            />
             <View style={styles.slotGrid}>
               {availableSlots.map((slot) => {
                 const isSelected =
@@ -840,6 +861,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                 );
               })}
             </View>
+            </>
           )}
         </View>
 

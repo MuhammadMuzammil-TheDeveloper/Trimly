@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
@@ -13,7 +13,7 @@ const filters = [
 ];
 
 const OwnerBarberBookingsScreen = ({ navigation, route }) => {
-  const { barberProfileId, barberName, barberUserId, scope: expected } = route.params || {};
+  const { barberProfileId, barberName, barberUserId, scope: expected, focus } = route.params || {};
   const scope = useStaffScope(expected || {});
   const [status, setStatus] = useState('ALL');
   const [selected, setSelected] = useState(null);
@@ -25,7 +25,36 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
     return rows;
   }, [scope, barberProfileId, barberUserId]);
   const { data, loading, error, reload } = useStaffRead(scope, load);
+  const [gone, setGone] = useState(false);
+  const opens = useRef(0);
+  const open = row => setSelected({ row, scope, key: ++opens.current });
+  const close = useCallback(() => setSelected(null), []);
   const bookings = (data || []).filter(row => status === 'ALL' || row.status === status);
+  // A booking chosen in one salon, or left behind, is never shown again by itself.
+  useEffect(() => navigation.addListener?.('blur', close), [navigation, close]);
+  useEffect(() => () => { setSelected(null); setGone(false); }, [scope?.ownerId, scope?.branchId]);
+
+  // Opened from a substitute notice. Every navigation has its own params object, so each one
+  // opens its booking once, judged on a list read after the request.
+  const request = focus && !barberProfileId ? route.params : null;
+  const focusRun = useRef(null);
+  useEffect(() => {
+    let run = focusRun.current;
+    if (!run || run.request !== request) {
+      run = { request, seen: run ? data : undefined, done: !request };
+      focusRun.current = run;
+      setSelected(null);
+      setGone(false);
+      if (request && run.seen) reload();
+    }
+    if (run.done || !Array.isArray(data) || data === run.seen) return;
+    run.done = true;
+    const row = data.find(item => item.bookingId === focus);
+    if (row) open(row);
+    else setGone(true);
+  }, [request, data]);
+  const shown = selected && scope && selected.scope?.ownerId === scope.ownerId &&
+    selected.scope.branchId === scope.branchId ? selected : null;
 
   const renderBooking = ({ item }) => (
     <View style={styles.bookingCard}>
@@ -51,7 +80,7 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
           <Text style={styles.amountLabel}>Deposit</Text>
           <Text style={styles.amount}>{Number.isFinite(item.depositAmount) ? 'Rs ' + item.depositAmount : 'Unavailable'}</Text>
         </View>
-        <Pressable style={styles.retryButton} onPress={() => setSelected(item)}>
+        <Pressable style={styles.retryButton} onPress={() => open(item)}>
           <Text style={styles.retryText}>Manage booking</Text>
         </Pressable>
       </View>
@@ -76,6 +105,7 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
         refreshControl={<RefreshControl refreshing={!!loading} onRefresh={reload} tintColor={Colors.secondary} />}
         ListHeaderComponent={
           <View style={styles.filterSection}>
+            {gone && <Text style={styles.stateText}>This booking is no longer listed as needing a substitute.</Text>}
             <View style={styles.filterList}>
               {filters.map(([id, label]) => (
                 <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: status === id }}
@@ -102,8 +132,8 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
             </>}
           </View>
         } />
-      {!!scope && !!selected && <SubstituteModal scope={scope} booking={selected}
-        close={() => setSelected(null)} refresh={() => { setSelected(null); reload(); }} />}
+      {!!shown && <SubstituteModal key={shown.key} scope={scope} booking={shown.row}
+        close={close} refresh={() => { close(); reload(); }} />}
     </View>
   );
 };

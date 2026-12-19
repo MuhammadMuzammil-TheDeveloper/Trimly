@@ -18,12 +18,14 @@ async function read(token, url, params) {
 }
 
 export async function getLoyaltySummary(token) {
-  const { balance, completedCount, visitsUntilBonus, nextExpiryAt } = await read(token, path);
+  const { balance, completedCount, visitsUntilBonus, nextExpiryAt, redeemablePoints } = await read(token, path);
   if (!Number.isSafeInteger(balance) || !count(completedCount) || !count(visitsUntilBonus)) {
     throw new Error('Unable to verify your points balance.');
   }
   // Existing customers may have a cached opening balance before their first ledger entry.
-  return { balance, completedCount, visitsUntilBonus, nextExpiryAt: validDate(nextExpiryAt) ? nextExpiryAt : null };
+  return { balance, completedCount, visitsUntilBonus, nextExpiryAt: validDate(nextExpiryAt) ? nextExpiryAt : null,
+    // Spendable now, in whole blocks (null from an older server).
+    redeemablePoints: count(redeemablePoints) && redeemablePoints <= Math.max(0, balance) ? redeemablePoints : null };
 }
 
 const labels = { EARN: 'Visit completed', ADJUST: 'Points adjustment', EXPIRE: 'Points expired', REDEEM: 'Points used' };

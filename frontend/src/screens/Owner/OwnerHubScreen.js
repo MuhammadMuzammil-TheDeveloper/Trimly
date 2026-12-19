@@ -245,6 +245,22 @@ const OwnerHubScreen = () => {
           </Pressable>
         </View>
 
+        {/* P4-39: quieter upcoming days and suggested discounts */}
+        <Pressable
+          style={styles.quietCard}
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('OwnerDiscountSuggestions')}
+        >
+          <View style={styles.quietIcon}>
+            <Ionicons name="pricetag-outline" size={20} color={Colors.secondary} />
+          </View>
+          <View style={styles.quietText}>
+            <Text style={styles.quietTitle}>Quiet days ahead</Text>
+            <Text style={styles.quietSubtitle}>See less busy days and decide on a discount.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+        </Pressable>
+
         {/* Today's Schedule */}
         <View style={styles.section}>
           <SectionHeader
@@ -499,6 +515,30 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     marginTop: 13,
   },
+  quietCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 17,
+    marginTop: 16,
+    padding: 14,
+    minHeight: 64,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  quietIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F4EBDD',
+  },
+  quietText: { flex: 1 },
+  quietTitle: { fontSize: 15, fontWeight: '700', color: Colors.text },
+  quietSubtitle: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
   analyticsLink: {
     alignSelf: 'flex-start',
     flexDirection: 'row',

@@ -21,6 +21,10 @@ import bookingService, { slotOptions } from '../../../services/bookingService';
 import useAuthStore from '../../../store/useAuthStore';
 import { clearUnconfirmed, hasUnconfirmed, markUnconfirmed } from '../../../utils/submissionLock';
 import formatDuration from '../../../utils/formatDuration';
+import { supports } from '../../../utils/featureFlags';
+import useRedemption from '../../../hooks/useRedemption';
+import RedeemPoints from '../../../components/Customer/RedeemPoints';
+import { confirmsQuote, sameMoney } from '../../../utils/redemption';
 
 // Server refusals the customer can act on, each with its own heading.
 const REFUSALS = {
@@ -127,6 +131,20 @@ const BookingReviewScreen = ({ navigation, route }) => {
   const barberProfileId =
     selectedBarber?.barberProfileId || selectedBarber?._id;
 
+  // P4-31: points are offered only where the server accepts them (not on queue requests).
+  const redemptionOn = supports('redemption');
+  const redemption = useRedemption({
+    enabled: redemptionOn && !joiningQueue,
+    barberProfileId,
+    serviceIds,
+    date: selectedDate,
+    startTime: selectedSlot?.startTime,
+  });
+  // Once a request is sent, keep showing the price it was sent with.
+  const [sentQuote, setSentQuote] = useState(null);
+  const signedInAs = useAuthStore(accountOf);
+  const quote = !submitted ? redemption.quote : signedInAs === accountId ? sentQuote : null;
+
   const barberName =
     selectedBarber?.name ||
     selectedBarber?.fullName ||
@@ -179,6 +197,16 @@ const BookingReviewScreen = ({ navigation, route }) => {
 
     // Fallback if the tab navigator cannot be found.
     navigation.goBack();
+  };
+
+  const refreshTimes = (message, title = 'Check available times') => Alert.alert(title, message,
+    [{ text: 'Refresh available times', onPress: () => navigation.goBack() }]);
+
+  const checkDiscount = async () => {
+    const code = await redemption.check();
+    if (code === 'START_TIME_PASSED' && sameAccount() && navigation.isFocused?.() !== false) {
+      refreshTimes('This time has already passed. Please choose another slot.', REFUSALS.START_TIME_PASSED);
+    }
   };
 
   const handleConfirmBooking = async () => {
@@ -238,8 +266,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
       Alert.alert('Check your bookings', 'The server did not confirm the result. Check My Bookings before submitting again.',
         [{ text: 'View bookings', onPress: navigateToBookings }]);
     };
-    const refreshTimes = (message, title = 'Check available times') => Alert.alert(title, message,
-      [{ text: 'Refresh available times', onPress: () => navigation.goBack() }]);
+    let spending = null;
     try {
       sending.current = true;
       setIsSubmitting(true);
@@ -277,10 +304,18 @@ const BookingReviewScreen = ({ navigation, route }) => {
         refreshTimes('The time, service duration or booking conditions changed. Please choose a time again.');
         return;
       }
+      // A points discount needs a live quote for this exact selection.
+      const points = redemption.forBooking();
+      if (!points.ok) {
+        Alert.alert('Points discount', points.message);
+        return;
+      }
+      spending = points.quote;
+      setSentQuote(spending);
       posted = true;
       markUnconfirmed(accountId);
       const response = await bookingService.createBooking(
-        bookingData,
+        { ...bookingData, ...(spending && { quoteId: spending.quoteId, redeemPoints: spending.points }) },
         useAuthStore.getState().token
       );
 
@@ -290,6 +325,8 @@ const BookingReviewScreen = ({ navigation, route }) => {
       }
       const booking = response?.data;
       if (response?.success !== true || !booking) return checkBookings();
+      // Points: anything but the submitted quote repeated back is not a confirmation.
+      if (spending && (booking.queued === true || !confirmsQuote(booking, spending))) return checkBookings();
       if (booking.queued === true) {
         if (offPeak || !Number.isInteger(booking.position) || booking.position < 1) return checkBookings();
         if (booking.bookingId || typeof booking.queueId !== 'string' || !booking.queueId.trim()) return checkBookings();
@@ -309,6 +346,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
       clearUnconfirmed(accountId);
       setBookingConfirmation({
         depositAmount: booking.depositAmount,
+        points: spending?.points || 0,
         message: typeof booking.message === 'string' ? booking.message : '',
         appointmentCode:
           (statusOf(booking) === 'CONFIRMED' && booking?.appointmentCode) || 'Available after confirmation',
@@ -339,6 +377,8 @@ const BookingReviewScreen = ({ navigation, route }) => {
         else Alert.alert('Existing booking', message, [{ text: 'View bookings', onPress: navigateToBookings }]);
       } else if (!error.response || statusCode === 408 || statusCode >= 500) {
         checkBookings();
+      } else if (spending && redemption.refused(serverError?.code, message)) {
+        Alert.alert('Points discount', message + ' Nothing was booked.');
       } else if (statusCode === 409 || REFUSALS[serverError?.code] ||
         ['BARBER_ON_BREAK', 'BARBER_UNAVAILABLE_ON_DATE'].includes(serverError?.code)) {
         refreshTimes(message, REFUSALS[serverError?.code]);
@@ -351,7 +391,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
     }
   };
 
-  const confirmDisabled = isSubmitting || (!submitted && (selectedServices.length === 0));
+  const confirmDisabled = isSubmitting || (!submitted && (selectedServices.length === 0 || redemption.checking));
 
   return (
     <View style={styles.container}>
@@ -569,9 +609,18 @@ const BookingReviewScreen = ({ navigation, route }) => {
           <View style={styles.priceRow}>
             <Text style={styles.priceLabel}>Services</Text>
             <Text style={styles.priceValue}>
-              Rs. {formatAmount(totalAmount)}
+              Rs. {formatAmount(quote ? quote.subtotal : totalAmount)}
             </Text>
           </View>
+
+          {quote && (
+            <View style={styles.priceRow}>
+              <Text style={styles.priceLabel}>Points discount</Text>
+              <Text style={styles.priceValue}>
+                - Rs. {formatAmount(quote.discountAmount)}
+              </Text>
+            </View>
+          )}
 
           <View style={styles.priceRow}>
             <Text style={styles.priceLabel}>
@@ -587,10 +636,25 @@ const BookingReviewScreen = ({ navigation, route }) => {
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Total</Text>
             <Text style={styles.totalValue}>
-              Rs. {formatAmount(totalAmount)}
+              Rs. {formatAmount(quote ? quote.totalAmount : totalAmount)}
             </Text>
           </View>
+          {quote && !sameMoney(quote.subtotal, totalAmount) && (
+            <Text style={styles.secondaryText}>
+              The salon's prices changed since you chose these services. This is the current price.
+            </Text>
+          )}
         </View>
+
+        {redemptionOn && !submitted && (
+          <RedeemPoints
+            redemption={redemption}
+            onCheck={checkDiscount}
+            offPeak={offPeak}
+            disabled={isSubmitting}
+            unavailableReason={joiningQueue ? 'Points cannot be used on a queue request. You can use them on a regular booking.' : ''}
+          />
+        )}
 
         <View style={styles.note}>
           <Ionicons
@@ -618,9 +682,9 @@ const BookingReviewScreen = ({ navigation, route }) => {
       {/* Bottom confirmation bar */}
       <View style={styles.bottomBar}>
         <View>
-          <Text style={styles.bottomLabel}>TOTAL AMOUNT</Text>
+          <Text style={styles.bottomLabel}>{quote ? 'TOTAL AFTER POINTS' : 'TOTAL AMOUNT'}</Text>
           <Text style={styles.bottomPrice}>
-            Rs. {formatAmount(totalAmount)}
+            Rs. {formatAmount(quote ? quote.totalAmount : totalAmount)}
           </Text>
         </View>
 
@@ -731,6 +795,9 @@ const BookingReviewScreen = ({ navigation, route }) => {
                     ? 'Simulated deposit: Rs ' + formatAmount(bookingConfirmation.depositAmount) + '. No further deposit is due.'
                     : 'Do not pay another deposit. Check My Bookings for updates.')
                   : bookingConfirmation?.message || 'Check My Bookings for updates.'}
+                {bookingConfirmation?.points > 0 && (offPeak
+                  ? ` ${bookingConfirmation.points} points were used.`
+                  : ` ${bookingConfirmation.points} points will be used when you pay the deposit.`)}
               </Text>
             </View>
 

@@ -17,6 +17,19 @@ import { actionError, barberDetail, requestDeadline } from '../../services/appoi
 import useBarberAction from '../../hooks/useBarberAction';
 import formatDuration from '../../utils/formatDuration';
 
+// What a booking that is no longer waiting for an answer means for the barber.
+const OVER = {
+  CONFIRMED: 'This appointment is confirmed.',
+  IN_PROGRESS: 'This service is in progress.',
+  COMPLETED: 'This service is completed.',
+  CANCELLED: 'This booking was cancelled.',
+  REJECTED: 'This request was rejected.',
+  EXPIRED: 'This request expired.',
+  NO_SHOW: 'The customer did not arrive.',
+  PENDING_CUSTOMER: 'Waiting for the customer to pay the deposit.',
+  PENDING_CUSTOMER_RESCHEDULE: 'Waiting for the customer to answer your new time.',
+};
+
 const BookingRequestDetailsScreen = () => {
   const navigation = useNavigation();
   const route = useRoute();
@@ -404,7 +417,7 @@ const BookingRequestDetailsScreen = () => {
         {!isPending && (
           <View style={styles.statusMessage}>
             <Text style={styles.statusMessageText}>
-              This booking request is no longer pending.
+              {OVER[booking?.status] || 'This booking request is no longer pending.'}
             </Text>
           </View>
         )}

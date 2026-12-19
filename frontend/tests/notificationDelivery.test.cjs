@@ -420,6 +420,15 @@ test('future appointments cannot start or be marked absent', async () => {
   assert.equal(h.writes.length, 0);
 });
 
+test('an early start or no-show says when it becomes possible and sends nothing', async () => {
+  const h = barberCase('CONFIRMED', {}, { date: '2099-12-01' });
+  await assert.rejects(h.barberAction(bookingId, A, 'START', true, always),
+    /You can start this service from .*2099.*PKT\./);
+  await assert.rejects(h.barberAction(bookingId, A, 'NO_SHOW', null, always),
+    /You can mark a no-show from .*2099.*PKT\./);
+  assert.equal(h.writes.length, 0);
+});
+
 test('no-show needs the saved forfeiture', async () => {
   const h = barberCase('CONFIRMED', { status: 'NO_SHOW', depositForfeited: true });
   await h.barberAction(bookingId, A, 'NO_SHOW', null, always);

@@ -108,6 +108,16 @@ const bookingService = {
     return data;
   },
 
+  // P4-37: free slots for this selection, least busy first (server ranking)
+  getSuggestedSlots: async (barberId, date, serviceIds, token, limit = 5) => {
+    const response = await api.get(`/api/customer/barbers/${barberId}/suggested-slots`, {
+      params: { date, serviceIds: serializeServiceIds(serviceIds), limit },
+      ...getAuthConfig(token),
+    });
+    if (response.data?.success !== true || !response.data.data) throw new Error('Could not load suggested times.');
+    return response.data.data;
+  },
+
   // Recommended barbers grouped by availability; narrowed to one salon
   getRecommendedBarbers: async (branchId, token) => {
     const response = await api.get('/api/customer/me/recommended-barbers', {
@@ -180,6 +190,15 @@ const bookingService = {
     return response.data;
   },
 
+  // P4-31: server-priced discount for spending points on this exact selection (5 minutes, single use)
+  getBookingQuote: async ({ barberProfileId, serviceIds, date, startTime, redeemPoints }, token) => {
+    const response = await api.post('/api/bookings/quote',
+      { barberProfileId, serviceIds: normalizeServiceIds(serviceIds), date, startTime, redeemPoints },
+      getAuthConfig(token));
+    if (response.data?.success !== true || !response.data.data) throw new Error('The discount could not be checked.');
+    return response.data.data;
+  },
+
   // Get the current status of a booking
   getBookingStatus: async (bookingId, token) => {
     const response = await api.get(
@@ -208,6 +227,44 @@ const bookingService = {
     });
 
     return response.data.data;
+  },
+
+  // Customer cancellation. The preview calls change nothing.
+  getCancellationEligibility: async (bookingId, token) => {
+    const response = await api.get(
+      `/api/bookings/${bookingId}/cancellation-eligibility`,
+      getAuthConfig(token)
+    );
+
+    return response.data;
+  },
+
+  getRefundEstimate: async (bookingId, token) => {
+    const response = await api.get(
+      `/api/bookings/${bookingId}/calculate-refund`,
+      getAuthConfig(token)
+    );
+
+    return response.data;
+  },
+
+  cancelBooking: async (bookingId, reason, token) => {
+    const response = await api.patch(
+      `/api/bookings/${bookingId}/cancel`,
+      { reason },
+      getAuthConfig(token)
+    );
+
+    return response.data;
+  },
+
+  getRefundStatus: async (bookingId, token) => {
+    const response = await api.get(
+      `/api/bookings/${bookingId}/refund-status`,
+      getAuthConfig(token)
+    );
+
+    return response.data;
   },
 
   // Pay the booking deposit
