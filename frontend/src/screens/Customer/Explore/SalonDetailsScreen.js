@@ -60,7 +60,9 @@ const getBarberSpecialties = (barber) => {
 };
 
 const SalonDetailsScreen = ({ navigation, route }) => {
-  const { branchId } = route.params || {};
+  const { branchId, preselectServiceId, preselectBarberId } = route.params || {};
+  // P4-36: a recommended service is selected once, only if this salon still offers it.
+  const preselected = React.useRef(false);
   const account = useAuthStore(accountOf);
   const [reviewList, setReviewList] = useState(null);
   const token = useAuthStore((state) => state.token);
@@ -103,11 +105,15 @@ const SalonDetailsScreen = ({ navigation, route }) => {
 
         setSalon(salonData);
 
-        setServices(
-          Array.isArray(serviceData)
-            ? serviceData.filter((service) => service.isActive === true)
-            : []
-        );
+        const activeServices = Array.isArray(serviceData)
+          ? serviceData.filter((service) => service.isActive === true)
+          : [];
+        setServices(activeServices);
+        if (preselectServiceId && !preselected.current) {
+          preselected.current = true;
+          const match = activeServices.find((service) => service._id === preselectServiceId);
+          if (match) setSelectedServices([match]);
+        }
 
         // Fetch barbers and favourites independently.
         // A barber/favourite API failure should not break salon details.
@@ -275,6 +281,8 @@ const SalonDetailsScreen = ({ navigation, route }) => {
       selectedServices,
       totalAmount: selectedTotal,
       totalDuration: selectedDuration,
+      // The booking screen applies this only if the barber is still bookable.
+      ...(preselectBarberId ? { preselectBarberId } : {}),
     });
   };
 

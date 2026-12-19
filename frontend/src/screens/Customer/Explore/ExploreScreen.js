@@ -28,6 +28,9 @@ import Colors from '../../../constants/Colors';
 import salonService from '../../../services/salonService';
 import favoriteService from '../../../services/favoriteService';
 import useAuthStore from '../../../store/useAuthStore';
+import { useIsFocused } from '@react-navigation/native';
+import useRecommendations from '../../../hooks/useRecommendations';
+import RecommendationsPanel from '../../../components/Customer/RecommendationsPanel';
 
 const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DEFAULT_COORDINATE = [67.0011, 24.8607];
@@ -38,6 +41,14 @@ const SELECTED_Y = 155;
 const EXPANDED_Y = 0;
 
 const ExploreScreen = ({ navigation }) => {
+  // P4-36: loads on focus, separately from salon discovery, so a failure never blocks the map.
+  const focused = useIsFocused();
+  const recommendations = useRecommendations(focused);
+  const [recommendationsOpen, setRecommendationsOpen] = useState(false);
+  const openRecommended = (params) => {
+    setRecommendationsOpen(false);
+    if (params?.branchId) navigation.navigate('SalonDetails', params);
+  };
   const token = useAuthStore((state) => state.token);
 
   const cameraRef = useRef(null);
@@ -1138,6 +1149,25 @@ console.log(
           </View>
         ) : (
           <View style={styles.discoveryContent}>
+            {/* Shown only once there is something to open, so the sheet does not jump. */}
+            {!!recommendations.view && (
+              <Pressable
+                style={styles.forYou}
+                accessibilityRole="button"
+                onPress={() => setRecommendationsOpen(true)}
+              >
+                <Ionicons name="star-outline" size={18} color={Colors.secondary} />
+                <View style={styles.forYouText}>
+                  <Text style={styles.forYouTitle} numberOfLines={1}>
+                    {recommendations.view.title}
+                  </Text>
+                  <Text style={styles.forYouSubtitle} numberOfLines={1}>
+                    Barbers, services and salons picked from ratings and bookings
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+              </Pressable>
+            )}
             {loading ? (
               <View style={styles.stateContainer}>
                 <ActivityIndicator
@@ -1228,6 +1258,13 @@ console.log(
           </View>
         )}
       </Animated.View>
+
+      <RecommendationsPanel
+        visible={recommendationsOpen}
+        result={recommendations}
+        onClose={() => setRecommendationsOpen(false)}
+        onOpenSalon={openRecommended}
+      />
 
       {(!mapReady || !mapStyle) && (
         <View style={styles.mapLoading}>
@@ -1622,6 +1659,21 @@ const styles = StyleSheet.create({
   discoveryContent: {
     paddingHorizontal: 19,
   },
+
+  forYou: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 52,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 6,
+    borderRadius: 14,
+    backgroundColor: '#F6F0E6',
+  },
+  forYouText: { flex: 1 },
+  forYouTitle: { fontSize: 14, fontWeight: '700', color: Colors.text },
+  forYouSubtitle: { fontSize: 12, color: Colors.textSecondary, marginTop: 1 },
 
   discoverySummary: {
     flexDirection: 'row',
