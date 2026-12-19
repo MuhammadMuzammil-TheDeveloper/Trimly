@@ -18,6 +18,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
 import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
+import RiskBadge from '../../components/Barber/RiskBadge';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -326,6 +327,8 @@ export default function BarberAppointmentsScreen({ navigation }) {
             <Text style={styles.serviceName} numberOfLines={2}>
               {getServicesText(item)}
             </Text>
+
+            <RiskBadge booking={item} status={item.status} style={{ marginTop: 6 }} />
           </View>
 
           <StatusPill status={item.status} />

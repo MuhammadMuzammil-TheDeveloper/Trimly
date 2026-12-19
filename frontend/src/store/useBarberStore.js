@@ -1,5 +1,6 @@
 
 import { create } from 'zustand';
+import { pickRisk } from '../utils/noShowRisk';
 
 import useAuthStore from './useAuthStore';
 import barberService from '../services/BarberService';
@@ -127,6 +128,9 @@ const normalizeBooking = (b, requestedDate) => {
     price: Number(
       b.totalPrice ?? b.totalAmount ?? b.price ?? 0
     ),
+
+    // P4-38: the server's no-show risk, kept for the barber's card
+    ...pickRisk(b),
   };
 };
 
