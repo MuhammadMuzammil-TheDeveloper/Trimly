@@ -899,6 +899,7 @@ export const notifySubstituteNeeded = (ownerId, booking, autoCancelAt) =>
     {
       ...bookingData(booking),
       barberId: String(booking.barberId),
+      branchId: String(booking.branchId),
       autoCancelAt,
     },
   );

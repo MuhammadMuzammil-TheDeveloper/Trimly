@@ -3,6 +3,7 @@ import * as serviceRepository from "../../repository/serviceRepository.js";
 
 import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
 import { calculateDeposit } from "../../config/bookingRules.js";
+import { priceServicesForSlot } from "./servicePricingService.js";
 import {
   createRedemptionQuote,
   selectionKeyOf,
@@ -37,8 +38,22 @@ export const getBookingQuote = async (
     fail("INVALID_SERVICES", "One or more services are not available", 400);
   }
 
-  // Same calculation as booking creation.
-  const subtotal = services.reduce((sum, s) => sum + s.price, 0);
+  // Same calculation as booking creation: service discounts first (they need
+  // the date and start time), then loyalty points on the discounted subtotal.
+  const pricing = await priceServicesForSlot({
+    branchId: barber.currentBranchId,
+    services,
+    date,
+    startTime,
+  });
+  const subtotal = pricing.subtotal;
+  const details = (quote) => ({
+    originalSubtotal: pricing.originalSubtotal,
+    serviceDiscountAmount: pricing.serviceDiscountAmount,
+    ...quote,
+    remainingAmount: Math.round((quote.totalAmount - quote.depositAmount) * 100) / 100,
+    services: pricing.lines,
+  });
 
   if (redeemPoints > 0) {
     if (!date || !startTime) {
@@ -47,14 +62,16 @@ export const getBookingQuote = async (
     if (new Date(`${date}T${startTime}:00.000+05:00`) <= new Date()) {
       fail("START_TIME_PASSED", "This time has already passed", 400);
     }
-    return createRedemptionQuote(customerId, {
-      selection: selectionKeyOf({ barberProfileId, services, date, startTime }),
-      subtotal,
-      points: redeemPoints,
-    });
+    return details(
+      await createRedemptionQuote(customerId, {
+        selection: selectionKeyOf({ barberProfileId, services: pricing.lines, date, startTime }),
+        subtotal,
+        points: redeemPoints,
+      }),
+    );
   }
 
-  return {
+  return details({
     subtotal,
     discountAmount: 0,
     pointsToRedeem: 0,
@@ -63,5 +80,5 @@ export const getBookingQuote = async (
     currency: "PKR",
     quoteId: null,
     expiresAt: new Date(Date.now() + QUOTE_MINUTES * 60 * 1000),
-  };
+  });
 };

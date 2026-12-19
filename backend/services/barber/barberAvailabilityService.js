@@ -2,14 +2,44 @@
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberLeaveRepository from "../../repository/barberLeaveRepository.js";
 
+const toMinutes = (time) => {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+};
+
 export const addTemporaryLeave = async (userId, leaveData) => {
   const profile = await barberProfileRepository.findProfileByUserId(userId);
   if (!profile) throw new Error("PROFILE_NOT_FOUND");
 
   const { leaveDate, startTime, endTime, reason } = leaveData;
 
-  if (startTime >= endTime) {
+  if (toMinutes(startTime) >= toMinutes(endTime)) {
     throw new Error("INVALID_TIME_RANGE");
+  }
+
+  // A real calendar date, today or later (Karachi).
+  const day = new Date(`${leaveDate}T00:00:00.000Z`);
+  if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== leaveDate) {
+    throw new Error("INVALID_LEAVE_DATE");
+  }
+  const todayKarachi = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+  }).format(new Date());
+  if (leaveDate < todayKarachi) throw new Error("LEAVE_IN_PAST");
+
+  // Two leaves of the same day cannot overlap.
+  const sameDay = await barberLeaveRepository.findLeavesForProfilesOnDate(
+    [profile._id],
+    leaveDate,
+  );
+  if (
+    sameDay.some(
+      (leave) =>
+        toMinutes(leave.startTime) < toMinutes(endTime) &&
+        toMinutes(leave.endTime) > toMinutes(startTime),
+    )
+  ) {
+    throw new Error("LEAVE_OVERLAP");
   }
 
   const leavePayload = {

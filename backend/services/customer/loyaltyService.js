@@ -135,10 +135,11 @@ export const redeemablePointsOf = (balance) =>
     : 0;
 
 // An error the controllers turn into { success: false, error: { code, message } }.
-const refuse = (code, message, statusCode = 409) => {
+const refuse = (code, message, statusCode = 409, details = undefined) => {
   const error = new Error(message);
   error.code = code;
   error.statusCode = statusCode;
+  if (details) error.details = details;
   return error;
 };
 
@@ -243,7 +244,9 @@ export const checkQuoteForBooking = async (
     throw refuse("QUOTE_MISMATCH", "The discount no longer matches. Check the discount again.");
   }
   if (quote.subtotal !== subtotal) {
-    throw refuse("PRICE_CHANGED", "The price changed. Check the discount again.");
+    throw refuse("PRICE_CHANGED", "The price changed. Check the discount again.", 409, {
+      currentSubtotal: subtotal,
+    });
   }
   if (quote.selection !== selection) {
     throw refuse("QUOTE_MISMATCH", "The discount was for a different booking. Check the discount again.");

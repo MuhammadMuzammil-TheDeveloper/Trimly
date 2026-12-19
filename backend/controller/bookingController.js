@@ -43,7 +43,13 @@ const handleError = (res, error, feature) => {
     return res.status(error.statusCode).json({
       success: false,
       message: error.message,
-      ...(error.code && { error: { code: error.code, message: error.message } }),
+      ...(error.code && {
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details && { details: error.details }),
+        },
+      }),
     });
   }
 
@@ -528,7 +534,12 @@ const rescheduleFailure = (res, error) => {
       error: { code: "INTERNAL_ERROR", message: "Internal server error" },
     });
   }
-  const [status, message] = refusal;
+  const [status, fixedMessage] = refusal;
+  // The cutoff differs for off-peak bookings (the customer needs time to answer).
+  const message =
+    error.message === "TOO_LATE_TO_RESCHEDULE" && error.details?.isOffPeakBooking
+      ? `An off-peak appointment cannot be rescheduled less than ${error.details.cutoffMinutes} minutes before it starts.`
+      : fixedMessage;
   return res.status(status).json({
     success: false,
     message,

@@ -26,6 +26,10 @@ const pushData = (notice) => {
     if (notice.bookingId) data.queueId = String(notice.bookingId);
   } else if (notice.type !== "BREAK_OVER" && notice.bookingId) {
     data.bookingId = String(notice.bookingId);
+    // Lets the owner app open the right salon for a substitute request.
+    if (notice.type === "SUBSTITUTE_NEEDED" && notice.data?.branchId) {
+      data.branchId = String(notice.data.branchId);
+    }
     if (notice.type === "QUEUE_PROMOTED" && notice.data?.queueId) {
       data.queueId = String(notice.data.queueId);
     }

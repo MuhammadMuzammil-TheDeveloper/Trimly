@@ -1,3 +1,4 @@
+import { effectiveDiscountNow, priceAfterPercent } from "../booking/servicePricingService.js";
 import * as branchRepository from "../../repository/branchRepository.js";
 import { startApplication } from "./salonApplicationService.js";
 import * as salonApplicationRepository from "../../repository/salonApplicationRepository.js";
@@ -318,6 +319,7 @@ export const getBarberBookings = async (
       page: query.page,
       limit: query.limit,
       statusName: query.status || null,
+      branchId: branch._id,
     },
   );
 
@@ -453,7 +455,9 @@ export const getServicesList = async (ownerId, branchId, query = {}) => {
     },
   );
 
-  // 3. Format response
+  // 3. Format response. `discountPercentage` is the discount active right now
+  // (see serviceDiscountService); it does not decide the price of future bookings.
+  const discountNow = await effectiveDiscountNow(branch._id);
   return {
     total: result.total,
     page: result.page,
@@ -465,11 +469,8 @@ export const getServicesList = async (ownerId, branchId, query = {}) => {
       description: s.description || "",
       price: s.price,
       durationMinutes: s.durationMinutes,
-      discountPercentage: s.discountPercentage || 0,
-      finalPrice:
-        s.discountPercentage > 0
-          ? Math.round(s.price * (1 - s.discountPercentage / 100))
-          : s.price,
+      discountPercentage: discountNow(s._id),
+      finalPrice: priceAfterPercent(s.price, discountNow(s._id)),
       category: s.categoryId
         ? { _id: s.categoryId._id, name: s.categoryId.name }
         : null,
@@ -505,7 +506,6 @@ export const createService = async (ownerId, branchId, payload) => {
     description: payload.description || "",
     price: payload.price,
     durationMinutes: payload.durationMinutes,
-    discountPercentage: payload.discountPercentage || 0,
     isActive: payload.isActive !== undefined ? payload.isActive : true,
   });
 
@@ -524,13 +524,11 @@ export const createService = async (ownerId, branchId, payload) => {
     description: newService.description,
     price: newService.price,
     durationMinutes: newService.durationMinutes,
-    discountPercentage: newService.discountPercentage,
-    finalPrice:
-      newService.discountPercentage > 0
-        ? Math.round(
-            newService.price * (1 - newService.discountPercentage / 100),
-          )
-        : newService.price,
+    discountPercentage: (await effectiveDiscountNow(branch._id))(newService._id),
+    finalPrice: priceAfterPercent(
+      newService.price,
+      (await effectiveDiscountNow(branch._id))(newService._id),
+    ),
     category: {
       _id: category._id,
       name: category.name,
@@ -578,9 +576,12 @@ export const updateService = async (ownerId, branchId, serviceId, payload) => {
   }
 
   // 5. Update the service
+  // A discount can no longer be set or removed through the service itself:
+  // the old field is ignored, so it can never remove a scheduled discount.
+  const { discountPercentage: _legacyDiscount, ...updatable } = payload;
   const updatedService = await serviceRepository.updateServiceRecord(
     serviceId,
-    payload,
+    updatable,
   );
 
   // 6. Format response
@@ -590,14 +591,11 @@ export const updateService = async (ownerId, branchId, serviceId, payload) => {
     description: updatedService.description,
     price: updatedService.price,
     durationMinutes: updatedService.durationMinutes,
-    discountPercentage: updatedService.discountPercentage,
-    finalPrice:
-      updatedService.discountPercentage > 0
-        ? Math.round(
-            updatedService.price *
-              (1 - updatedService.discountPercentage / 100),
-          )
-        : updatedService.price,
+    discountPercentage: (await effectiveDiscountNow(branch._id))(updatedService._id),
+    finalPrice: priceAfterPercent(
+      updatedService.price,
+      (await effectiveDiscountNow(branch._id))(updatedService._id),
+    ),
     isActive: updatedService.isActive,
     priceChanged: priceChanged,
     message: priceChanged
@@ -710,8 +708,20 @@ export const setBarberUnavailability = async (
   const fromDate = new Date(`${payload.unavailableFrom}T00:00:00.000Z`);
   const toDate = new Date(`${payload.unavailableTo}T00:00:00.000Z`);
 
-  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+  // Must be real calendar dates (2026-02-31 is refused).
+  if (
+    Number.isNaN(fromDate.getTime()) ||
+    Number.isNaN(toDate.getTime()) ||
+    fromDate.toISOString().slice(0, 10) !== payload.unavailableFrom ||
+    toDate.toISOString().slice(0, 10) !== payload.unavailableTo
+  ) {
     throw new Error("INVALID_DATE");
+  }
+  const todayKarachi = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+  }).format(new Date());
+  if (payload.unavailableFrom < todayKarachi) {
+    throw new Error("UNAVAILABILITY_IN_PAST");
   }
   if (toDate < fromDate) {
     throw new Error("INVALID_DATE_RANGE");

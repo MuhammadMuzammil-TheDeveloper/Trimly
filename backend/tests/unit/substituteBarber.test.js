@@ -473,6 +473,7 @@ describe("no substitute assigned in time", () => {
     const notes = await noticesFor(ownerId, "SUBSTITUTE_NEEDED");
     expect(notes).toHaveLength(1);
     expect(notes[0].message).toMatch(/cancelled and refunded automatically at 11:30/);
+    expect(notes[0].data.branchId).toBe(String(branchId));
     expect((await reload(booking)).statusId.name).toBe("CONFIRMED");
   });
 

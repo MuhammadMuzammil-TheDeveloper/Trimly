@@ -219,7 +219,9 @@ const propose = async (
     ? RESCHEDULE_CUTOFF_MINUTES + RESCHEDULE_RESPONSE_MINUTES
     : RESCHEDULE_CUTOFF_MINUTES;
   if (untilStart < earliest * 60000) {
-    throw new Error("TOO_LATE_TO_RESCHEDULE");
+    const error = new Error("TOO_LATE_TO_RESCHEDULE");
+    error.details = { cutoffMinutes: earliest, isOffPeakBooking: offPeak };
+    throw error;
   }
 
   const date = newDate || currentDate;

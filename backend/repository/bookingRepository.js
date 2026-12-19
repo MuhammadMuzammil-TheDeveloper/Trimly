@@ -403,7 +403,8 @@ export const findBookingCancellationDetails = async (bookingId, customerId) => {
     .select(
       "appointmentCode bookingDate startTime endTime " +
         "statusId cancelReason totalAmount depositAmount " +
-        "subtotalAmount loyaltyDiscountAmount loyaltyPointsRedeemed " +
+        "subtotalAmount originalSubtotalAmount serviceDiscountAmount " +
+        "loyaltyDiscountAmount loyaltyPointsRedeemed " +
         "branchId barberId updatedAt",
     )
     .populate("statusId", "name type description")
@@ -778,13 +779,16 @@ export const findBookingsByBarberPaginated = async (
   barberUserId,
   options = {},
 ) => {
-  const { page = 1, limit = 10, statusName = null } = options;
+  const { page = 1, limit = 10, statusName = null, branchId = null } = options;
   const skip = (page - 1) * limit;
 
   const filter = {
     barberId: barberUserId,
     deletedAt: null,
   };
+  // A salon owner only sees the bookings made at their own salon, not the ones
+  // the barber had before moving there.
+  if (branchId) filter.branchId = branchId;
 
   // Status filter (optional)
   if (statusName) {

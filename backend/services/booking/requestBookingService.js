@@ -33,6 +33,7 @@ import {
 } from "../notification/notificationService.js";
 import { addToQueue } from "./queueService.js";
 import { withLock } from "../../utils/keyedLock.js";
+import { priceServicesForSlot } from "./servicePricingService.js";
 import {
   attachQuoteToBooking,
   checkQuoteForBooking,
@@ -141,18 +142,23 @@ const createRequest = async (customerId, payload) => {
     throw new Error("INVALID_SERVICES");
   }
 
-  let totalDuration = 0;
-  let totalAmount = 0;
-  const servicesSnapshot = services.map((s) => {
-    totalDuration += s.durationMinutes;
-    totalAmount += s.price;
-    return {
-      serviceId: s._id,
-      name: s.name,
-      price: s.price,
-      durationMinutes: s.durationMinutes,
-    };
+  // Service discounts for this exact date and start time (Karachi).
+  const pricing = await priceServicesForSlot({
+    branchId: barber.currentBranchId,
+    services,
+    date,
+    startTime,
   });
+  const totalDuration = services.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const totalAmount = pricing.subtotal;
+  const servicesSnapshot = pricing.lines.map((l) => ({
+    serviceId: l.serviceId,
+    name: l.name,
+    price: l.price,
+    originalPrice: l.originalPrice,
+    discountPercentage: l.discountPercentage,
+    durationMinutes: l.durationMinutes,
+  }));
 
   // 15-min buffer (cleanup/next-customer prep time), see config/bookingRules.js
   const totalBlockedDuration = totalDuration + BUFFER_MINUTES;
@@ -309,15 +315,33 @@ const createRequest = async (customerId, payload) => {
   // The customer pays the price after the discount; the deposit follows it.
   const chargedTotal = redemption ? redemption.totalAmount : totalAmount;
   const depositAmount = calculateDeposit(chargedTotal);
-  const loyaltyFields = redemption
-    ? {
-        subtotalAmount: totalAmount,
-        loyaltyDiscountAmount: redemption.discountAmount,
-        loyaltyPointsRedeemed: redemption.pointsToRedeem,
-        loyaltyQuoteId: redemption.quoteId,
-      }
-    : {};
+  // The customer saw a different total (a discount ended or was cancelled):
+  // nothing is created, the app asks for a fresh quote.
+  if (
+    payload.expectedTotalAmount !== undefined &&
+    payload.expectedTotalAmount !== chargedTotal
+  ) {
+    throw loyaltyRefusal(
+      "PRICE_CHANGED",
+      "The price changed. Check the price again.",
+      409,
+      { currentTotalAmount: chargedTotal, currentDepositAmount: depositAmount },
+    );
+  }
+  const loyaltyFields = {
+    originalSubtotalAmount: pricing.originalSubtotal,
+    serviceDiscountAmount: pricing.serviceDiscountAmount,
+    subtotalAmount: totalAmount,
+    ...(redemption && {
+      loyaltyDiscountAmount: redemption.discountAmount,
+      loyaltyPointsRedeemed: redemption.pointsToRedeem,
+      loyaltyQuoteId: redemption.quoteId,
+    }),
+  };
   const priceSummary = {
+    originalSubtotal: pricing.originalSubtotal,
+    serviceDiscountAmount: pricing.serviceDiscountAmount,
+    remainingAmount: Math.round((chargedTotal - depositAmount) * 100) / 100,
     subtotal: totalAmount,
     discountAmount: redemption?.discountAmount ?? 0,
     pointsToRedeem: redemption?.pointsToRedeem ?? 0,

@@ -62,6 +62,17 @@ import {
   acceptDiscountSuggestionSchema,
   ignoreDiscountSuggestionSchema,
 } from "../validation/owner/discountSuggestionValidation.js";
+import {
+  CreateServiceDiscount,
+  ListServiceDiscounts,
+  CancelServiceDiscount,
+} from "../controller/serviceDiscountController.js";
+import {
+  createServiceDiscountSchema,
+  listServiceDiscountsQuerySchema,
+  discountIdParamSchema,
+  cancelServiceDiscountSchema,
+} from "../validation/owner/serviceDiscountValidation.js";
 
 // Validations
 import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
@@ -234,5 +245,10 @@ router.put("/salon/:branchId/policy", validateParams(branchIdParamSchema), valid
 router.get("/discount-suggestions", validateQuery(listDiscountSuggestionsQuerySchema), GetDiscountSuggestions);
 router.patch("/discount-suggestions/:suggestionId/accept", validateParams(suggestionIdParamSchema), validateBody(acceptDiscountSuggestionSchema), AcceptDiscountSuggestion);
 router.patch("/discount-suggestions/:suggestionId/ignore", validateParams(suggestionIdParamSchema), validateBody(ignoreDiscountSuggestionSchema), IgnoreDiscountSuggestion);
+
+// Date and time specific service discounts (manual and from suggestions)
+router.post("/discounts", validateBody(createServiceDiscountSchema), CreateServiceDiscount);
+router.get("/discounts", validateQuery(listServiceDiscountsQuerySchema), ListServiceDiscounts);
+router.patch("/discounts/:discountId/cancel", validateParams(discountIdParamSchema), validateBody(cancelServiceDiscountSchema), CancelServiceDiscount);
 
 export default router;

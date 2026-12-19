@@ -1,7 +1,10 @@
 import * as branchRepository from "../../repository/branchRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
-import * as serviceRepository from "../../repository/serviceRepository.js";
+import * as serviceDiscountRepository from "../../repository/serviceDiscountRepository.js";
+import { createDiscountRecord, normalizeWindow } from "./serviceDiscountService.js";
+import { matchingPercent } from "../booking/servicePricingService.js";
+import { clockToMinutes } from "../../utils/karachiTime.js";
 import * as suggestionRepository from "../../repository/discountSuggestionRepository.js";
 import { findStatusesByNameArray } from "../../repository/statusRepository.js";
 import { isBranchApproved } from "../../config/branchVisibility.js";
@@ -46,6 +49,7 @@ const toView = (s) => ({
   status: s.status,
   reason: `Only ${s.occupancyPercent}% of the barbers' time is booked on ${s.date}. A ${s.suggestedDiscountPercent}% discount can fill the empty slots.`,
   ...(s.appliedServices?.length && { appliedServices: s.appliedServices }),
+  ...(s.discountId && { discountId: s.discountId, startTime: s.startTime, endTime: s.endTime }),
 });
 
 // Working minutes of all available barbers of the salon, per weekday.
@@ -117,8 +121,13 @@ export const getDiscountSuggestions = async (ownerId, branchId, days = DEFAULT_D
     if (current && current.status !== SUGGESTION_STATUS.PENDING) {
       result.push(toView(current)); // already decided: keep the owner's answer
     } else if (!isLow) {
+      // Only a still pending suggestion is expired: a decision made meanwhile wins.
       if (current) {
-        await suggestionRepository.updateSuggestion(current._id, { status: SUGGESTION_STATUS.EXPIRED });
+        await suggestionRepository.updateSuggestion(
+          current._id,
+          { status: SUGGESTION_STATUS.EXPIRED },
+          SUGGESTION_STATUS.PENDING,
+        );
       }
     } else {
       const data = {
@@ -127,9 +136,24 @@ export const getDiscountSuggestions = async (ownerId, branchId, days = DEFAULT_D
         capacityMinutes: day.capacityMinutes,
         suggestedDiscountPercent: suggestedPercentFor(day.occupancyPercent),
       };
-      const saved = current
-        ? await suggestionRepository.updateSuggestion(current._id, { ...data, status: SUGGESTION_STATUS.PENDING })
-        : await suggestionRepository.createSuggestion({ branchId, date: day.date, ...data });
+      let saved;
+      if (current) {
+        // Refresh only if nobody decided it in the meantime.
+        saved =
+          (await suggestionRepository.updateSuggestion(
+            current._id,
+            { ...data, status: SUGGESTION_STATUS.PENDING },
+            SUGGESTION_STATUS.PENDING,
+          )) ?? (await suggestionRepository.findSuggestionById(current._id, branchId));
+      } else {
+        try {
+          saved = await suggestionRepository.createSuggestion({ branchId, date: day.date, ...data });
+        } catch (error) {
+          if (error.code !== 11000) throw error;
+          // A parallel refresh created it first.
+          [saved] = await suggestionRepository.findSuggestionsByBranchAndDates(branchId, [day.date]);
+        }
+      }
       result.push(toView(saved));
     }
   }
@@ -151,7 +175,11 @@ const loadPendingSuggestion = async (branchId, suggestionId) => {
   return suggestion;
 };
 
-export const acceptDiscountSuggestion = async (ownerId, suggestionId, { branchId, serviceIds, discountPercentage }) => {
+export const acceptDiscountSuggestion = async (
+  ownerId,
+  suggestionId,
+  { branchId, serviceIds, discountPercentage, startTime, endTime },
+) => {
   await verifyBranchOwnership(ownerId, branchId);
   const suggestion = await loadPendingSuggestion(branchId, suggestionId);
 
@@ -162,23 +190,55 @@ export const acceptDiscountSuggestion = async (ownerId, suggestionId, { branchId
   if (!chosen.length || chosen.some((s) => !s)) throw new Error("INVALID_SERVICE");
 
   const percent = discountPercentage ?? suggestion.suggestedDiscountPercent;
-  const appliedServices = [];
-  for (const service of chosen) {
-    await serviceRepository.updateServiceRecord(service._id, { discountPercentage: percent });
-    appliedServices.push({
-      serviceId: service._id,
-      previousDiscountPercent: service.discountPercentage || 0,
-      discountPercent: percent,
-    });
-  }
+  // Checked before anything is claimed, so a bad window changes nothing.
+  const window = normalizeWindow({ date: suggestion.date, startTime, endTime });
 
-  const saved = await suggestionRepository.updateSuggestion(
+  // What each service already had in this window (highest wins, so this is
+  // only for the owner to see).
+  const existing = await serviceDiscountRepository.findActiveByBranchDate(branchId, suggestion.date);
+  const windowStart = clockToMinutes(window.startTime);
+  const appliedServices = chosen.map((service) => ({
+    serviceId: service._id,
+    previousDiscountPercent: matchingPercent(existing, service._id, windowStart),
+    discountPercent: percent,
+  }));
+
+  // Claim the suggestion first. Only one of Accept and Ignore can win; the
+  // loser gets SUGGESTION_ALREADY_DECIDED and nothing else is changed.
+  const claimed = await suggestionRepository.updateSuggestion(
     suggestion._id,
-    { status: SUGGESTION_STATUS.ACCEPTED, decidedAt: new Date(), appliedServices },
+    { status: SUGGESTION_STATUS.ACCEPTED, decidedAt: new Date(), ...window },
     SUGGESTION_STATUS.PENDING,
   );
-  if (!saved) throw new Error("SUGGESTION_ALREADY_DECIDED");
-  return toView(saved);
+  if (!claimed) throw new Error("SUGGESTION_ALREADY_DECIDED");
+
+  let discount;
+  try {
+    discount = await createDiscountRecord({
+      branchId,
+      serviceIds: serviceIds ? chosen.map((s) => s._id) : [],
+      date: suggestion.date,
+      ...window,
+      percent,
+      source: "SUGGESTION",
+      suggestionId: suggestion._id,
+      createdBy: ownerId,
+    });
+    const saved = await suggestionRepository.updateSuggestion(suggestion._id, {
+      discountId: discount._id,
+      appliedServices,
+    });
+    return toView(saved);
+  } catch (error) {
+    // The discount was not fully created: undo the claim so the owner can retry.
+    if (discount) await serviceDiscountRepository.deleteDiscount(discount._id);
+    await suggestionRepository.updateSuggestion(
+      suggestion._id,
+      { status: SUGGESTION_STATUS.PENDING, decidedAt: null, discountId: null, startTime: null, endTime: null, appliedServices: [] },
+      SUGGESTION_STATUS.ACCEPTED,
+    );
+    throw error;
+  }
 };
 
 export const ignoreDiscountSuggestion = async (ownerId, suggestionId, { branchId }) => {

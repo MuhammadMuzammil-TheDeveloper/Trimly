@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { scheduleDaysRule } from "../schedule/scheduleDaysRule.js";
 
 const branchIdRule = Joi.string()
   .regex(/^[0-9a-fA-F]{24}$/)
@@ -67,6 +68,7 @@ export const barberBookingsQuerySchema = Joi.object({
 });
 
 export const ownerEditScheduleSchema = Joi.object({
+  branchId: branchIdRule,
   schedule: Joi.array()
     .items(
       Joi.object({
@@ -97,10 +99,12 @@ export const ownerEditScheduleSchema = Joi.object({
       }),
     )
     .min(1)
+    .custom(scheduleDaysRule)
     .required(),
 });
 
 export const setBarberUnavailabilitySchema = Joi.object({
+  branchId: branchIdRule,
   isUnavailable: Joi.boolean().required().messages({
     "any.required": "isUnavailable is required",
     "boolean.base": "isUnavailable must be a boolean",

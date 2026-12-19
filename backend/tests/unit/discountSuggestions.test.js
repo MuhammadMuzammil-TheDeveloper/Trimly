@@ -7,6 +7,7 @@ import Branch from "../../model/branchModel.js";
 import BarberProfile from "../../model/barberProfileModel.js";
 import BarberSchedule from "../../model/barberScheduleModel.js";
 import Service from "../../model/serviceModel.js";
+import ServiceDiscount from "../../model/serviceDiscountModel.js";
 import {
   getDiscountSuggestions,
   acceptDiscountSuggestion,
@@ -97,10 +98,16 @@ describe("off-peak discount suggestions (P4-39)", () => {
     const accepted = await acceptDiscountSuggestion(owner, String(first.suggestionId), { branchId: branch });
     expect(accepted.status).toBe("ACCEPTED");
     expect(accepted.appliedServices).toHaveLength(2);
-    expect(accepted.appliedServices[0]).toMatchObject({ previousDiscountPercent: 5, discountPercent: 20 });
+    expect(accepted.appliedServices[0]).toMatchObject({ previousDiscountPercent: 0, discountPercent: 20 });
 
-    const stored = await Service.find({ _id: { $in: services } }).lean();
-    expect(stored.map((s) => s.discountPercentage)).toEqual([20, 20]);
+    // The discount is a dated record, not a change on the services.
+    const [discount] = await ServiceDiscount.find({}).lean();
+    expect(discount).toMatchObject({
+      appliesToAll: true, percent: 20, source: "SUGGESTION", date: first.date,
+      startTime: "00:00", endTime: "24:00", status: "ACTIVE",
+    });
+    expect(accepted).toMatchObject({ discountId: discount._id, startTime: "00:00", endTime: "24:00" });
+    expect((await Service.find({ _id: services[0] }).lean())[0].discountPercentage).toBe(5);
 
     await expect(
       acceptDiscountSuggestion(owner, String(first.suggestionId), { branchId: branch }),
@@ -116,8 +123,10 @@ describe("off-peak discount suggestions (P4-39)", () => {
     await acceptDiscountSuggestion(owner, String(suggestions[0].suggestionId), {
       branchId: branch, serviceIds: [String(services[1])], discountPercentage: 12,
     });
-    const stored = await Service.find({ _id: { $in: services } }).sort({ name: 1 }).lean();
-    expect(stored.map((s) => s.discountPercentage)).toEqual([5, 12]);
+    const [discount] = await ServiceDiscount.find({}).lean();
+    expect(discount).toMatchObject({ appliesToAll: false, percent: 12 });
+    expect(discount.serviceIds.map(String)).toEqual([String(services[1])]);
+    expect(await ServiceDiscount.countDocuments({})).toBe(1);
   });
 
   it("owner can ignore and nothing changes", async () => {

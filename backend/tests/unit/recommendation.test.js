@@ -7,6 +7,7 @@ import Branch from "../../model/branchModel.js";
 import BarberProfile from "../../model/barberProfileModel.js";
 import Category from "../../model/categoryModel.js";
 import Service from "../../model/serviceModel.js";
+import ServiceDiscount from "../../model/serviceDiscountModel.js";
 import Booking from "../../model/bookingModel.js";
 import Review from "../../model/reviewModel.js";
 import Status from "../../model/statusModel.js";
@@ -169,7 +170,15 @@ beforeEach(async () => {
     });
   const haircutA = await mkService(salonA, catHair, "Haircut", 1000);
   const beardA = await mkService(salonA, catHair, "Beard Trim", 500);
-  const haircutB = await mkService(salonB, catHair, "Haircut", 800, 20);
+  const haircutB = await mkService(salonB, catHair, "Haircut", 800);
+  // 20% off today (a dated discount; the old permanent field no longer counts).
+  await ServiceDiscount.create({
+    branchId: salonB._id,
+    serviceIds: [haircutB._id],
+    date: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date()),
+    percent: 20,
+    source: "MANUAL",
+  });
   const facialB = await mkService(salonB, catFace, "Facial", 1500);
   const haircutNew = await mkService(salonNew, catHair, "Haircut", 700);
   await mkService(salonRejected, catHair, "Rejected Haircut", 700);

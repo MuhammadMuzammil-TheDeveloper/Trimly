@@ -73,4 +73,9 @@ describe("no-show risk score (P4-38)", () => {
     const [row] = await attachRisk([{ _id: id(), customerId: { _id: customers.risky } }]);
     expect(row).toMatchObject({ riskScore: score("risky"), riskLevel: "HIGH" });
   });
+
+  it("returns null, not 0 / LOW, when no risk could be calculated", async () => {
+    const [row] = await attachRisk([{ _id: id(), customerId: null }]);
+    expect(row).toMatchObject({ riskScore: null, riskLevel: null, riskFactors: null });
+  });
 });

@@ -8,6 +8,9 @@ const ERRORS = {
   SUGGESTION_ALREADY_DECIDED: [409, "This suggestion was already accepted, ignored or expired"],
   SUGGESTION_EXPIRED: [409, "This suggestion is for a day that has already started"],
   INVALID_SERVICE: [400, "One or more services do not belong to this salon"],
+  INVALID_TIME_WINDOW: [400, "The end time must be after the start time"],
+  DISCOUNT_IN_PAST: [400, "A discount cannot be for a time that has already passed"],
+  DISCOUNT_INVALID_DATE: [400, "The date is not a valid date"],
 };
 
 const fail = (res, error) => {

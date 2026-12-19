@@ -21,6 +21,16 @@ const reasonFor = (density, date) => {
   return `${word[density.level]}: booked on ${density.busyWeeks} of the last ${density.weeksChecked} ${day}s.`;
 };
 
+// The services the customer picked, as a list (the query allows one id, a
+// comma separated list, or an array).
+const selectedServiceIds = ({ serviceId, serviceIds }) => {
+  if (Array.isArray(serviceIds)) return serviceIds.map(String);
+  if (typeof serviceIds === "string" && serviceIds.trim()) {
+    return serviceIds.split(",").map((id) => id.trim());
+  }
+  return serviceId ? [String(serviceId)] : [];
+};
+
 // Query is validated by suggestedSlotsQuerySchema.
 export const getSuggestedSlots = async (barberId, query = {}) => {
   const { date, serviceId, serviceIds, preferredTime, limit = 5 } = query;
@@ -70,6 +80,7 @@ export const getSuggestedSlots = async (barberId, query = {}) => {
   return {
     barberId,
     serviceId: serviceId ?? null,
+    serviceIds: selectedServiceIds({ serviceId, serviceIds }),
     date,
     preferredTime: preferredTime ?? null,
     durationMinutes: availability.serviceDurationMinutes ?? null,

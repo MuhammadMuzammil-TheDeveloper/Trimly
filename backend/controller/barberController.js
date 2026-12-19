@@ -48,6 +48,25 @@ export const AddLeave = async (req, res) => {
         success: false,
         error: { code: error.message, message: "Profile not found" },
       });
+    if (["INVALID_LEAVE_DATE", "LEAVE_IN_PAST"].includes(error.message))
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: error.message,
+          message:
+            error.message === "LEAVE_IN_PAST"
+              ? "Leave cannot be added for a past date"
+              : "Leave date is not a valid date",
+        },
+      });
+    if (error.message === "LEAVE_OVERLAP")
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: error.message,
+          message: "You already have a leave that overlaps this time",
+        },
+      });
     if (error.message === "INVALID_TIME_RANGE")
       return res.status(400).json({
         success: false,

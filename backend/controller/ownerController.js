@@ -77,6 +77,12 @@ export const SetBarberSchedule = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message === "BRANCH_NOT_APPROVED") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    }
     if (error.message === "UNAUTHORIZED")
       return res.status(403).json({
         success: false,
@@ -340,6 +346,12 @@ export const OwnerEditBarberSchedule = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message === "BRANCH_NOT_APPROVED") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    }
     if (error.message === "BRANCH_NOT_FOUND") {
       return res.status(404).json({
         success: false,
@@ -700,6 +712,12 @@ export const SetBarberUnavailability = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message === "BRANCH_NOT_APPROVED") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    }
     if (error.message === "BRANCH_NOT_FOUND") {
       return res.status(404).json({
         success: false,
@@ -721,6 +739,15 @@ export const SetBarberUnavailability = async (req, res) => {
         error: {
           code: "FORBIDDEN",
           message: "This barber does not belong to your salon",
+        },
+      });
+    }
+    if (error.message === "UNAVAILABILITY_IN_PAST") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: error.message,
+          message: "The unavailability cannot start in the past",
         },
       });
     }
@@ -752,6 +779,7 @@ const SUBSTITUTE_ERRORS = {
   UNAUTHORIZED: [403, "This barber does not belong to your salon"],
   INVALID_STATE: [409, "This booking can no longer be changed"],
   ALREADY_STARTED: [409, "The appointment has already started"],
+  BRANCH_NOT_APPROVED: [403, "This salon is not approved yet"],
   SAME_BARBER: [409, "The booking is already with this barber"],
   SUBSTITUTE_BARBER_UNAVAILABLE: [409, "This barber cannot take the booking"],
   SUBSTITUTE_SLOT_CONFLICT: [409, "This barber already has a booking at that time"],

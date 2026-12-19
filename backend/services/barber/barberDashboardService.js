@@ -107,8 +107,9 @@ export const getBarberDailyTimeline = async (barberUserId, dateString) => {
         customerPhoto: b.customerId?.profilePhoto || null,
         services: b.services.map((s) => s.name).join(", "),
         endTime: b.endTime,
-        riskScore: risks.get(String(b.customerId?._id))?.score ?? 0,
-        riskLevel: risks.get(String(b.customerId?._id))?.level ?? "LOW",
+        riskScore: risks.get(String(b.customerId?._id))?.score ?? null,
+        riskLevel: risks.get(String(b.customerId?._id))?.level ?? null,
+        riskFactors: risks.get(String(b.customerId?._id))?.factors ?? null,
       }),
     })),
     ...sortedLeaves.map((l) => ({

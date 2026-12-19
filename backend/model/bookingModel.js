@@ -81,7 +81,11 @@ const bookingSchema = new mongoose.Schema(
           ref: "Service",
         },
         name: String,
+        // The price the customer pays for this service (after a service discount).
         price: Number,
+        // Phase 14: the list price and the discount that was applied.
+        originalPrice: Number,
+        discountPercentage: Number,
         durationMinutes: Number,
       },
     ],
@@ -118,6 +122,10 @@ const bookingSchema = new mongoose.Schema(
       default: null,
       trim: true,
     },
+    // Service discount (phase 14): list price of all services, the discount
+    // taken off, and subtotalAmount = the price after it (before loyalty points).
+    originalSubtotalAmount: { type: Number, default: null },
+    serviceDiscountAmount: { type: Number, default: 0 },
     // Loyalty redemption (phase 13). totalAmount is the price after the
     // discount; subtotalAmount is the price before it. The points are taken
     // from the customer when the deposit is paid.

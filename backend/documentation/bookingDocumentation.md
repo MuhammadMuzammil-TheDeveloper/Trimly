@@ -550,6 +550,17 @@ Not covered: notifications to salon owners (none exist yet), a barber reminder b
 
 ---
 
+### 8A.6 Owner notification, off-peak reschedule and unapproved salon (19 Dec 2026)
+
+| Change | Detail |
+| --- | --- |
+| `SUBSTITUTE_NEEDED` carries the salon | `data.branchId` is in the notification, and the Expo push payload has `branchId` next to `bookingId`, so the owner app can open the right salon. No text, price or code is added to the push. |
+| Barber booking details | `GET /api/barber/booking-requests/:bookingId` now has `isOffPeakBooking` (true or false). |
+| Off-peak reschedule cutoff | A regular booking needs 60 minutes before the start, an off-peak booking 65 (the customer needs time to answer). `TOO_LATE_TO_RESCHEDULE` keeps its code and status 400, and now has `error.details: { cutoffMinutes, isOffPeakBooking }`. The message of an off-peak refusal says "less than 65 minutes". |
+| Unapproved salon | Substitute list, substitute options, substitute, owner cancel, schedule set/edit and unavailability answer `403 BRANCH_NOT_APPROVED` instead of 500. |
+
+Tests: `substituteBarber.test.js`, `rescheduleBooking.test.js`, `backendHandoverFixes.test.js`.
+
 ## 9. API reference
 
 Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and discovery). All routes require authentication.

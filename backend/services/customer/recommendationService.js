@@ -1,3 +1,4 @@
+import { withEffectiveDiscounts } from "../booking/servicePricingService.js";
 import mongoose from "mongoose";
 import * as recommendationRepository from "../../repository/recommendationRepository.js";
 import {
@@ -692,10 +693,13 @@ export const getRecommendedBarbers = async (userId, filters = {}) => {
 export const getRecommendedServices = async (userId, filters = {}) => {
   const ctx = await buildContext(userId);
   const branches = await loadBranches(ctx, filters.branchId);
-  const services = await recommendationRepository.findCandidateServices({
-    branchIds: branches.map((b) => b._id),
-    categoryId: filters.categoryId,
-  });
+  // `discountPercentage` is the discount active right now.
+  const services = await withEffectiveDiscounts(
+    await recommendationRepository.findCandidateServices({
+      branchIds: branches.map((b) => b._id),
+      categoryId: filters.categoryId,
+    }),
+  );
 
   return {
     meta: buildMeta(ctx),
@@ -714,10 +718,11 @@ export const getAllRecommendations = async (userId, filters = {}) => {
   const branches = await loadBranches(ctx);
   const branchIds = branches.map((b) => b._id);
 
-  const [profiles, services] = await Promise.all([
+  const [profiles, candidateServices] = await Promise.all([
     recommendationRepository.findCandidateBarberProfiles(branchIds),
     recommendationRepository.findCandidateServices({ branchIds }),
   ]);
+  const services = await withEffectiveDiscounts(candidateServices);
 
   const branchMap = asMap(branches);
   const barbers = await recommendBarbers(profiles, branchMap, ctx, limit);

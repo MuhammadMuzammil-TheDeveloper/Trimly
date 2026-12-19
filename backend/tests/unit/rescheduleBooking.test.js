@@ -530,9 +530,10 @@ describe("barber reschedule", () => {
         startTime: "11:03",
         endTime: "11:48",
       });
-      await expect(propose(tooClose, { newStartTime: "16:00" })).rejects.toThrow(
-        "TOO_LATE_TO_RESCHEDULE",
-      );
+      await expect(propose(tooClose, { newStartTime: "16:00" })).rejects.toMatchObject({
+        message: "TOO_LATE_TO_RESCHEDULE",
+        details: { cutoffMinutes: 65, isOffPeakBooking: true },
+      });
 
       // The same time is fine for a working-hours booking (only 60 minutes needed; here 64 minutes away).
       const regular = await makeBooking({
