@@ -2,6 +2,7 @@ import api from './api';
 import useAuthStore from '../store/useAuthStore';
 import useOwnerSalonStore, { activeSalonId } from '../store/useOwnerSalonStore';
 import { accountOf, idOf } from '../utils/bookingUtils';
+import { isOperatingSalon } from '../utils/salonApplication';
 
 const valid = id => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
 const check = (ok, message = 'Unexpected staff response. Refresh and try again.') => {
@@ -65,11 +66,81 @@ async function request(scope, method, path, fields, verify) {
 const sameTime = (a, b) => a.bookingId === b.bookingId && a.bookingDate === b.bookingDate &&
   a.startTime === b.startTime && a.endTime === b.endTime;
 
+const validUpcoming = row => Array.isArray(row?.bookings) && row.count === row.bookings.length &&
+  row.bookings.every(b => valid(b?.bookingId) && Number.isFinite(Date.parse(b.bookingDate)) && b.startTime && b.endTime &&
+    ['CONFIRMED', 'PENDING_BARBER_APPROVAL'].includes(b.status));
+
 // Both schedule validators currently reject the branchId read by the controller.
 // Keep the existing editor dormant until the server accepts branch-scoped writes.
 export const scheduleEditing = false;
 
 const ownerStaffService = {
+  // Which of the owner's salons still lists this booking as needing a substitute. A notice
+  // names only the booking, so each operating salon is asked in turn. Null means every salon
+  // answered and none lists it; anything less is an error. The search belongs to the session
+  // that started it: a refreshed token may continue, a logout or account change may not.
+  async locateSubstitute(bookingId, stillOpen = () => true) {
+    pathId(bookingId);
+    const owner = accountOf(useAuthStore.getState());
+    const signedIn = (state = useAuthStore.getState()) => Boolean(owner && state.isAuthenticated &&
+      state.token && accountOf(state) === owner && state.user?.roles?.includes('SALON_OWNER'));
+    let ended = !signedIn();
+    const stopWatching = useAuthStore.subscribe?.(state => { if (!signedIn(state)) ended = true; });
+    const proceed = () => {
+      check(!ended && signedIn(), 'Account changed.');
+      check(stillOpen(), 'This search was replaced.');
+    };
+    const loadSalons = async () => {
+      await useOwnerSalonStore.getState().load();
+      proceed();
+    };
+    const permitted = () => {
+      const list = useOwnerSalonStore.getState();
+      check(list.loaded, list.error || 'Your salons could not be loaded.');
+      return list.salons.filter(row => valid(idOf(row)) && (!row.approvalStatus || isOperatingSalon(row))).map(idOf);
+    };
+    const answered = new Set();
+    const failed = new Map();
+    const search = async () => {
+      for (const branchId of permitted()) {
+        if (answered.has(branchId) || failed.has(branchId)) continue;
+        proceed();
+        try {
+          const response = await api.get('/api/owner/bookings/needs-substitute', {
+            headers: { Authorization: 'Bearer ' + useAuthStore.getState().token }, params: { branchId },
+          });
+          proceed();
+          check(response?.data?.success === true && validUpcoming(response.data.data));
+          answered.add(branchId);
+          if (response.data.data.bookings.some(row => row.bookingId === bookingId)) return branchId;
+        } catch (error) {
+          proceed();
+          // Offline: the other salons would only time out as well.
+          if (error?.isAxiosError && !error.response) throw error;
+          failed.set(branchId, error);
+        }
+      }
+      return null;
+    };
+    try {
+      proceed();
+      const preloaded = useOwnerSalonStore.getState().loaded;
+      if (!preloaded) await loadSalons();
+      let found = await search();
+      // The list in memory may predate a newly approved or removed salon.
+      if (!found && preloaded) {
+        await loadSalons();
+        found = await search();
+      }
+      if (found) return found;
+      const unanswered = permitted().find(branchId => failed.has(branchId));
+      if (unanswered) throw failed.get(unanswered);
+      return null;
+    } finally {
+      stopWatching?.();
+    }
+  },
+
   saveSchedule(scope, profileId, schedule, existing) {
     check(scheduleEditing, 'Schedule editing is unavailable.');
     return request(scope, existing ? 'put' : 'post', 'barbers/' + pathId(profileId) + '/schedule', { schedule },
@@ -113,9 +184,7 @@ const ownerStaffService = {
   async upcoming(scope, profileId) {
     const params = profileId == null ? {} : { barberProfileId: pathId(profileId) };
     const result = await request(scope, 'get', 'bookings/needs-substitute', params,
-      row => Array.isArray(row.bookings) && row.count === row.bookings.length &&
-        row.bookings.every(b => valid(b?.bookingId) && Number.isFinite(Date.parse(b.bookingDate)) && b.startTime && b.endTime &&
-          ['CONFIRMED', 'PENDING_BARBER_APPROVAL'].includes(b.status)));
+      validUpcoming);
     return result.bookings.map(b => ({
       bookingId: b.bookingId, status: b.status, bookingDate: b.bookingDate, startTime: b.startTime,
       endTime: b.endTime, depositAmount: b.depositAmount, customerName: b.customer?.name,

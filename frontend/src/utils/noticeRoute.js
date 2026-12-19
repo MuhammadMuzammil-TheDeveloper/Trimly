@@ -7,6 +7,8 @@ const bookingEvents = [
   // The salon or the barber changed or ended the appointment.
   'BOOKING_SUBSTITUTED', 'BOOKING_CANCELLED_BY_SALON', 'RESCHEDULE_ACCEPTED', 'RESCHEDULE_REJECTED',
 ];
+// Owner notices that need the owner to act on one booking.
+const ownerActions = ['SUBSTITUTE_NEEDED'];
 const barberRequests = ['OFF_PEAK_REQUEST', 'BOOKING_REQUEST', 'NEW_BOOKING_REQUEST', 'BOOKING_PENDING'];
 // Booking changes that still belong to this barber. BOOKING_REASSIGNED is left out on purpose:
 // the booking has moved to another barber, so the barber's own detail route would not find it.
@@ -72,7 +74,12 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
       ? ['Barber', { screen: 'BookingRequestDetails', initial: false, params: target }]
       : ['Barber', { screen: 'Notifications', initial: false }];
   }
-  if (role === 'SALON_OWNER') return inboxRoute(role);
+  // The notice names the booking but not the salon; the inbox finds the salon before opening it.
+  if (role === 'SALON_OWNER') {
+    return validBooking && ownerActions.includes(data.type)
+      ? ['Owner', { screen: 'Notifications', initial: false, params: { ownerBooking: { ...target, type: data.type } } }]
+      : inboxRoute(role);
+  }
   if (role !== 'CUSTOMER') return null;
   return isBooking
     ? ['Customer', { screen: 'Notifications', initial: false, params: { appointment: target } }]

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, View, Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StyleSheet, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,13 @@ import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
 
 import { actionError, customerAction, paymentOpen, proposalOf } from '../../../services/appointmentActions';
+import CancelBooking from '../../Customer/Bookings/CancelBooking';
+import { statusOf } from '../../../utils/responseUtils';
+import staff from '../../../services/ownerStaffService';
+import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonStore';
+
+// Push destinations already started. A remounted inbox must not replay one.
+const startedTargets = new WeakSet();
 
 function AppointmentActions({ booking, account, navigation, refresh }) {
   const [now, setNow] = useState(Date.now());
@@ -55,6 +62,16 @@ function AppointmentActions({ booking, account, navigation, refresh }) {
     }}>
       <Text style={styles.actionText}>Pay PKR {booking.depositAmount} deposit ({Math.ceil((Date.parse(booking.holdExpiresAt) - now) / 1000)}s left)</Text>
     </TouchableOpacity>
+  );
+  // A paid, waiting appointment can be cancelled here. The server preview says whether
+  // the deposit is kept or refunded, including after the salon changed the barber.
+  if (!proposal && statusOf(booking) === 'CONFIRMED') return (
+    <View>
+      {!!booking.substitutedAt && (
+        <Text style={styles.message}>Your salon changed your barber. Review the cancellation terms to check whether your deposit qualifies for a refund.</Text>
+      )}
+      <CancelBooking bookingId={booking._id || booking.bookingId} account={account} onChanged={refresh} />
+    </View>
   );
   if (!proposal) return <TouchableOpacity onPress={refresh} style={{ paddingVertical: 10 }}>
     <Text style={styles.link}>Refresh appointment</Text>
@@ -103,6 +120,77 @@ const NotificationsScreen = ({ navigation, route }) => {
   const [detail, setDetail] = useState(null);
   const [booking, setBooking] = useState(null);
   const fromPush = route?.params?.appointment;
+  const ownerTarget = route?.params?.ownerBooking;
+  const [ownerNote, setOwnerNote] = useState(null);
+  const [handledNotice, setHandledNotice] = useState(null);
+  const ownerRun = useRef(null);
+
+  const stopOwnerSearch = useCallback(() => {
+    ownerRun.current = null;
+    setOwnerNote(null);
+  }, []);
+
+  // A substitute notice names the booking only. Find its salon, select it, then open the list.
+  // The newest notice wins; leaving the screen, Close or another account abandons the search.
+  const openOwnerBooking = async target => {
+    const signedIn = () => {
+      const state = useAuthStore.getState();
+      return Boolean(state.isAuthenticated && state.token && accountId(state.user) === target.account &&
+        state.user.roles?.includes('SALON_OWNER'));
+    };
+    if (!target || !validId(target.bookingId) || !signedIn()) return;
+    const key = JSON.stringify([target.bookingId, target.notificationId, target.sentAt]);
+    if (ownerRun.current?.key === key) return;
+    const run = { key };
+    ownerRun.current = run;
+    const live = () => ownerRun.current === run && signedIn();
+    setTarget(null);
+    setOwnerNote({ text: 'Finding the booking...' });
+    try {
+      const branchId = await staff.locateSubstitute(target.bookingId, live);
+      if (!live() || !navigation.isFocused()) return;
+      if (branchId) {
+        useOwnerSalonStore.getState().select(branchId);
+        if (activeSalonId(useOwnerSalonStore.getState()) !== branchId) throw new Error('Salon unavailable');
+        setOwnerNote(null);
+        navigation.navigate('OwnerBarberBookings', { scope: { ownerId: target.account, branchId }, focus: target.bookingId });
+        if (navigation.isFocused()) throw new Error('Booking screen unavailable');
+      } else {
+        setOwnerNote({ text: 'This booking is no longer listed as needing a substitute.' });
+      }
+      setHandledNotice(target);
+    } catch {
+      if (live()) {
+        setOwnerNote({ text: 'We could not confirm whether this booking still needs a substitute. Check your connection and try again.', retry: target });
+      }
+    } finally {
+      if (ownerRun.current === run) {
+        ownerRun.current = null;
+        if (!signedIn()) setOwnerNote(null);
+      }
+    }
+  };
+
+  useEffect(() => navigation.addListener('blur', stopOwnerSearch), [navigation, stopOwnerSearch]);
+  useEffect(() => stopOwnerSearch, [account, stopOwnerSearch]);
+
+  useEffect(() => {
+    if (!ownerTarget || startedTargets.has(ownerTarget)) return;
+    startedTargets.add(ownerTarget);
+    navigation.setParams({ ownerBooking: undefined });
+    openOwnerBooking(ownerTarget);
+  }, [ownerTarget]);
+
+  // Only the exact notice that was opened is marked. A push can be handled before its row loads.
+  useEffect(() => {
+    if (!handledNotice || handledNotice.account !== account || !validId(handledNotice.notificationId)) return;
+    const row = notifications.find(item => item._id === handledNotice.notificationId);
+    if (!row || row.userId !== account || row.type !== handledNotice.type ||
+        (row.bookingId?._id || row.bookingId) !== handledNotice.bookingId ||
+        (handledNotice.sentAt && Date.parse(row.sentAt) !== Date.parse(handledNotice.sentAt))) return;
+    setHandledNotice(null);
+    if (!row.isRead) markAsRead(row._id);
+  }, [handledNotice, account, notifications, markAsRead]);
 
   useEffect(() => {
     if (!fromPush) return;
@@ -180,6 +268,11 @@ const NotificationsScreen = ({ navigation, route }) => {
     const destination = routeOrInbox(item, user?.roles, accountId(user));
     if (!destination) return;
     const [root, params] = destination;
+    if (params.params?.ownerBooking) {
+      openOwnerBooking(params.params.ownerBooking);
+      return;
+    }
+    stopOwnerSearch();
     if (params.params?.appointment) {
       setDetail(null);
       setTarget(params.params.appointment);
@@ -294,6 +387,21 @@ const NotificationsScreen = ({ navigation, route }) => {
       </View>
 
       <View style={styles.body}>
+        {!!ownerNote && (
+          <View style={[styles.card, styles.unreadCard]}>
+            <View style={styles.flex}>
+              <Text style={styles.message}>{ownerNote.text}</Text>
+              {!!ownerNote.retry && (
+                <TouchableOpacity onPress={() => openOwnerBooking(ownerNote.retry)} style={{ paddingVertical: 10 }}>
+                  <Text style={styles.link}>Try again</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            <TouchableOpacity onPress={stopOwnerSearch} hitSlop={10}>
+              <Text style={styles.link}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        )}
         {target && target.account === account && (
           <View style={[styles.card, styles.unreadCard]}>
             <View style={{ flex: 1, maxHeight: 300 }}>
