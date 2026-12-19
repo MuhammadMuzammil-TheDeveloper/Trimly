@@ -108,6 +108,16 @@ const bookingService = {
     return data;
   },
 
+  // P4-37: free slots for this selection, least busy first (server ranking)
+  getSuggestedSlots: async (barberId, date, serviceIds, token, limit = 5) => {
+    const response = await api.get(`/api/customer/barbers/${barberId}/suggested-slots`, {
+      params: { date, serviceIds: serializeServiceIds(serviceIds), limit },
+      ...getAuthConfig(token),
+    });
+    if (response.data?.success !== true || !response.data.data) throw new Error('Could not load suggested times.');
+    return response.data.data;
+  },
+
   // Recommended barbers grouped by availability; narrowed to one salon
   getRecommendedBarbers: async (branchId, token) => {
     const response = await api.get('/api/customer/me/recommended-barbers', {
