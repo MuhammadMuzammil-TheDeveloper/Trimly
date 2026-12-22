@@ -192,7 +192,7 @@ for (const [action, input, allowed, reply, early] of ACTS) {
   });
 }
 
-test('a proposal at exactly one hour is sent, and the server still decides an off-peak cutoff', async () => {
+test('a proposal at exactly one hour is sent for a regular booking', async () => {
   const row = { date: '2026-12-18', startTime: '11:00' };
   const input = { newDate: '2026-12-19', newStartTime: '12:00', reason: 'Late opening' };
   const reply = { status: 'PENDING_CUSTOMER_RESCHEDULE', reason: 'Late opening',
@@ -203,6 +203,65 @@ test('a proposal at exactly one hour is sent, and the server still decides an of
   const late = actions(row, reply);
   await assert.rejects(at(START - 3600000 + 1, () => late.run('PROPOSE', input)));
   assert.deepEqual(late.writes, []);
+});
+
+test('an off-peak proposal needs 65 minutes, a regular one 60, at the exact boundary', async () => {
+  const input = { newDate: '2026-12-19', newStartTime: '12:00', reason: 'Late opening' };
+  const reply = { status: 'PENDING_CUSTOMER_RESCHEDULE', reason: 'Late opening',
+    proposed: { date: '2026-12-19', startTime: '12:00', endTime: '12:45' } };
+  for (const [offPeak, minutes] of [[false, 60], [true, 65]]) {
+    const row = { date: '2026-12-18', startTime: '11:00', isOffPeakBooking: offPeak };
+    const exact = actions(row, reply);
+    await at(START - minutes * 60000, () => exact.run('PROPOSE', input));
+    assert.equal(exact.writes.length, 1, 'exactly ' + minutes + ' minutes');
+    const inside = actions(row, reply);
+    await assert.rejects(at(START - minutes * 60000 + 1, () => inside.run('PROPOSE', input)));
+    assert.deepEqual(inside.writes, [], 'one millisecond inside ' + minutes);
+  }
+  // 62 minutes: fine for a regular booking, too late for an off-peak one.
+  const regular = actions({ date: '2026-12-18', startTime: '11:00' }, reply);
+  await at(START - 62 * 60000, () => regular.run('PROPOSE', input));
+  assert.equal(regular.writes.length, 1);
+  const offPeak = actions({ date: '2026-12-18', startTime: '11:00', isOffPeakBooking: true }, reply);
+  await assert.rejects(at(START - 62 * 60000, () => offPeak.run('PROPOSE', input)));
+  assert.deepEqual(offPeak.writes, []);
+});
+
+test('the new time is checked against 60 minutes whatever the booking type', async () => {
+  const reply = { status: 'PENDING_CUSTOMER_RESCHEDULE', reason: 'Late opening',
+    proposed: { date: '2026-12-18', startTime: '13:00', endTime: '13:45' } };
+  // Original appointment far away, new time exactly 60 minutes from now is allowed, 59 is not.
+  const row = { date: '2026-12-19', startTime: '18:00', isOffPeakBooking: true };
+  const now = Date.parse('2026-12-18T12:00:00+05:00');
+  const input = minutes => ({ newDate: '2026-12-18', newStartTime: minutes === 60 ? '13:00' : '12:59', reason: 'Late opening' });
+  const ok = actions(row, reply);
+  await at(now, () => ok.run('PROPOSE', input(60)));
+  assert.equal(ok.writes.length, 1);
+  const soon = actions(row, reply);
+  await assert.rejects(at(now, () => soon.run('PROPOSE', input(59))));
+  assert.deepEqual(soon.writes, []);
+});
+
+test('the shared rule reads the Karachi start and the booking type', () => {
+  const { canReschedule, newTimeAllowed, rescheduleCutoffMinutes, actionError } = loader({ 'services/api': {}, 'services/BarberService': {}, 'services/bookingService': {}, 'store/useAuthStore': { getState: () => ({}) } })('services/appointmentActions');
+  assert.equal(rescheduleCutoffMinutes({ isOffPeakBooking: true }), 65);
+  assert.equal(rescheduleCutoffMinutes({ isOffPeakBooking: false }), 60);
+  assert.equal(rescheduleCutoffMinutes({}), 60);
+  assert.equal(rescheduleCutoffMinutes({ isOffPeakBooking: 'true' }), 60);
+  const row = { date: '2026-12-18', startTime: '11:00' };
+  assert.equal(canReschedule(row, START - 3600000), true);
+  assert.equal(canReschedule(row, START - 3600000 + 1), false);
+  assert.equal(canReschedule({ ...row, isOffPeakBooking: true }, START - 65 * 60000), true);
+  assert.equal(canReschedule({ ...row, isOffPeakBooking: true }, START - 65 * 60000 + 1), false);
+  assert.equal(canReschedule({ date: 'soon', startTime: '11:00' }, 0), false);
+  assert.equal(newTimeAllowed('2026-12-18', '11:00', START - 3600000), true);
+  assert.equal(newTimeAllowed('2026-12-18', '11:00', START - 3600000 + 1), false);
+  assert.equal(newTimeAllowed('2026-12-18', 'bad', 0), false);
+  const refusal = details => ({ response: { status: 400, data: { success: false, message: 'x',
+    error: { code: 'TOO_LATE_TO_RESCHEDULE', message: 'x', details } } } });
+  assert.match(actionError(refusal({ cutoffMinutes: 65, isOffPeakBooking: true })), /at least 65 minutes/);
+  assert.match(actionError(refusal({ cutoffMinutes: 60, isOffPeakBooking: false })), /at least 60 minutes/);
+  assert.match(actionError(refusal(undefined)), /at least 60 minutes/);
 });
 
 // ---------- dashboard reads ----------

@@ -134,6 +134,9 @@ const params = {
   branchId: 'salon', salon: { name: 'Salon' }, selectedServices: [{ _id: 's', price: 500, durationMinutes: 30 }],
   selectedBarber: { barberProfileId: 'p', name: 'Ali' }, selectedDate: date,
 };
+const plainQuote = total => ({ data: { success: true, data: { originalSubtotal: total, serviceDiscountAmount: 0, subtotal: total,
+  discountAmount: 0, pointsToRedeem: 0, totalAmount: total, depositAmount: total * 0.3, remainingAmount: total - total * 0.3,
+  currency: 'PKR', quoteId: null } } });
 function app(server = {}, extra = {}) {
   const { mount, react } = hookRuntime();
   const session = { user: { id: 'me' }, token: 'token' };
@@ -143,6 +146,8 @@ function app(server = {}, extra = {}) {
   const api = {};
   for (const method of ['get', 'post', 'delete', 'put', 'request']) {
     api[method] = async (...args) => {
+      // P4-39: the review always asks the server for the plain price. Answer it without counting it as a booking call.
+      if (method === 'post' && args[0] === '/api/bookings/quote' && !args[1]?.redeemPoints) return plainQuote(500);
       calls.push([method, ...args]);
       if (server[method]) return server[method](...args);
       throw new Error('Unexpected ' + method);
@@ -168,14 +173,14 @@ const free = (startTime, endTime) => ({ startTime, endTime, isAvailable: true })
 const grid = [free('10:00', '10:30'), free('10:30', '11:00'), free('11:00', '11:30'),
   { ...held, startTime: '12:00', endTime: '12:30' }];
 const density = (level, busyWeeks = 0) => ({ busyWeeks, weeksChecked: 6, share: busyWeeks / 6, level });
-const suggested = (rows, extra = {}) => ({ barberId: 'p', date, strategy: 'BOOKING_DENSITY',
+const suggested = (rows, extra = {}) => ({ barberId: 'p', date, serviceId: null, serviceIds: ['s'], strategy: 'BOOKING_DENSITY',
   history: { weeksOfData: 6, totalBookings: 40 }, suggestedSlots: rows, ...extra });
 const row = (startTime, endTime, level, why = 'Usually quiet: booked on 1 of the last 6 Mondays.') =>
   ({ startTime, endTime, density: level ? density(level, 1) : null, whySuggested: why });
 
 test('density levels keep the server order and wording', () => {
   const view = suggestionView(suggested([row('11:00', '11:30', 'LOW'), row('10:00', '10:30', 'MEDIUM'),
-    row('10:30', '11:00', 'HIGH')]), grid, { barberId: 'p', date });
+    row('10:30', '11:00', 'HIGH')]), grid, { barberId: 'p', date, serviceIds: ['s'] });
   assert.equal(view.title, 'Quieter times');
   assert.match(view.subtitle, /last 6 weeks/);
   assert.deepEqual(view.items.map(i => [i.startTime, i.level]), [['11:00', 'Quiet'], ['10:00', 'Moderate'], ['10:30', 'Busy']]);
@@ -185,7 +190,7 @@ test('density levels keep the server order and wording', () => {
 
 test('without enough history there is no density badge', () => {
   const view = suggestionView(suggested([row('10:00', '10:30', null, 'Available slot.')], { strategy: 'NOT_ENOUGH_HISTORY' }),
-    grid, { barberId: 'p', date });
+    grid, { barberId: 'p', date, serviceIds: ['s'] });
   assert.equal(view.title, 'Suggested times');
   assert.deepEqual([view.items[0].level, view.items[0].tone, view.items[0].why], [null, null, '']);
 });
@@ -193,18 +198,37 @@ test('without enough history there is no density badge', () => {
 test('only slots the grid still lists as free are suggested', () => {
   const view = suggestionView(suggested([row('12:00', '12:30', 'LOW'), row('09:00', '09:30', 'LOW'),
     row('10:00', '10:45', 'LOW'), row('10:30', '11:00', 'LOW'), row('10:30', '11:00', 'LOW'),
-    row('11:00', '11:30', 'SILENT')]), grid, { barberId: 'p', date });
+    row('11:00', '11:30', 'SILENT')]), grid, { barberId: 'p', date, serviceIds: ['s'] });
   assert.deepEqual(view.items.map(i => i.startTime), ['10:30']);
 });
 
 test('a reply for another barber, date or unknown strategy shows nothing', () => {
   const rows = [row('10:00', '10:30', 'LOW')];
   for (const wrong of [{ barberId: 'x' }, { date: '2099-02-01' }, { strategy: 'AI' }, { suggestedSlots: null }]) {
-    assert.equal(suggestionView(suggested(rows, wrong), grid, { barberId: 'p', date }), null, JSON.stringify(wrong));
+    assert.equal(suggestionView(suggested(rows, wrong), grid, { barberId: 'p', date, serviceIds: ['s'] }), null, JSON.stringify(wrong));
   }
-  assert.equal(suggestionView(suggested([]), grid, { barberId: 'p', date }), null);
-  assert.equal(suggestionView(null, grid, { barberId: 'p', date }), null);
+  assert.equal(suggestionView(suggested([]), grid, { barberId: 'p', date, serviceIds: ['s'] }), null);
+  assert.equal(suggestionView(null, grid, { barberId: 'p', date, serviceIds: ['s'] }), null);
   assert.equal(suggestionKey('p', date, ['b', 'a']), suggestionKey('p', date, ['a', 'b']));
+});
+
+test('services must match the request exactly, in any order', () => {
+  const rows = [row('10:00', '10:30', 'LOW')];
+  const view = (returned, requested) => suggestionView(suggested(rows, { serviceIds: returned }), grid,
+    { barberId: 'p', date, serviceIds: requested });
+  assert.ok(view(['s1', 's2'], ['s2', 's1']), 'reversed order is the same selection');
+  assert.ok(view(['s1', 's2'], ['s1', 's2']));
+  // Same barber and date, different services: stale.
+  for (const [returned, requested] of [[['s1'], ['s1', 's2']], [['s1', 's2'], ['s1']], [['s1', 's3'], ['s1', 's2']],
+    [['s2'], ['s1']], [undefined, ['s1']], [null, ['s1']], ['s1', ['s1']], [[], ['s1']]]) {
+    assert.equal(view(returned, requested), null, JSON.stringify([returned, requested]));
+  }
+  // Malformed or repeated IDs are never trusted, on either side.
+  for (const bad of [['s1', 's1'], ['s1,s2'], [''], [' s1'], [1], [{ id: 's1' }], ['s1', null]]) {
+    assert.equal(view(bad, bad), null, JSON.stringify(bad));
+  }
+  assert.equal(view(['s1'], undefined), null);
+  assert.equal(view(['s1'], []), null);
 });
 
 test('the request sends the date, comma-separated services and a limit', async () => {
@@ -283,6 +307,15 @@ test('a late reply for the previous date is ignored', async () => {
   tree = await longSettle(view);
   assert.ok(!card(tree, '10:00'));
   assert.equal(card(tree, '10:30').props.accessibilityLabel.includes('Busy'), true);
+});
+
+test('a reply for other services than the current selection is dropped', async () => {
+  const { view } = screen(() => ok(suggested([row('10:00', '10:30', 'LOW')], { serviceIds: ['other'] })));
+  const tree = await longSettle(view);
+  assert.ok(!card(tree, '10:00'));
+  assert.doesNotMatch(words(tree), /Quieter times/);
+  // The normal grid still works.
+  assert.ok(button(tree, '10:30'));
 });
 
 test('a held queue slot is never offered as a suggestion', async () => {

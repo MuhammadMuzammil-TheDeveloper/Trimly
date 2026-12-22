@@ -134,7 +134,7 @@ test('a customer with no finished booking is a new customer, not a score', () =>
 test('missing or invalid risk shows nothing', () => {
   for (const item of [
     {}, { riskScore: 0, riskLevel: 'LOW', riskFactors: null }, // server default for a booking with no customer
-    { riskScore: 52, riskLevel: 'HIGH' }, // the timeline sends no factors
+    { riskScore: 52, riskLevel: 'HIGH' }, // a score without its counts cannot be explained
     { riskScore: 101, riskLevel: 'HIGH', riskFactors: factors() },
     { riskScore: '52', riskLevel: 'HIGH', riskFactors: factors() },
     { riskScore: 12.5, riskLevel: 'LOW', riskFactors: factors() },
@@ -142,6 +142,41 @@ test('missing or invalid risk shows nothing', () => {
     { riskScore: 30, riskLevel: 'MEDIUM', riskFactors: factors({ finishedBookings: -1 }) },
   ]) assert.equal(view(item), null, JSON.stringify(item));
   assert.equal(view(null), null);
+});
+
+// The timeline slot as GET /api/barber/dashboard/timeline returns it.
+const slot = (over = {}) => ({ time: '10:00', status: 'CONFIRMED', bookingId: 'b1', customerName: 'Ali', customerPhoto: null,
+  services: 'Haircut', endTime: '10:30', riskScore: 52, riskLevel: 'HIGH', riskFactors: factors({ noShows: 4 }), ...over });
+
+test('a timeline booking shows the server score and counts', () => {
+  const v = view(slot(), slot().status);
+  assert.deepEqual([v.tone, v.label, v.score], ['high', 'High risk', 52]);
+  assert.ok(v.lines.includes('4 no-shows'));
+  for (const status of ['PENDING_BARBER', 'PENDING_CUSTOMER', 'CONFIRMED']) assert.ok(view(slot({ status }), status), status);
+});
+
+test('timeline rows with unknown risk, no booking or a finished visit show nothing', () => {
+  const unknown = { riskScore: null, riskLevel: null, riskFactors: null };
+  assert.equal(view(slot(unknown), 'CONFIRMED'), null);
+  for (const status of ['AVAILABLE', 'ON_LEAVE', 'ON_BREAK']) {
+    assert.equal(view({ time: '11:00', status }, status), null, status);
+  }
+  for (const status of ['COMPLETED', 'IN_PROGRESS']) assert.equal(view(slot({ status }), status), null, status);
+});
+
+test('a calculated zero is a score, missing data is nothing, and no history is a new customer', () => {
+  const zero = view(slot({ riskScore: 0, riskLevel: 'LOW', riskFactors: factors() }), 'CONFIRMED');
+  assert.deepEqual([zero.label, zero.score], ['Low risk', 0]);
+  assert.equal(view(slot({ riskScore: 0, riskLevel: 'LOW', riskFactors: null }), 'CONFIRMED'), null);
+  const fresh = view(slot({ riskScore: 10, riskLevel: 'LOW', riskFactors: factors({ finishedBookings: 0 }) }), 'CONFIRMED');
+  assert.deepEqual([fresh.label, fresh.score], ['New customer', null]);
+});
+
+test('the dashboard timeline gives a risk row full width and the badge for real bookings only', () => {
+  const source = fs.readFileSync(path.join(SRC, 'screens/Barber/BarberDashboardScreen.js'), 'utf8');
+  assert.match(source, /riskView\(slot, slot\.status\)/);
+  assert.match(source, /<RiskBadge booking=\{slot\} status=\{slot\.status\} \/>/);
+  assert.match(source, /!!slot\.bookingId/);
 });
 
 test('finished bookings show no risk', () => {
@@ -210,5 +245,6 @@ test('risk is never rendered outside barber screens', () => {
   const users = walk(SRC).filter(file => /RiskBadge|noShowRisk|riskLevel|riskScore/.test(fs.readFileSync(file, 'utf8')))
     .map(file => path.relative(SRC, file).split(path.sep).join('/')).sort();
   assert.deepEqual(users, ['components/Barber/RiskBadge.js', 'components/Barber/TodayAppointmentCard.js',
-    'screens/Barber/BarberAppointmentsScreen.js', 'store/useBarberStore.js', 'utils/noShowRisk.js']);
+    'screens/Barber/BarberAppointmentsScreen.js', 'screens/Barber/BarberDashboardScreen.js', 'store/useBarberStore.js',
+    'utils/noShowRisk.js']);
 });

@@ -134,6 +134,9 @@ const params = {
   branchId: 'salon', salon: { name: 'Salon' }, selectedServices: [{ _id: 's', price: 500, durationMinutes: 30 }],
   selectedBarber: { barberProfileId: 'p', name: 'Ali' }, selectedDate: date,
 };
+const plainQuote = total => ({ data: { success: true, data: { originalSubtotal: total, serviceDiscountAmount: 0, subtotal: total,
+  discountAmount: 0, pointsToRedeem: 0, totalAmount: total, depositAmount: total * 0.3, remainingAmount: total - total * 0.3,
+  currency: 'PKR', quoteId: null } } });
 function app(server = {}, extra = {}) {
   const { mount, react } = hookRuntime();
   const session = { user: { id: 'me' }, token: 'token' };
@@ -143,6 +146,8 @@ function app(server = {}, extra = {}) {
   const api = {};
   for (const method of ['get', 'post', 'delete', 'put', 'request']) {
     api[method] = async (...args) => {
+      // P4-39: the review always asks the server for the plain price. Answer it without counting it as a booking call.
+      if (method === 'post' && args[0] === '/api/bookings/quote' && !args[1]?.redeemPoints) return plainQuote(500);
       // With the redemption flag on, the review also reads the points balance. That is not a booking call.
       if (args[0] !== '/api/customer/me/loyalty') calls.push([method, ...args]);
       if (server[method]) return server[method](...args);
@@ -157,8 +162,12 @@ function app(server = {}, extra = {}) {
   const review = (row = slot, flow = 'TIMER') => {
     const view = mount(load(explore + 'BookingReviewScreen').default, { navigation,
       route: { params: { ...params, selectedSlot: { ...row, bookingFlow: flow } } } });
-    const submit = pressables(view.render()).find(node => node.props.onPress?.name === 'handleConfirmBooking');
-    return { ...view, submit: submit.props.onPress };
+    // The button is pressed once the price has arrived, as a customer would.
+    const submit = async () => {
+      await settle(view);
+      return pressables(view.render()).find(node => node.props.onPress?.name === 'handleConfirmBooking')?.props.onPress();
+    };
+    return { ...view, submit };
   };
   return { load, mount, session, navigation, calls, alerts, routes, review };
 }
@@ -218,7 +227,7 @@ test('review sends one ordinary booking on a rapid double tap and hides an early
   await Promise.all([view.submit(), view.submit()]);
   assert.deepEqual(a.calls.map(c => c[0]), ['get', 'post']);
   assert.deepEqual(a.calls[1].slice(1, 3), ['/api/bookings',
-    { barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00' }]);
+    { barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00', expectedTotalAmount: 500 }]);
   assert.doesNotMatch(words(view.render()), /private-code/);
   assert.equal(a.alerts.length, 0);
 });

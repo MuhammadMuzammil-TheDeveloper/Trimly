@@ -120,6 +120,20 @@ test('a substitute notice sends the owner to the inbox with the booking to find'
   assert.equal(route[1].params.ownerBooking.account, 'me');
 });
 
+test('the notice carries its salon from the row or the push data', () => {
+  const { routeOrInbox } = loader(mocks)('utils/noticeRoute');
+  const base = { _id: N, userId: 'me', type: 'SUBSTITUTE_NEEDED', bookingId: ID, sentAt: '2026-12-18T02:00:00Z' };
+  const owner = data => routeOrInbox(data, ['SALON_OWNER'], 'me')[1].params.ownerBooking;
+  assert.equal(owner({ ...base, branchId: S1 }).branchId, S1);
+  assert.equal(owner({ ...base, data: { branchId: S2 } }).branchId, S2);
+  assert.equal(owner({ ...base, branchId: S1, data: { branchId: S1 } }).branchId, S1);
+  assert.equal(owner({ ...base, branchId: { _id: S1 } }).branchId, S1);
+  // An older notice, a malformed value or two different salons name no salon at all.
+  for (const named of [{}, { branchId: 'bad' }, { branchId: 42 }, { branchId: S1, data: { branchId: S2 } }]) {
+    assert.equal('branchId' in owner({ ...base, ...named }), false, JSON.stringify(named));
+  }
+});
+
 test('other owner notices, invalid ids and other accounts stay in the plain inbox', () => {
   const { routeOrInbox } = loader(mocks)('utils/noticeRoute');
   const base = { _id: N, userId: 'me', bookingId: ID };
@@ -159,6 +173,48 @@ test('the salon that still lists the booking is found', async () => {
   const l = locator({ [S1]: [listed('e'.repeat(24))], [S2]: [listed(ID)] });
   assert.equal(await l.staff.locateSubstitute(ID), S2);
   assert.deepEqual(l.calls, [S1, S2]);
+});
+
+test('the salon named by the notice is asked first and alone', async () => {
+  const l = locator({ [S1]: [listed('e'.repeat(24))], [S2]: [listed(ID)] });
+  assert.equal(await l.staff.locateSubstitute(ID, () => true, S2), S2);
+  assert.deepEqual(l.calls, [S2]);
+});
+
+test('a booking no longer listed at the named salon is resolved without asking others', async () => {
+  const l = locator({ [S1]: [listed(ID)], [S2]: [] });
+  assert.equal(await l.staff.locateSubstitute(ID, () => true, S2), null);
+  assert.deepEqual(l.calls, [S2]);
+});
+
+test('a salon the owner does not operate is ignored and every own salon is searched', async () => {
+  const STRANGER = '9'.repeat(24);
+  for (const named of [STRANGER, 'bad', '', undefined]) {
+    const l = locator({ [S1]: [], [S2]: [listed(ID)] });
+    assert.equal(await l.staff.locateSubstitute(ID, () => true, named), S2, String(named));
+    assert.ok(!l.calls.includes(STRANGER), String(named));
+    assert.deepEqual(l.calls, [S1, S2], String(named));
+  }
+});
+
+test('a salon that is not approved answers "not listed", not an error', async () => {
+  const refused = Object.assign(new Error('forbidden'), { isAxiosError: true,
+    response: { status: 403, data: { success: false, error: { code: 'BRANCH_NOT_APPROVED' } } } });
+  assert.equal(await locator({ [S1]: refused, [S2]: [listed(ID)] }).staff.locateSubstitute(ID, () => true, S1), null);
+  assert.equal(await locator({ [S1]: refused, [S2]: [listed(ID)] }).staff.locateSubstitute(ID), S2);
+  assert.equal(await locator({ [S1]: refused, [S2]: [] }).staff.locateSubstitute(ID), null);
+});
+
+test('a failed read at the named salon is an error, not "resolved"', async () => {
+  const down = Object.assign(new Error('server error'), { isAxiosError: true, response: { status: 500, data: {} } });
+  await assert.rejects(locator({ [S1]: down, [S2]: [listed(ID)] }).staff.locateSubstitute(ID, () => true, S1), /server error/);
+  await assert.rejects(locator({ [S1]: new Error('offline') }).staff.locateSubstitute(ID, () => true, S1), /offline/);
+});
+
+test('a notice from a salon added after the list was loaded is found after one refresh', async () => {
+  const l = locator({ [S1]: [], [S2]: [listed(ID)] }, { salons: [{ _id: S1 }] });
+  l.salonState.load = async () => { l.salonState.salons = [{ _id: S1 }, { _id: S2 }]; l.salonState.loaded = true; };
+  assert.equal(await l.staff.locateSubstitute(ID, () => true, S2), S2);
 });
 
 test('a booking already reassigned or cancelled is reported as resolved', async () => {
@@ -351,8 +407,8 @@ function inbox({ notifications = [notice(), second], params, roles = ['SALON_OWN
     'store/useAuthStore': { __esModule: true, default: auth },
     'store/useNotificationStore': { __esModule: true, default: () => feed },
     'store/useOwnerSalonStore': { __esModule: true, default: salonStore, activeSalonId: s => s.selectedId },
-    'services/ownerStaffService': { __esModule: true, default: { locateSubstitute: (bookingId, open) => {
-      const d = deferred(); lookups.push({ bookingId, open, ...d }); return d.promise; } } },
+    'services/ownerStaffService': { __esModule: true, default: { locateSubstitute: (bookingId, open, branchId) => {
+      const d = deferred(); lookups.push({ bookingId, open, branchId, ...d }); return d.promise; } } },
     'services/apiRequest': { request: async () => booking },
     'services/appointmentActions': { proposalOf: () => null, paymentOpen: () => false, customerAction() {}, actionError: String },
     'screens/Customer/Bookings/CancelBooking': { __esModule: true, default: 'CancelBooking' },
@@ -493,6 +549,15 @@ test('if the salon cannot be selected nothing opens and nothing is marked', asyn
   h.lookups[0].resolve(S2);
   assert.match(words(await h.show()), /could not confirm/i);
   assert.deepEqual([h.moves.length, h.marked.length], [0, 0]);
+});
+
+test('the lookup is given the salon from the notice', async () => {
+  for (const [named, expected] of [[{ branchId: S2 }, S2], [{}, undefined]]) {
+    const h = inbox({ notifications: [notice()], params: { ownerBooking: pushTarget(named) } });
+    await h.show();
+    assert.equal(h.lookups[0].branchId, expected, JSON.stringify(named));
+    assert.equal(h.lookups[0].bookingId, ID);
+  }
 });
 
 test('a push that beats the inbox is marked once its own row arrives', async () => {

@@ -1,7 +1,7 @@
 import api from './api';
 import useAuthStore from '../store/useAuthStore';
 import useOwnerSalonStore, { activeSalonId } from '../store/useOwnerSalonStore';
-import { accountOf, idOf } from '../utils/bookingUtils';
+import { accountOf, idOf, karachiDate } from '../utils/bookingUtils';
 import { isOperatingSalon } from '../utils/salonApplication';
 
 const valid = id => typeof id === 'string' && /^[a-f0-9]{24}$/i.test(id);
@@ -70,16 +70,69 @@ const validUpcoming = row => Array.isArray(row?.bookings) && row.count === row.b
   row.bookings.every(b => valid(b?.bookingId) && Number.isFinite(Date.parse(b.bookingDate)) && b.startTime && b.endTime &&
     ['CONFIRMED', 'PENDING_BARBER_APPROVAL'].includes(b.status));
 
-// Both schedule validators currently reject the branchId read by the controller.
-// Keep the existing editor dormant until the server accepts branch-scoped writes.
-export const scheduleEditing = false;
+// The owner schedule routes accept branchId in the body (create with POST, edit with PUT).
+export const scheduleEditing = true;
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+const WEEK = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+const clockMinutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const dayName = day => day.charAt(0) + day.slice(1).toLowerCase();
+
+// Checks a weekly schedule before anything is sent and returns the rows to send. Saved days and times
+// are kept as they are; no day is switched on, and a day off needs no real hours (the server still
+// requires the fields, so a placeholder is sent for it).
+export function scheduleRows(schedule) {
+  check(Array.isArray(schedule) && schedule.length > 0 && schedule.length <= WEEK.length,
+    'Add at least one day to the schedule.');
+  const seen = new Set();
+  return schedule.map(day => {
+    const name = day?.dayOfWeek;
+    check(WEEK.includes(name), 'The schedule has an unknown day.');
+    check(!seen.has(name), dayName(name) + ' is listed more than once.');
+    seen.add(name);
+    check(typeof day.isWorkingDay === 'boolean', dayName(name) + ': choose working day or day off.');
+    if (!day.isWorkingDay) {
+      return { dayOfWeek: name, isWorkingDay: false, startTime: CLOCK.test(day.startTime) ? day.startTime : '09:00',
+        endTime: CLOCK.test(day.endTime) ? day.endTime : '18:00', breakStart: null, breakEnd: null };
+    }
+    check(CLOCK.test(day.startTime) && CLOCK.test(day.endTime), dayName(name) + ': enter valid start and end times (HH:mm).');
+    check(clockMinutes(day.startTime) < clockMinutes(day.endTime), dayName(name) + ': end time must be after start time.');
+    const breakStart = day.breakStart || null;
+    const breakEnd = day.breakEnd || null;
+    if (breakStart || breakEnd) {
+      check(breakStart && breakEnd, dayName(name) + ': enter both break times or leave both empty.');
+      check(CLOCK.test(breakStart) && CLOCK.test(breakEnd), dayName(name) + ': enter valid break times (HH:mm).');
+      check(clockMinutes(breakStart) < clockMinutes(breakEnd) && clockMinutes(breakStart) >= clockMinutes(day.startTime) &&
+        clockMinutes(breakEnd) <= clockMinutes(day.endTime), dayName(name) + ': the break must fall within working hours.');
+    }
+    return { dayOfWeek: name, isWorkingDay: true, startTime: day.startTime, endTime: day.endTime, breakStart, breakEnd };
+  });
+}
+
+const realDay = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
+const dayOf = value => (typeof value === 'string' ? value.slice(0, 10) : '');
+
+// Owner leave for a barber: real dates in Karachi time, today allowed, never in the past or reversed.
+export function unavailabilityInput({ from, to, reason }, now = Date.now()) {
+  const start = String(from ?? '').trim();
+  const end = String(to ?? '').trim();
+  const text = String(reason ?? '').trim();
+  check(realDay(start) && realDay(end), 'Enter real dates as YYYY-MM-DD.');
+  check(start >= karachiDate(now), 'The first day cannot be in the past.');
+  check(end >= start, 'The last day cannot be before the first day.');
+  check(text.length >= 3 && text.length <= 300, 'Enter a reason of 3 to 300 characters.');
+  return { unavailableFrom: start, unavailableTo: end, reason: text };
+}
 
 const ownerStaffService = {
   // Which of the owner's salons still lists this booking as needing a substitute. A notice
   // names only the booking, so each operating salon is asked in turn. Null means every salon
   // answered and none lists it; anything less is an error. The search belongs to the session
   // that started it: a refreshed token may continue, a logout or account change may not.
-  async locateSubstitute(bookingId, stillOpen = () => true) {
+  // A notice may also name the salon. It is tried first, and only when it is one of the owner's own
+  // approved salons; otherwise (or for an older notice with no salon) every salon is asked in turn.
+  async locateSubstitute(bookingId, stillOpen = () => true, preferredBranchId = null) {
     pathId(bookingId);
     const owner = accountOf(useAuthStore.getState());
     const signedIn = (state = useAuthStore.getState()) => Boolean(owner && state.isAuthenticated &&
@@ -101,8 +154,13 @@ const ownerStaffService = {
     };
     const answered = new Set();
     const failed = new Map();
+    // Only a salon the owner really operates may narrow the search.
+    const candidates = () => {
+      const all = permitted();
+      return valid(preferredBranchId) && all.includes(preferredBranchId) ? [preferredBranchId] : all;
+    };
     const search = async () => {
-      for (const branchId of permitted()) {
+      for (const branchId of candidates()) {
         if (answered.has(branchId) || failed.has(branchId)) continue;
         proceed();
         try {
@@ -117,6 +175,11 @@ const ownerStaffService = {
           proceed();
           // Offline: the other salons would only time out as well.
           if (error?.isAxiosError && !error.response) throw error;
+          // A salon that is not approved has no substitutions, so this is an answer, not a failure.
+          if (error?.response?.status === 403 && error.response.data?.error?.code === 'BRANCH_NOT_APPROVED') {
+            answered.add(branchId);
+            continue;
+          }
           failed.set(branchId, error);
         }
       }
@@ -133,7 +196,7 @@ const ownerStaffService = {
         found = await search();
       }
       if (found) return found;
-      const unanswered = permitted().find(branchId => failed.has(branchId));
+      const unanswered = candidates().find(branchId => failed.has(branchId));
       if (unanswered) throw failed.get(unanswered);
       return null;
     } finally {
@@ -141,11 +204,32 @@ const ownerStaffService = {
     }
   },
 
+  // First schedule: POST saves it at once and answers with the saved rows. A change to a saved schedule:
+  // PUT records it to start on effectiveDate, so the answer is a date, not new rows.
   saveSchedule(scope, profileId, schedule, existing) {
     check(scheduleEditing, 'Schedule editing is unavailable.');
-    return request(scope, existing ? 'put' : 'post', 'barbers/' + pathId(profileId) + '/schedule', { schedule },
-      result => existing ? result.barberProfileId === profileId && !!result.effectiveDate
-        : Array.isArray(result) && result.length === schedule.length);
+    const rows = scheduleRows(schedule);
+    return request(scope, existing ? 'put' : 'post', 'barbers/' + pathId(profileId) + '/schedule', { schedule: rows },
+      result => existing
+        ? result.barberProfileId === profileId && Number.isFinite(Date.parse(result.effectiveDate)) &&
+          result.totalDays === rows.length
+        : Array.isArray(result) && result.length === rows.length &&
+          rows.every(row => result.some(saved => saved?.dayOfWeek === row.dayOfWeek)));
+  },
+
+  // The owner marks a barber away for a date range. The answer says how many bookings that affects.
+  setUnavailability(scope, profileId, input) {
+    const body = unavailabilityInput(input);
+    return request(scope, 'patch', 'barbers/' + pathId(profileId) + '/unavailability', { isUnavailable: true, ...body },
+      result => result.barberProfile?._id === profileId && dayOf(result.barberProfile.unavailableFrom) === body.unavailableFrom &&
+        dayOf(result.barberProfile.unavailableTo) === body.unavailableTo &&
+        Number.isInteger(result.affectedBookingsCount) && result.affectedBookingsCount >= 0);
+  },
+
+  clearUnavailability(scope, profileId) {
+    return request(scope, 'patch', 'barbers/' + pathId(profileId) + '/unavailability', { isUnavailable: false },
+      result => result.barberProfile?._id === profileId && !result.barberProfile.unavailableFrom &&
+        !result.barberProfile.unavailableTo);
   },
 
   async getBarbers(scope, page = 1, search = '') {

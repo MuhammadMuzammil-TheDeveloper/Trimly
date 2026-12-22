@@ -26,6 +26,7 @@ import IncomingRequestBanner from '../components/Barber/IncomingRequestBanner';
 import BookingStatusToast from '../components/Barber/BookingStatusToast';
 import LeaveModal from '../components/Barber/LeaveModal';
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
+import BarberEditAboutScreen from '../screens/Barber/BarberEditAboutScreen';
 import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import ServiceInProgressScreen from '../screens/Barber/ServiceInProgressScreen';
 import { SalonGateContext, withSalonGate } from '../components/Barber/SalonGate';
@@ -57,6 +58,7 @@ const BarberProfileStackNavigator = () => (
   <ProfileStack.Navigator screenOptions={{ headerShown: false }}>
     <ProfileStack.Screen name="BarberProfile" component={BarberProfileScreen} />
     <ProfileStack.Screen name="EditCustomerProfile" component={EditCustomerProfileScreen} />
+    <ProfileStack.Screen name="BarberEditAbout" component={BarberEditAboutScreen} />
     <ProfileStack.Screen name="UpdatePassword" component={UpdatePasswordScreen} />
   </ProfileStack.Navigator>
 );

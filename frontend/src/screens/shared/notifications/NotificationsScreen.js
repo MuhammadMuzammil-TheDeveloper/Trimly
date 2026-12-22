@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import useNotificationStore from '../../../store/useNotificationStore';
 import { accountId, routeOrInbox, validId } from '../../../utils/noticeRoute';
+import { serverNow } from '../../../utils/serverClock';
 import { request } from '../../../services/apiRequest';
 import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
@@ -19,7 +20,7 @@ import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonS
 const startedTargets = new WeakSet();
 
 function AppointmentActions({ booking, account, navigation, refresh }) {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
   const [busy, setBusy] = useState(false);
   const live = useRef(true);
   const lock = useRef(false);
@@ -27,7 +28,7 @@ function AppointmentActions({ booking, account, navigation, refresh }) {
   const canPay = paymentOpen(booking, now);
   useEffect(() => {
     live.current = true;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(serverNow()), 1000);
     return () => { live.current = false; clearInterval(timer); };
   }, []);
   const current = () => live.current && navigation.isFocused() &&
@@ -147,7 +148,7 @@ const NotificationsScreen = ({ navigation, route }) => {
     setTarget(null);
     setOwnerNote({ text: 'Finding the booking...' });
     try {
-      const branchId = await staff.locateSubstitute(target.bookingId, live);
+      const branchId = await staff.locateSubstitute(target.bookingId, live, target.branchId);
       if (!live() || !navigation.isFocused()) return;
       if (branchId) {
         useOwnerSalonStore.getState().select(branchId);

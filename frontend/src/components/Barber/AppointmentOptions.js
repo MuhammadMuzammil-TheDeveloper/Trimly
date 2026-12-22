@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { atSalon, barberDetail, proposalBody, actionError } from '../../services/appointmentActions';
+import { atSalon, barberDetail, proposalBody, actionError, canReschedule, newTimeAllowed } from '../../services/appointmentActions';
 import useBarberAction from '../../hooks/useBarberAction';
 import Colors from '../../constants/Colors';
 
-const field = { borderWidth: 1, borderColor: Colors.textMuted, padding: 12, borderRadius: 10 };
+const field = { borderWidth: 1, borderColor: Colors.textMuted, padding: 12, borderRadius: 10, backgroundColor: Colors.white, color: Colors.text };
 
 export default function AppointmentOptions({ id }) {
   const navigation = useNavigation();
@@ -17,16 +17,18 @@ export default function AppointmentOptions({ id }) {
   const [time, setTime] = useState('');
   const [reason, setReason] = useState('');
   const [now, setNow] = useState(Date.now());
+  const mounted = useRef(true);
+  const load = useCallback(() => barberDetail(id, owner).then(row => {
+    if (!mounted.current) return;
+    setBooking(row);
+    setDate(current => current || row.date);
+  }).catch(e => { if (mounted.current) setError(actionError(e)); }), [id, owner]);
   useEffect(() => {
-    let active = true;
-    barberDetail(id, owner).then(row => {
-      if (!active) return;
-      setBooking(row);
-      setDate(row.date);
-    }).catch(e => { if (active) setError(actionError(e)); });
+    mounted.current = true;
+    load();
     const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => { active = false; clearInterval(timer); };
-  }, [id, owner]);
+    return () => { mounted.current = false; clearInterval(timer); };
+  }, [load]);
 
   if (error) return <Text>{error}</Text>;
   if (booking?.status !== 'CONFIRMED') return null;
@@ -42,9 +44,9 @@ export default function AppointmentOptions({ id }) {
         { text: 'Mark no-show', style: 'destructive', onPress: () => run('NO_SHOW', null, done) },
       ])} />;
   }
-  if (!(start >= now + 3600000)) return null;
+  if (!canReschedule(booking, now)) return null;
   const body = proposalBody(date.trim(), time.trim(), reason);
-  const valid = body && atSalon(body.newDate, body.newStartTime) >= now + 3600000 &&
+  const valid = body && newTimeAllowed(body.newDate, body.newStartTime, now) &&
     (body.newDate !== booking.date || body.newStartTime !== booking.startTime);
   return (
     <View style={{ gap: 10, marginVertical: 16 }}>
@@ -59,7 +61,11 @@ export default function AppointmentOptions({ id }) {
         <TextInput style={field} value={reason} onChangeText={setReason} multiline maxLength={500}
           placeholder="Reason for the change (3 to 500 characters)" accessibilityLabel="Reason" />
         <Button title="Send suggestion" disabled={working || !valid} color={Colors.primary}
-          onPress={() => run('PROPOSE', body, done)} />
+          onPress={async () => {
+            await run('PROPOSE', body, done);
+            // A refusal such as TOO_LATE_TO_RESCHEDULE means this screen's copy is stale.
+            if (mounted.current) load();
+          }} />
       </>}
     </View>
   );

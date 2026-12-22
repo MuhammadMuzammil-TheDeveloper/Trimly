@@ -25,6 +25,8 @@ import { supports } from '../../../utils/featureFlags';
 import useRedemption from '../../../hooks/useRedemption';
 import RedeemPoints from '../../../components/Customer/RedeemPoints';
 import { confirmsQuote, sameMoney } from '../../../utils/redemption';
+import usePriceQuote from '../../../hooks/usePriceQuote';
+import { PRICE_CHANGED, changedTotal, priceRows } from '../../../utils/pricing';
 
 // Server refusals the customer can act on, each with its own heading.
 const REFUSALS = {
@@ -144,6 +146,24 @@ const BookingReviewScreen = ({ navigation, route }) => {
   const [sentQuote, setSentQuote] = useState(null);
   const signedInAs = useAuthStore(accountOf);
   const quote = !submitted ? redemption.quote : signedInAs === accountId ? sentQuote : null;
+
+  // P4-39: the server prices the selection (salon discounts included) even when no points are used.
+  // A queue request has no fixed price, so nothing is asked for it.
+  const priceQuote = usePriceQuote({
+    enabled: !joiningQueue && !submitted,
+    barberProfileId,
+    serviceIds,
+    date: selectedDate,
+    startTime: selectedSlot?.startTime,
+  });
+  // Set after PRICE_CHANGED: the customer must see the new price and confirm again.
+  const [priceChange, setPriceChange] = useState(null);
+  // What is shown and what is confirmed: the points quote when one is live, otherwise the plain price.
+  const display = quote
+    ? { originalSubtotal: quote.originalSubtotal, serviceDiscountAmount: quote.serviceDiscountAmount, subtotal: quote.subtotal,
+      discountAmount: quote.discountAmount, totalAmount: quote.totalAmount, depositAmount: quote.depositAmount,
+      remainingAmount: quote.remaining }
+    : priceQuote.price;
 
   const barberName =
     selectedBarber?.name ||
@@ -311,11 +331,20 @@ const BookingReviewScreen = ({ navigation, route }) => {
         return;
       }
       spending = points.quote;
+      // The total the customer last saw, as the server priced it. If it moved, nothing is created.
+      const shownTotal = spending ? spending.totalAmount : priceQuote.price?.totalAmount;
+      if (!joiningQueue && !Number.isFinite(shownTotal)) {
+        Alert.alert('Price not confirmed', 'The price has not been confirmed yet. Please wait or try again.');
+        priceQuote.retry();
+        return;
+      }
+      setPriceChange(null);
       setSentQuote(spending);
       posted = true;
       markUnconfirmed(accountId);
       const response = await bookingService.createBooking(
-        { ...bookingData, ...(spending && { quoteId: spending.quoteId, redeemPoints: spending.points }) },
+        { ...bookingData, ...(!joiningQueue && { expectedTotalAmount: shownTotal }),
+          ...(spending && { quoteId: spending.quoteId, redeemPoints: spending.points }) },
         useAuthStore.getState().token
       );
 
@@ -377,6 +406,18 @@ const BookingReviewScreen = ({ navigation, route }) => {
         else Alert.alert('Existing booking', message, [{ text: 'View bookings', onPress: navigateToBookings }]);
       } else if (!error.response || statusCode === 408 || statusCode >= 500) {
         checkBookings();
+      } else if (serverError?.code === PRICE_CHANGED) {
+        // Nothing was created. Show the new price and wait for the customer to confirm it; never resend.
+        const from = spending ? spending.totalAmount : priceQuote.price?.totalAmount;
+        const to = changedTotal(error);
+        if (spending) redemption.refused(PRICE_CHANGED, message);
+        setSubmitted(false);
+        setSentQuote(null);
+        setPriceChange({ from, to });
+        priceQuote.refresh();
+        Alert.alert('The price changed', (Number.isFinite(to) ? 'The total is now Rs. ' + formatAmount(to) +
+          (Number.isFinite(from) ? ' (it was Rs. ' + formatAmount(from) + ')' : '') + '. ' : '') +
+          'Review it and confirm again. Nothing was booked.');
       } else if (spending && redemption.refused(serverError?.code, message)) {
         Alert.alert('Points discount', message + ' Nothing was booked.');
       } else if (statusCode === 409 || REFUSALS[serverError?.code] ||
@@ -391,7 +432,8 @@ const BookingReviewScreen = ({ navigation, route }) => {
     }
   };
 
-  const confirmDisabled = isSubmitting || (!submitted && (selectedServices.length === 0 || redemption.checking));
+  const confirmDisabled = isSubmitting || (!submitted && (selectedServices.length === 0 || redemption.checking ||
+    (!joiningQueue && (priceQuote.loading || !display))));
 
   return (
     <View style={styles.container}>
@@ -606,21 +648,15 @@ const BookingReviewScreen = ({ navigation, route }) => {
             Price breakdown
           </Text>
 
-          <View style={styles.priceRow}>
-            <Text style={styles.priceLabel}>Services</Text>
-            <Text style={styles.priceValue}>
-              Rs. {formatAmount(quote ? quote.subtotal : totalAmount)}
-            </Text>
-          </View>
-
-          {quote && (
-            <View style={styles.priceRow}>
-              <Text style={styles.priceLabel}>Points discount</Text>
+          {(display ? priceRows(display).filter(row => ['services', 'service', 'points'].includes(row.key))
+            : [{ key: 'services', label: 'Services', amount: totalAmount }]).map(row => (
+            <View key={row.key} style={styles.priceRow}>
+              <Text style={styles.priceLabel}>{row.label}</Text>
               <Text style={styles.priceValue}>
-                - Rs. {formatAmount(quote.discountAmount)}
+                {row.amount < 0 ? '- ' : ''}Rs. {formatAmount(Math.abs(row.amount))}
               </Text>
             </View>
-          )}
+          ))}
 
           <View style={styles.priceRow}>
             <Text style={styles.priceLabel}>
@@ -636,12 +672,38 @@ const BookingReviewScreen = ({ navigation, route }) => {
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Total</Text>
             <Text style={styles.totalValue}>
-              Rs. {formatAmount(quote ? quote.totalAmount : totalAmount)}
+              Rs. {formatAmount(display ? display.totalAmount : totalAmount)}
             </Text>
           </View>
-          {quote && !sameMoney(quote.subtotal, totalAmount) && (
+          {display && (
+            <>
+              <View style={styles.priceRow}>
+                <Text style={styles.priceLabel}>Deposit (30%)</Text>
+                <Text style={styles.priceValue}>Rs. {formatAmount(display.depositAmount)}</Text>
+              </View>
+              <View style={styles.priceRow}>
+                <Text style={styles.priceLabel}>Pay at the salon</Text>
+                <Text style={styles.priceValue}>Rs. {formatAmount(display.remainingAmount)}</Text>
+              </View>
+            </>
+          )}
+          {display && !sameMoney(display.originalSubtotal, totalAmount) && (
             <Text style={styles.secondaryText}>
               The salon's prices changed since you chose these services. This is the current price.
+            </Text>
+          )}
+          {!joiningQueue && !display && !submitted && (
+            priceQuote.loading
+              ? <ActivityIndicator color={Colors.secondary} />
+              : <Pressable onPress={priceQuote.retry} accessibilityRole="button">
+                <Text style={styles.secondaryText}>{priceQuote.error || 'The price has not been confirmed.'} Tap to try again.</Text>
+              </Pressable>
+          )}
+          {priceChange && !submitted && (
+            <Text style={styles.secondaryText}>
+              The price changed
+              {Number.isFinite(priceChange.to) ? ' to Rs. ' + formatAmount(priceChange.to) : ''}
+              {Number.isFinite(priceChange.from) ? ' from Rs. ' + formatAmount(priceChange.from) : ''}. Confirm to book at the new price.
             </Text>
           )}
         </View>
@@ -684,7 +746,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
         <View>
           <Text style={styles.bottomLabel}>{quote ? 'TOTAL AFTER POINTS' : 'TOTAL AMOUNT'}</Text>
           <Text style={styles.bottomPrice}>
-            Rs. {formatAmount(quote ? quote.totalAmount : totalAmount)}
+            Rs. {formatAmount(display ? display.totalAmount : totalAmount)}
           </Text>
         </View>
 
@@ -704,7 +766,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
           ) : (
             <>
               <Text style={styles.confirmButtonText}>
-                {submitted ? 'My bookings' : joiningQueue ? 'Request queue' : offPeak ? 'Submit off-peak' : 'Confirm booking'}
+                {submitted ? 'My bookings' : priceChange ? 'Confirm new price' : joiningQueue ? 'Request queue' : offPeak ? 'Submit off-peak' : 'Confirm booking'}
               </Text>
 
               <Ionicons

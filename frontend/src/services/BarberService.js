@@ -63,6 +63,11 @@ const barberService = {
 
     return response.data;
   },
+  // Bio and specialties only; the server ignores anything else.
+  updateMyProfile: async (body, token) => {
+    const response = await api.put('/api/barber/profile', body, authHeader(token));
+    return response.data;
+  },
   // APPOINTMENT LIST APIs
 
   getUpcomingBookings: async (params = {}, token) => {

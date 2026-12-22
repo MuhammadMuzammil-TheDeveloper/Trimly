@@ -155,8 +155,6 @@ function ServiceMenu({ account, salonId, navigation }) {
       setCategories(options);
       if (categoryResult.status === 'rejected') {
         setCategoryError(messageOf(categoryResult.reason, 'Could not load categories.'));
-      } else if (!options.length) {
-        setCategoryError('Ask your administrator to set up a service category for this salon before adding a service.');
       }
       if (catalog.status === 'rejected') throw catalog.reason;
       const items = [...catalog.value.services];
@@ -222,7 +220,8 @@ function ServiceMenu({ account, salonId, navigation }) {
       errors.duration = 'Enter 5–240 whole minutes.';
     }
 
-    if (!serviceCategories.some(c => c._id === serviceCategory)) {
+    // With no categories set up, the service goes under the default "General" category.
+    if (serviceCategories.length && !serviceCategories.some(c => c._id === serviceCategory)) {
       errors.category = 'Select a valid category.';
     }
 
@@ -268,7 +267,7 @@ function ServiceMenu({ account, salonId, navigation }) {
       } else {
         await ownerService.createService({
           name: serviceName.trim(),
-          categoryId: serviceCategory,
+          categoryId: serviceCategories.length ? serviceCategory : undefined,
           price: Number(servicePrice),
           durationMinutes: Number(serviceDuration),
         }, token, salonId);
@@ -349,7 +348,8 @@ function ServiceMenu({ account, salonId, navigation }) {
   };
 
   const saveDisabled = updatingPrice || Number(editPrice) === editingService?.price;
-  const addDisabled = !serviceCategories.length || loading || refreshing || !!loadError;
+  // If the categories could not be read, adding waits: the owner must not file a service blindly.
+  const addDisabled = loading || refreshing || !!loadError || !!categoryError;
   const filteredServices =
     activeCategory === null
       ? services
@@ -540,7 +540,7 @@ function ServiceMenu({ account, salonId, navigation }) {
             style={[styles.addButton, addDisabled && { opacity: 0.45 }]}
             disabled={addDisabled}
             onPress={() => {
-              setServiceCategory(serviceCategories[0]._id);
+              setServiceCategory(serviceCategories[0]?._id || '');
               setModalVisible(true);
             }}
             activeOpacity={0.8}
@@ -623,7 +623,7 @@ function ServiceMenu({ account, salonId, navigation }) {
             </Text>
             <Text style={styles.stateText}>
               {services.length === 0
-                ? serviceCategories.length ? 'Add your first service to build your salon menu.' : 'No services are listed for this salon.'
+                ? 'Add your first service to build your salon menu.'
                 : 'Try selecting another category.'}
             </Text>
           </View>
@@ -715,6 +715,11 @@ function ServiceMenu({ account, salonId, navigation }) {
               )}
 
               <Text style={styles.inputLabel}>CATEGORY</Text>
+              {!serviceCategories.length && (
+                <View style={[styles.modalCategory, styles.modalCategoryActive, { alignSelf: 'flex-start' }]}>
+                  <Text style={[styles.modalCategoryText, styles.modalCategoryTextActive]}>General</Text>
+                </View>
+              )}
               <View style={styles.modalCategories}>
                 {serviceCategories.map((category) => {
                   const selected = serviceCategory === category._id;

@@ -260,6 +260,15 @@ export default function BarberProfileScreen({ navigation }) {
             title="About & Specialties"
             subtitle="Your professional experience and craft"
           >
+            <TouchableOpacity
+              accessibilityRole="button"
+              disabled={!barberProfile}
+              onPress={() => navigation.navigate('BarberEditAbout')}
+              style={{ alignSelf: 'flex-end', paddingVertical: 4, opacity: barberProfile ? 1 : 0.4 }}
+            >
+              <Text style={styles.emptyText}>Edit bio and specialties</Text>
+            </TouchableOpacity>
+
             <Text style={styles.bioText}>
               {bio ||
                 'Add a short introduction about your barbering experience and services.'}

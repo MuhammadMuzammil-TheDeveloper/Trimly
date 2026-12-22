@@ -134,6 +134,9 @@ const params = {
   branchId: 'salon', salon: { name: 'Salon' }, selectedServices: [{ _id: 's', price: 500, durationMinutes: 30 }],
   selectedBarber: { barberProfileId: 'p', name: 'Ali' }, selectedDate: date,
 };
+const plainQuote = total => ({ data: { success: true, data: { originalSubtotal: total, serviceDiscountAmount: 0, subtotal: total,
+  discountAmount: 0, pointsToRedeem: 0, totalAmount: total, depositAmount: total * 0.3, remainingAmount: total - total * 0.3,
+  currency: 'PKR', quoteId: null } } });
 function app(server = {}, extra = {}) {
   const { mount, react } = hookRuntime();
   const session = { user: { id: 'me' }, token: 'token' };
@@ -143,6 +146,8 @@ function app(server = {}, extra = {}) {
   const api = {};
   for (const method of ['get', 'post', 'delete', 'put', 'request']) {
     api[method] = async (...args) => {
+      // P4-39: the review always asks the server for the plain price. Answer it without counting it as a booking call.
+      if (method === 'post' && args[0] === '/api/bookings/quote' && !args[1]?.redeemPoints) return server.plain ? server.plain(args[1]) : plainQuote(1000);
       calls.push([method, ...args]);
       if (server[method]) return server[method](...args);
       throw new Error('Unexpected ' + method);
@@ -222,11 +227,12 @@ const priced = body => body.quoteId ? (({ subtotal, discountAmount, pointsToRede
 const created = (body, over = {}) => ok({ ...confirmed, ...priced(body), ...over });
 const refuse = (code, message = code, status = 409) => { throw { response: { status, data: { success: false, message, error: { code, message } } } }; };
 function reviewScreen({ flag = true, row = pricedSlot, flow = 'TIMER', quote = body => ok(quoteOf(body.redeemPoints)),
-  create = body => created(body, flow === 'OFF_PEAK' ? { status: 'PENDING_BARBER_APPROVAL' } : {}), redeemable = 800, loyalty } = {}) {
+  create = body => created(body, flow === 'OFF_PEAK' ? { status: 'PENDING_BARBER_APPROVAL' } : {}), redeemable = 800, loyalty, plain } = {}) {
   const a = app({
     get: url => url.endsWith('/loyalty') ? loyalty ? loyalty() : ok({ balance: redeemable, completedCount: 5, visitsUntilBonus: 5, redeemablePoints: redeemable })
       : ok(times(row, flow)),
     post: (url, body) => url.endsWith('/quote') ? quote(body) : create(body),
+    plain,
   }, { 'utils/featureFlags': { supports: name => flag && name === 'redemption' } });
   const view = a.mount(a.load(explore + 'BookingReviewScreen').default, { navigation: a.navigation,
     route: { params: { ...params, selectedServices: [{ _id: 's', price: 1000, durationMinutes: 30 }],
@@ -251,7 +257,7 @@ test('with the flag off nothing about points is shown or sent', async () => {
   assert.doesNotMatch(all(tree), /Use points/);
   r.submit(tree).props.onPress();
   await r.render();
-  assert.deepEqual(r.posts('/api/bookings'), [{ barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00' }]);
+  assert.deepEqual(r.posts('/api/bookings'), [{ barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00', expectedTotalAmount: 1000 }]);
   assert.equal(r.a.calls.some(c => String(c[1]).endsWith('/loyalty')), false);
 });
 
@@ -270,7 +276,7 @@ test('a checked discount shows the server amounts and is sent with the booking',
   assert.match(text, /TOTAL AFTER POINTSRs\. 900/);
   r.submit(tree).props.onPress(); r.submit(tree).props.onPress();
   await r.render();
-  assert.deepEqual(r.posts('/api/bookings'), [{ barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00', quoteId: Q, redeemPoints: 200 }]);
+  assert.deepEqual(r.posts('/api/bookings'), [{ barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00', expectedTotalAmount: 900, quoteId: Q, redeemPoints: 200 }]);
 });
 
 test('points without a checked discount are never sent', async () => {
@@ -292,7 +298,7 @@ test('removing the points returns to a normal booking', async () => {
   assert.doesNotMatch(all(tree), /TOTAL AFTER POINTS/);
   r.submit(tree).props.onPress();
   await r.render();
-  assert.deepEqual(r.posts('/api/bookings'), [{ barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00' }]);
+  assert.deepEqual(r.posts('/api/bookings'), [{ barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00', expectedTotalAmount: 1000 }]);
 });
 
 test('changing the points after a check needs a new check', async () => {
@@ -349,6 +355,7 @@ test('a queue request offers no points and sends none', async () => {
   assert.ok(!r.press(tree, 'More points'));
   r.submit(tree).props.onPress();
   await r.render();
+  // A queue request has no fixed price, so no expected total is sent and no price was asked for.
   assert.deepEqual(r.posts('/api/bookings'), [{ barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00' }]);
 });
 
@@ -451,7 +458,7 @@ for (const during of ['quoting', 'booking']) for (const next of ['zero', 'failed
     assert.equal(r.a.alerts.at(-1)[0], 'Points discount');
     r.press(tree, "Don't use points").props.onPress(); tree = await r.render();
     r.submit(tree).props.onPress(); tree = await r.render();
-    assert.deepEqual(r.posts('/api/bookings').at(-1), { barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00' });
+    assert.deepEqual(r.posts('/api/bookings').at(-1), { barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00', expectedTotalAmount: 1000 });
     assert.match(modalText(tree), /BOOKING SUBMITTED/);
   });
 }
@@ -685,4 +692,110 @@ test('redemption stays off without the feature flag', () => {
     delete process.env.EXPO_PUBLIC_M5_FEATURES;
     assert.equal(app().load('utils/featureFlags').supports('redemption'), false);
   } finally { if (before !== undefined) process.env.EXPO_PUBLIC_M5_FEATURES = before; }
+});
+
+// ---------- P4-39 server prices with salon discounts ----------
+const priceOf = (over = {}) => ({ originalSubtotal: 2000, serviceDiscountAmount: 400, subtotal: 1600, discountAmount: 0,
+  pointsToRedeem: 0, totalAmount: 1600, depositAmount: 480, remainingAmount: 1120, currency: 'PKR', quoteId: null, ...over });
+const plainOf = (over, calls) => body => { calls?.push(body); return ok(priceOf(over)); };
+
+test('the price is asked for even with points off, and a salon discount is shown with the server totals', async () => {
+  const asked = [];
+  const r = reviewScreen({ flag: false, plain: plainOf({}, asked) });
+  const tree = await r.render();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(asked[0])), { barberProfileId: 'p', serviceIds: ['s'], date, startTime: '10:00' });
+  const text = all(tree);
+  assert.match(text, /Salon discount- Rs\. 400/);
+  assert.match(text, /Services.*Rs\. 2,000/);
+  assert.match(text, /Total.*Rs\. 1,600/);
+  assert.match(text, /Deposit \(30%\)Rs\. 480/);
+  assert.match(text, /Pay at the salonRs\. 1,120/);
+  r.submit(tree).props.onPress();
+  await r.render();
+  assert.equal(r.posts('/api/bookings')[0].expectedTotalAmount, 1600);
+});
+
+test('a salon discount plus points shows every line and sends the points total', async () => {
+  const quote = body => ok(priceOf({ discountAmount: body.redeemPoints / 2, pointsToRedeem: body.redeemPoints,
+    totalAmount: 1600 - body.redeemPoints / 2, depositAmount: (1600 - body.redeemPoints / 2) * 0.3,
+    remainingAmount: (1600 - body.redeemPoints / 2) * 0.7, quoteId: Q, expiresAt: later() }));
+  const r = reviewScreen({ plain: plainOf(), quote });
+  let tree = await r.render();
+  r.press(tree, 'More points').props.onPress(); tree = await r.render();
+  r.press(tree, 'More points').props.onPress(); tree = await r.render();
+  r.press(tree, 'Check discount').props.onPress(); tree = await r.render();
+  const text = all(tree);
+  assert.match(text, /Salon discount- Rs\. 400/);
+  assert.match(text, /Points discount- Rs\. 100/);
+  assert.match(text, /Rs\. 1,500/);
+  assert.match(text, /Rs\. 450/);
+  assert.match(text, /Rs\. 1,050/);
+  r.submit(tree).props.onPress();
+  await r.render();
+  assert.equal(r.posts('/api/bookings')[0].expectedTotalAmount, 1500);
+});
+
+test('a zero total and zero discounts are kept, not hidden or replaced', async () => {
+  const r = reviewScreen({ flag: false, plain: plainOf({ originalSubtotal: 1000, serviceDiscountAmount: 1000, subtotal: 0,
+    totalAmount: 0, depositAmount: 0, remainingAmount: 0 }) });
+  const tree = await r.render();
+  assert.match(all(tree), /Total.*Rs\. 0/);
+  r.submit(tree).props.onPress();
+  await r.render();
+  assert.equal(r.posts('/api/bookings')[0].expectedTotalAmount, 0);
+});
+
+test('a price that does not add up is not used and nothing can be booked on it', async () => {
+  const r = reviewScreen({ flag: false, plain: plainOf({ totalAmount: 1000 }) });
+  const tree = await r.render();
+  assert.equal(r.submit(tree).props.disabled, true);
+  assert.match(all(tree), /Tap to try again/);
+  assert.equal(r.posts('/api/bookings').length, 0);
+});
+
+test('PRICE_CHANGED books nothing, shows the new price and needs a new confirmation', async () => {
+  let total = 1600;
+  const r = reviewScreen({ flag: false,
+    plain: () => ok(priceOf({ serviceDiscountAmount: 2000 - total, subtotal: total, totalAmount: total,
+      depositAmount: total * 0.3, remainingAmount: total * 0.7 })),
+    create: () => { total = 2000; refuse('PRICE_CHANGED', 'The price changed. Check the price again.');
+    } });
+  let tree = await r.render();
+  r.submit(tree).props.onPress();
+  tree = await r.render();
+  tree = await r.render();
+  assert.equal(r.posts('/api/bookings').length, 1, 'never resent on its own');
+  assert.equal(r.a.alerts[0][0], 'The price changed');
+  assert.match(r.a.alerts[0][1], /Nothing was booked/);
+  assert.match(all(tree), /Confirm new price/);
+  assert.match(all(tree), /Total.*Rs\. 2,000/);
+  assert.equal(r.submit(tree).props.disabled, false);
+});
+
+test('a queue request asks for no price and sends no expected total', async () => {
+  const asked = [];
+  const r = reviewScreen({ flag: false, row: { ...held, startTime: '10:00', endTime: '10:30' }, plain: plainOf({}, asked),
+    create: () => ok({ queued: true, position: 1, queueId: 'q1' }) });
+  const tree = await r.render();
+  assert.equal(asked.length, 0);
+  r.submit(tree).props.onPress();
+  await r.render();
+  assert.equal('expectedTotalAmount' in r.posts('/api/bookings')[0], false);
+});
+
+test('pricing helpers keep zeroes and refuse mismatched amounts', () => {
+  const { readPrice, priceRows, bookingPrice } = util && app().load('utils/pricing');
+  assert.equal(readPrice(priceOf({ totalAmount: 1 })), null);
+  assert.equal(readPrice(priceOf({ depositAmount: 5000, remainingAmount: -3400 })), null);
+  assert.equal(readPrice(priceOf({ currency: 'USD' })), null);
+  assert.equal(readPrice(priceOf({ pointsToRedeem: 100 })), null);
+  assert.equal(readPrice(null), null);
+  assert.equal(readPrice(priceOf()).quoteId, null);
+  assert.deepEqual(priceRows(readPrice(priceOf())).map(row => row.key), ['services', 'service', 'total', 'deposit', 'remaining']);
+  assert.deepEqual(priceRows(readPrice(priceOf({ serviceDiscountAmount: 0, subtotal: 2000, totalAmount: 2000,
+    depositAmount: 600, remainingAmount: 1400 }))).map(row => row.key), ['services', 'total', 'deposit', 'remaining']);
+  assert.equal(bookingPrice({ totalAmount: 0 }).totalAmount, 0);
+  assert.equal(bookingPrice({ totalAmount: 'x' }), null);
+  assert.equal(bookingPrice({ totalAmount: 1500, discountAmount: 100, subtotal: 1600, originalSubtotal: 2000 }).serviceDiscountAmount, 400);
 });

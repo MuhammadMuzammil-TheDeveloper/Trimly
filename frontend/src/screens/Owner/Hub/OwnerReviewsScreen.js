@@ -28,7 +28,7 @@ function OwnerReviewsScreen({ navigation }) {
   const salon = useReviewSalon();
   const { reviews, stats, page, pages, change, reload, loading, error } = useReviewPage('owner', salon.branchId);
   return (
-    <ReviewContent key={salon.branchId} salon={salon} stats={stats} reviews={reviews}
+    <ReviewContent key={salon.branchId} salon={salon} stats={stats} reviews={reviews} page={page}
       loading={salon.loading || loading} error={salon.error || error}
       onBack={() => navigation.goBack()} onRetry={salon.error ? salon.load : reload}
       onRefresh={reload} pager={<ReviewPager page={page} pages={pages} change={change} />} />
@@ -36,7 +36,7 @@ function OwnerReviewsScreen({ navigation }) {
 }
 
 const ReviewContent = ({
-  salon, stats, pager,
+  salon, stats, pager, page = 1,
   reviews = [],
   loading = false,
   error = null,

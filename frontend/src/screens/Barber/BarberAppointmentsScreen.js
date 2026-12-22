@@ -87,6 +87,11 @@ const STATUS = {
   },
 };
 
+// A confirmed visit whose start time has passed and that nobody started yet.
+const OVERDUE = { label: 'Overdue', bg: '#FBE9E9', border: '#F2D8D8', color: '#B33A3A' };
+export const isOverdue = (item, now = Date.now()) =>
+  item?.status === 'CONFIRMED' && new Date(item.startTime).getTime() < now;
+
 const DONE = ['COMPLETED', 'CANCELLED', 'REJECTED', 'PENDING_BARBER', 'PENDING_CUSTOMER', 'EXPIRED', 'PENDING'];
 
 const formatWhen = (value) => {
@@ -226,8 +231,8 @@ export default function BarberAppointmentsScreen({ navigation }) {
 
   /* --------------------------- pieces ------------------------------ */
 
-  const StatusPill = ({ status }) => {
-    const s = STATUS[status] || STATUS.PENDING;
+  const StatusPill = ({ status, overdue }) => {
+    const s = overdue ? OVERDUE : STATUS[status] || STATUS.PENDING;
 
     return (
       <View
@@ -335,7 +340,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
             <RiskBadge booking={item} status={item.status} style={{ marginTop: 6 }} />
           </View>
 
-          <StatusPill status={item.status} />
+          <StatusPill status={item.status} overdue={isOverdue(item)} />
         </View>
 
         <View style={styles.timeBox}>
@@ -355,6 +360,12 @@ export default function BarberAppointmentsScreen({ navigation }) {
             {getDuration(item)} min
           </Text>
         </View>
+
+        {isOverdue(item) && (
+          <Text style={styles.overdueNote}>
+            Start it or mark a no-show. It is closed as a no-show after 3 hours.
+          </Text>
+        )}
 
         <View style={styles.actions}>
           <ActionButton item={item} />
@@ -518,6 +529,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
 /* ------------------------------------------------------------------ */
 
 const styles = StyleSheet.create({
+  overdueNote: { color: '#B33A3A', fontSize: 12, marginTop: 8 },
   safeArea: {
     flex: 1,
     backgroundColor: Colors.primary,

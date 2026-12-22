@@ -19,6 +19,26 @@ export function atSalon(date, time) {
   return Date.parse(date + 'T' + time + ':00+05:00');
 }
 
+// Rescheduling rules (backend barberRescheduleService). The original appointment must still be at
+// least 60 minutes away; an off-peak booking needs 65 because the customer needs time to answer.
+// The new time is always checked against 60. Exactly on the limit is allowed.
+export const RESCHEDULE_MINUTES = 60;
+export const OFF_PEAK_RESCHEDULE_MINUTES = 65;
+export const rescheduleCutoffMinutes = row =>
+  row?.isOffPeakBooking === true ? OFF_PEAK_RESCHEDULE_MINUTES : RESCHEDULE_MINUTES;
+
+// Can this appointment still be moved? An unreadable date or time is never treated as far enough away.
+export function canReschedule(row, now = Date.now()) {
+  const starts = atSalon(row?.date, row?.startTime);
+  return Number.isFinite(starts) && starts - now >= rescheduleCutoffMinutes(row) * 60000;
+}
+
+// Is the proposed new time far enough away?
+export function newTimeAllowed(date, time, now = Date.now()) {
+  const starts = atSalon(date, time);
+  return Number.isFinite(starts) && starts - now >= RESCHEDULE_MINUTES * 60000;
+}
+
 export function requestDeadline(row) {
   return status(row) === 'PENDING_BARBER_APPROVAL'
     ? atSalon(row.date, row.startTime) - 3600000
@@ -133,8 +153,7 @@ export function barberAction(id, owner, action, input, current) {
     } else {
       check(state === 'CONFIRMED' && action === 'PROPOSE');
       const body = proposalBody(input?.newDate, input?.newStartTime, input?.reason);
-      check(body && starts >= Date.now() + 3600000 &&
-        atSalon(body.newDate, body.newStartTime) >= Date.now() + 3600000 &&
+      check(body && canReschedule(row) && newTimeAllowed(body.newDate, body.newStartTime) &&
         (body.newDate !== row.date || body.newStartTime !== row.startTime));
       result = verified(await patch(id, 'barber-reschedule', body, token), id, 'PENDING_CUSTOMER_RESCHEDULE');
       check(result.reason === body.reason && day(result.proposed?.date) === body.newDate &&
@@ -179,6 +198,12 @@ export function actionError(error) {
   const when = info?.startsAt || info?.allowedAt;
   const suffix = Number.isFinite(Date.parse(when))
     ? ' ' + new Date(when).toLocaleString('en-PK', { timeZone: 'Asia/Karachi' }) + ' PKT' : '';
+  // The server names the cutoff it used, so the message is right for off-peak bookings too.
+  if (body?.error?.code === 'TOO_LATE_TO_RESCHEDULE') {
+    const minutes = Number.isInteger(info?.cutoffMinutes) ? info.cutoffMinutes : RESCHEDULE_MINUTES;
+    return 'This appointment can no longer be rescheduled. Changes need at least ' + minutes +
+      ' minutes before it starts. The appointment has been refreshed.';
+  }
   if (error?.response?.status >= 500 || (!body && error?.isAxiosError)) {
     return 'Result uncertain. Check your bookings before trying again.';
   }

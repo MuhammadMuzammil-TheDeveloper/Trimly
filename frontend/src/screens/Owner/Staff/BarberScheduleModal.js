@@ -15,7 +15,7 @@ import { useRoute } from '@react-navigation/native';
 
 import Colors from '../../../constants/Colors';
 import { useStaffScope, useStaffRead, useStaffWrite } from './useOwnerStaff';
-import staff, { scheduleEditing } from '../../../services/ownerStaffService';
+import staff, { scheduleEditing, staffDate } from '../../../services/ownerStaffService';
 
 const DAYS = [
   'MONDAY',
@@ -116,7 +116,10 @@ const BarberScheduleModal = ({ navigation }) => {
       ({ dayOfWeek, startTime, endTime, breakStart: breakStart || null, breakEnd: breakEnd || null, isWorkingDay }));
     action.prepare(() => staff.saveSchedule(scope, barberProfileId, rows, data.length > 0), result => {
       navigation.goBack();
-      Alert.alert(data.length ? 'Schedule change requested' : 'Schedule saved', result.message);
+      // A change to a saved schedule starts later; only a first schedule is in use at once.
+      if (Array.isArray(result)) Alert.alert('Schedule saved', 'The schedule is now in use.');
+      else Alert.alert('Schedule change saved', 'The new schedule starts on ' + staffDate(result.effectiveDate) +
+        '. Until then the current schedule stays in use.');
     })();
   };
 
@@ -172,6 +175,9 @@ const BarberScheduleModal = ({ navigation }) => {
           </View>
         )}
 
+        {scheduleEditing && !!data?.length && (
+          <Text style={styles.subheading}>A change to a saved schedule starts later. The start date is shown when you save.</Text>
+        )}
         {!!action.error && <Text style={styles.errorText}>{action.error}</Text>}
         {!loadError && !schedule.length && <Text style={styles.subheading}>No schedule saved.</Text>}
         {schedule.map((day) => (

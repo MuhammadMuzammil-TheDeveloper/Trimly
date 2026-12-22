@@ -280,6 +280,22 @@ const OwnerHubScreen = () => {
           <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
         </Pressable>
 
+        {/* Barbers' requests to change their working hours */}
+        <Pressable
+          style={styles.quietCard}
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('OwnerScheduleRequests')}
+        >
+          <View style={styles.quietIcon}>
+            <Ionicons name="calendar-outline" size={20} color={Colors.secondary} />
+          </View>
+          <View style={styles.quietText}>
+            <Text style={styles.quietTitle}>Schedule requests</Text>
+            <Text style={styles.quietSubtitle}>Approve or reject barbers' schedule changes.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+        </Pressable>
+
         {/* Today's Schedule */}
         <View style={styles.section}>
           <SectionHeader title="Today's Schedule" />

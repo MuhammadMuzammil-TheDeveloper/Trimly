@@ -28,7 +28,12 @@ export function readQuote(data, points, now = Date.now()) {
   if (![subtotal, discountAmount, totalAmount, depositAmount].every(money) || !(expiresAt > now) ||
       paisa(discountAmount) > paisa(subtotal) || paisa(depositAmount) > paisa(totalAmount) ||
       paisa(subtotal) - paisa(discountAmount) !== paisa(totalAmount)) return null;
+  // P4-39: the original price and the salon's own discount, when the server sends them (zero is kept).
+  const hasOriginal = money(data.originalSubtotal) && money(data.serviceDiscountAmount);
+  if (hasOriginal && paisa(data.originalSubtotal) - paisa(data.serviceDiscountAmount) !== paisa(subtotal)) return null;
   return {
+    originalSubtotal: hasOriginal ? data.originalSubtotal : subtotal,
+    serviceDiscountAmount: hasOriginal ? data.serviceDiscountAmount : 0,
     quoteId: data.quoteId,
     points,
     subtotal,

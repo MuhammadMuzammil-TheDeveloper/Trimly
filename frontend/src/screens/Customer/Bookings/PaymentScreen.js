@@ -8,6 +8,7 @@ import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
 import { customerAction, paymentOpen, actionError } from '../../../services/appointmentActions';
 import { accountId } from '../../../utils/noticeRoute';
+import { serverNow } from '../../../utils/serverClock';
 
 const ERROR = '#B33A3A';
 const money = (n) => `Rs ${Number(n || 0).toLocaleString('en-PK')}`;
@@ -75,7 +76,7 @@ const PaymentScreen = () => {
       return;
     }
     const update = () =>
-      setRemainingSeconds(Math.max(0, Math.ceil((new Date(holdExpiresAt).getTime() - Date.now()) / 1000)));
+      setRemainingSeconds(Math.max(0, Math.ceil((new Date(holdExpiresAt).getTime() - serverNow()) / 1000)));
     update();
     const interval = setInterval(update, 1000);
     return () => clearInterval(interval);
@@ -210,11 +211,16 @@ const PaymentScreen = () => {
             <Row label="Date" value={formatDate(booking.date || booking.bookingDate)} />
             <Row label="Time" value={formatTime(booking.startTime) || '-'} />
             <View style={styles.divider} />
-            {Number(booking?.discountAmount) > 0 && Number.isFinite(Number(booking?.subtotal)) && (
+            {(Number(booking?.discountAmount) > 0 || Number(booking?.serviceDiscountAmount) > 0) && Number.isFinite(Number(booking?.subtotal)) && (
               <>
-                <Row label="Services" value={money(Number(booking.subtotal))} />
-                <Row label={'Points discount' + (Number(booking.pointsRedeemed) > 0 ? ' (' + booking.pointsRedeemed + ')' : '')}
-                  value={'- ' + money(Number(booking.discountAmount))} />
+                <Row label="Services" value={money(Number.isFinite(Number(booking.originalSubtotal)) ? Number(booking.originalSubtotal) : Number(booking.subtotal))} />
+                {Number(booking.serviceDiscountAmount) > 0 && (
+                  <Row label="Salon discount" value={'- ' + money(Number(booking.serviceDiscountAmount))} />
+                )}
+                {Number(booking.discountAmount) > 0 && (
+                  <Row label={'Points discount' + (Number(booking.pointsRedeemed) > 0 ? ' (' + booking.pointsRedeemed + ')' : '')}
+                    value={'- ' + money(Number(booking.discountAmount))} />
+                )}
               </>
             )}
             <Row label="Total" value={money(totalAmount)} />

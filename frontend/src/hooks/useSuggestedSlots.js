@@ -24,7 +24,7 @@ export default function useSuggestedSlots({ barberId, date, serviceIds, slots, r
       (useAuthStore.getState().user?._id || useAuthStore.getState().user?.id || '') === account;
     Promise.resolve().then(() => bookingService.getSuggestedSlots(barberId, date, serviceIds, token))
       .then(data => {
-        if (same()) setState({ key, view: suggestionView(data, slots, { barberId, date }), error: false, loading: false });
+        if (same()) setState({ key, view: suggestionView(data, slots, { barberId, date, serviceIds }), error: false, loading: false });
       })
       .catch(() => {
         if (same()) setState({ key, view: null, error: true, loading: false });

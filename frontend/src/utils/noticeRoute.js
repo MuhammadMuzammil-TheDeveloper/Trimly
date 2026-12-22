@@ -68,6 +68,10 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
     }
   }
   const isBooking = validBooking && bookingEvents.includes(data.type);
+  // SUBSTITUTE_NEEDED names the salon. Two different values are not trusted; the owner screens
+  // still check the salon against the signed-in owner's own list before using it.
+  const named = [data.branchId, extra?.branchId].filter(value => value != null).map(readId);
+  const branchId = named.length && named.every(id => id === named[0]) && validId(named[0]) ? named[0] : null;
 
   if (role === 'BARBER') {
     return validBooking && (barberRequests.includes(data.type) || barberChanges.includes(data.type))
@@ -77,7 +81,7 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
   // The notice names the booking but not the salon; the inbox finds the salon before opening it.
   if (role === 'SALON_OWNER') {
     return validBooking && ownerActions.includes(data.type)
-      ? ['Owner', { screen: 'Notifications', initial: false, params: { ownerBooking: { ...target, type: data.type } } }]
+      ? ['Owner', { screen: 'Notifications', initial: false, params: { ownerBooking: { ...target, ...(branchId && { branchId }), type: data.type } } }]
       : inboxRoute(role);
   }
   if (role !== 'CUSTOMER') return null;

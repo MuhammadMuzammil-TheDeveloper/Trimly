@@ -22,7 +22,7 @@ function screen(name, mocks, props = {}) {
   });
   const view = mount(load(name).default, props);
   // Small presentational components of the screens are read in place.
-  const pure = ['SectionHeader', 'LoadingState', 'EmptyState', 'ErrorState', 'InfoRow', 'Stat', 'ErrorText'];
+  const pure = ['AppointmentCard', 'StatusPill', 'SectionHeader', 'LoadingState', 'EmptyState', 'ErrorState', 'InfoRow', 'Stat', 'ErrorText'];
   return { view, alerts, load, tree: async () => expand(await settle(view), pure), close: () => view.unmount() };
 }
 
@@ -560,4 +560,17 @@ test('a lost verification session sends the person back to request a new code', 
   alerts.at(-1)[2][0].onPress();
   assert.deepEqual(back, ['back']);
   view.unmount();
+});
+
+test('a confirmed visit past its start time is labelled Overdue, a future one is not', async () => {
+  const row = (_id, minutes, over = {}) => ({ _id, status: 'CONFIRMED', startTime: new Date(Date.now() + minutes * 60000).toISOString(),
+    durationMinutes: 30, customer: { name: 'Ali' }, service: { name: 'Cut' }, services: [{ name: 'Cut' }], price: 500, ...over });
+  const h = listScreen({ loaded: true, appointments: [row('late', -90), row('soon', 90), row('going', -90, { status: 'IN_PROGRESS' })] });
+  const words = text(await h.tree());
+  assert.equal((words.match(/Overdue/g) || []).length, 1);
+  assert.match(words, /closed as a no-show after 3 hours/);
+  const { isOverdue } = h.load('screens/Barber/BarberAppointmentsScreen');
+  assert.equal(isOverdue({ status: 'CONFIRMED', startTime: new Date(Date.now() - 1000).toISOString() }), true);
+  assert.equal(isOverdue({ status: 'CONFIRMED', startTime: 'not a date' }), false);
+  h.close();
 });

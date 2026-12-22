@@ -186,10 +186,128 @@ test('details and schedule use profile ids, verify branch and read the real arra
   await assert.rejects(staff.getBarberDetails(scope, profile));
   await assert.rejects(staff.getBarberSchedule(scope, profile));
 });
-test('neither schedule write is sent while the server rejects branchId', () => {
+const week = (over = {}) => [
+  { dayOfWeek: 'MONDAY', startTime: '10:00', endTime: '17:00', breakStart: '13:00', breakEnd: '14:00', isWorkingDay: true, ...over },
+  { dayOfWeek: 'TUESDAY', startTime: '09:00', endTime: '18:00', breakStart: '', breakEnd: '', isWorkingDay: false },
+];
+const sentRows = [
+  { dayOfWeek: 'MONDAY', startTime: '10:00', endTime: '17:00', breakStart: '13:00', breakEnd: '14:00', isWorkingDay: true },
+  { dayOfWeek: 'TUESDAY', startTime: '09:00', endTime: '18:00', breakStart: null, breakEnd: null, isWorkingDay: false },
+];
+const saved = { requestId: bookingId, barberProfileId: profile, effectiveDate: '2026-12-26T10:00:00.000Z', totalDays: 2,
+  message: 'Schedule change saved.' };
+const httpError = (status, code) => Object.assign(new Error('refused'), { response: { status, data: { success: false, error: { code, message: code } } } });
+test('a first schedule is created with POST and the saved rows are checked', async () => {
+  const { staff, calls } = fixture(() => ok(sentRows));
+  const result = await staff.saveSchedule(scope, profile, week(), false);
+  assert.deepEqual(calls, [['post', '/api/owner/barbers/' + profile + '/schedule', { schedule: sentRows, branchId: B }]]);
+  assert.equal(result.length, 2);
+});
+test('a change to a saved schedule is sent with PUT and answers with the start date', async () => {
+  const { staff, calls } = fixture(() => ok(saved));
+  const result = await staff.saveSchedule(scope, profile, week(), true);
+  assert.deepEqual(calls, [['put', '/api/owner/barbers/' + profile + '/schedule', { schedule: sentRows, branchId: B }]]);
+  assert.equal(result.effectiveDate, saved.effectiveDate);
+});
+test('a schedule reply for another barber, another size or without a date is not trusted', async () => {
+  for (const [existing, reply] of [[true, { ...saved, barberProfileId: other }], [true, { ...saved, effectiveDate: undefined }],
+    [true, { ...saved, totalDays: 1 }], [false, [sentRows[0]]], [false, []], [false, { rows: sentRows }],
+    [false, [sentRows[0], { dayOfWeek: 'FRIDAY' }]]]) {
+    const { staff } = fixture(() => ok(reply));
+    await assert.rejects(staff.saveSchedule(scope, profile, week(), existing), { uncertain: true }, JSON.stringify(reply));
+  }
+});
+test('saved days and times are kept; a day off sends placeholder hours and no break', () => {
+  const { scheduleRows } = fixture().staff && fixture();
+  const rows = scheduleRows([{ dayOfWeek: 'FRIDAY', startTime: '11:00', endTime: '20:00', isWorkingDay: true },
+    { dayOfWeek: 'SUNDAY', startTime: null, endTime: undefined, breakStart: '12:00', breakEnd: '13:00', isWorkingDay: false }]);
+  assert.deepEqual(rows[0], { dayOfWeek: 'FRIDAY', isWorkingDay: true, startTime: '11:00', endTime: '20:00', breakStart: null, breakEnd: null });
+  assert.deepEqual(rows[1], { dayOfWeek: 'SUNDAY', isWorkingDay: false, startTime: '09:00', endTime: '18:00', breakStart: null, breakEnd: null });
+});
+test('an invalid schedule is refused before anything is sent', () => {
   const { staff, calls } = fixture();
-  for (const exists of [true, false]) assert.throws(() => staff.saveSchedule(scope, profile, [], exists), /unavailable/);
+  const mon = week()[0];
+  for (const [bad, pattern] of [
+    [[], /at least one day/], [null, /at least one day/],
+    [[mon, { ...mon }], /more than once/], [[{ ...mon, dayOfWeek: 'FUNDAY' }], /unknown day/],
+    [[{ ...mon, isWorkingDay: 'yes' }], /working day or day off/],
+    [[{ ...mon, startTime: '25:00' }], /valid start and end/], [[{ ...mon, endTime: '9:5' }], /valid start and end/],
+    [[{ ...mon, startTime: '17:00', endTime: '10:00' }], /end time must be after/], [[{ ...mon, endTime: '10:00' }], /end time must be after/],
+    [[{ ...mon, breakEnd: '' }], /both break times/], [[{ ...mon, breakStart: '', breakEnd: '14:00' }], /both break times/],
+    [[{ ...mon, breakStart: '14:00', breakEnd: '13:00' }], /within working hours/],
+    [[{ ...mon, breakStart: '09:00', breakEnd: '10:30' }], /within working hours/],
+    [[{ ...mon, breakStart: '16:00', breakEnd: '18:00' }], /within working hours/],
+    [[{ ...mon, breakStart: 'noon', breakEnd: '14:00' }], /valid break times/],
+  ]) for (const existing of [true, false]) assert.throws(() => staff.saveSchedule(scope, profile, bad, existing), pattern, JSON.stringify(bad));
   assert.equal(calls.length, 0);
+});
+test('schedule refusals reach the owner and a lost reply is reported as uncertain', async () => {
+  for (const [status, code] of [[403, 'BRANCH_NOT_APPROVED'], [403, 'FORBIDDEN'], [409, 'ACTIVE_REQUEST_EXISTS'], [400, 'VALIDATION_ERROR']]) {
+    const { staff } = fixture(() => { throw httpError(status, code); });
+    await assert.rejects(staff.saveSchedule(scope, profile, week(), true), error => error.response.data.error.code === code && !error.uncertain, code);
+  }
+  for (const failure of [new Error('offline'), httpError(500, 'SERVER_ERROR'), httpError(409, undefined)]) {
+    const { staff } = fixture(() => { throw failure; });
+    await assert.rejects(staff.saveSchedule(scope, profile, week(), false), { uncertain: true });
+  }
+});
+
+// ---------- owner leave for a barber ----------
+const NOW = Date.parse('2026-12-19T20:30:00Z'); // 01:30 on 20 December in Karachi
+const awayReply = (from, to, count = 2) => ok({ barberProfile: { _id: profile, unavailableFrom: from + 'T00:00:00.000Z',
+  unavailableTo: to + 'T00:00:00.000Z', unavailabilityReason: 'Sick' }, affectedBookingsCount: count, affectedBookings: [] });
+test('leave is sent as dates in Karachi time with the salon and the count is read back', async () => {
+  const { staff, calls } = fixture(() => awayReply('2026-12-22', '2026-12-24'));
+  const result = await staff.setUnavailability(scope, profile, { from: '2026-12-22', to: '2026-12-24', reason: ' Sick ' });
+  assert.deepEqual(calls, [['patch', '/api/owner/barbers/' + profile + '/unavailability',
+    { isUnavailable: true, unavailableFrom: '2026-12-22', unavailableTo: '2026-12-24', reason: 'Sick', branchId: B }]]);
+  assert.equal(result.affectedBookingsCount, 2);
+});
+test('clearing leave sends only the flag and needs both dates gone in the reply', async () => {
+  const cleared = ok({ barberProfile: { _id: profile, unavailableFrom: null, unavailableTo: null }, affectedBookings: [] });
+  const { staff, calls } = fixture(() => cleared);
+  await staff.clearUnavailability(scope, profile);
+  assert.deepEqual(calls, [['patch', '/api/owner/barbers/' + profile + '/unavailability', { isUnavailable: false, branchId: B }]]);
+  for (const reply of [awayReply('2026-12-22', '2026-12-24'), ok({ barberProfile: { _id: other, unavailableFrom: null, unavailableTo: null } }), ok({})]) {
+    await assert.rejects(fixture(() => reply).staff.clearUnavailability(scope, profile), { uncertain: true });
+  }
+});
+test('leave replies for other dates, another barber or without a count are not trusted', async () => {
+  for (const reply of [awayReply('2026-12-23', '2026-12-24'), awayReply('2026-12-22', '2026-12-25'),
+    awayReply('2026-12-22', '2026-12-24', null), awayReply('2026-12-22', '2026-12-24', -1),
+    ok({ barberProfile: { _id: other, unavailableFrom: '2026-12-22', unavailableTo: '2026-12-24' }, affectedBookingsCount: 0 })]) {
+    await assert.rejects(fixture(() => reply).staff.setUnavailability(scope, profile,
+      { from: '2026-12-22', to: '2026-12-24', reason: 'Sick' }), { uncertain: true });
+  }
+});
+test('leave dates follow Karachi time: today is allowed, the past and impossible dates are not', () => {
+  const { unavailabilityInput } = fixture();
+  assert.deepEqual(unavailabilityInput({ from: '2026-12-20', to: '2026-12-20', reason: 'Sick' }, NOW),
+    { unavailableFrom: '2026-12-20', unavailableTo: '2026-12-20', reason: 'Sick' });
+  for (const [input, pattern] of [
+    [{ from: '2026-12-19', to: '2026-12-21', reason: 'Sick' }, /cannot be in the past/],
+    [{ from: '2026-12-21', to: '2026-12-20', reason: 'Sick' }, /before the first day/],
+    [{ from: '2027-02-31', to: '2027-03-01', reason: 'Sick' }, /real dates/],
+    [{ from: '2026-12-22', to: '22-12-2026', reason: 'Sick' }, /real dates/],
+    [{ from: '', to: '', reason: 'Sick' }, /real dates/],
+    [{ from: undefined, to: '2026-12-22', reason: 'Sick' }, /real dates/],
+    [{ from: '2026-12-22', to: '2026-12-23', reason: 'ab' }, /3 to 300/],
+    [{ from: '2026-12-22', to: '2026-12-23', reason: '  ' }, /3 to 300/],
+    [{ from: '2026-12-22', to: '2026-12-23', reason: 'x'.repeat(301) }, /3 to 300/],
+  ]) assert.throws(() => unavailabilityInput(input, NOW), pattern, JSON.stringify(input));
+});
+test('invalid leave is never sent and server refusals are passed on', async () => {
+  const { staff, calls } = fixture();
+  assert.throws(() => staff.setUnavailability(scope, profile, { from: '2020-01-01', to: '2020-01-02', reason: 'Sick' }));
+  assert.throws(() => staff.setUnavailability(scope, 'bad', { from: '2099-01-01', to: '2099-01-02', reason: 'Sick' }));
+  assert.equal(calls.length, 0);
+  for (const [status, code] of [[403, 'BRANCH_NOT_APPROVED'], [400, 'UNAVAILABILITY_IN_PAST'], [404, 'BARBER_NOT_FOUND']]) {
+    const h = fixture(() => { throw httpError(status, code); });
+    await assert.rejects(h.staff.setUnavailability(scope, profile, { from: '2099-01-01', to: '2099-01-02', reason: 'Sick' }),
+      error => error.response.data.error.code === code && !error.uncertain, code);
+  }
+  await assert.rejects(fixture(() => { throw new Error('offline'); }).staff.setUnavailability(scope, profile,
+    { from: '2099-01-01', to: '2099-01-02', reason: 'Sick' }), { uncertain: true });
 });
 test('removal needs the same profile and explicit detached state', async () => {
   const results = [{ _id: B, currentBranchId: null }, { _id: profile }, { _id: profile, currentBranchId: B },
@@ -374,22 +492,89 @@ test('a multi-salon owner must select an approved salon before the team mounts',
   assert.equal(h.calls.length, 0);
   h.unmount();
 });
-test('schedule viewer keeps saved times, no invented working week and no active editor', async () => {
-  const rows = [{ dayOfWeek: 'FRIDAY', startTime: '10:00', endTime: '17:00', isWorkingDay: true }];
-  const h = fixture(() => ok(rows), { '@react-navigation/native': {
+function scheduleModal(rows, server) {
+  const h = fixture(server || (() => ok(rows)), { '@react-navigation/native': {
     useFocusEffect: fn => h.react.useEffect(fn, [fn]),
     useRoute: () => ({ params: { scope, barberProfileId: profile } }),
   } });
   const Modal = h.load('screens/Owner/Staff/BarberScheduleModal').default;
-  const show = () => nodes(h.render(() => Modal({ navigation: {} })));
+  const navigation = { went: 0, goBack() { navigation.went++; } };
+  const show = () => nodes(h.render(() => Modal({ navigation })));
+  const press = (tree, title) => tree.find(n => n.type === 'Pressable' && nodes(n).some(t => t.props.children === title));
+  return { h, show, press, navigation };
+}
+test('the schedule editor keeps saved times and never switches a day on by itself', async () => {
+  const rows = [{ dayOfWeek: 'FRIDAY', startTime: '10:00', endTime: '17:00', isWorkingDay: true }];
+  const { h, show } = scheduleModal(rows);
   show();
   await next();
   const result = show();
   const inputs = result.filter(n => n.type === 'TextInput');
   assert.equal(inputs.length, 4);
   assert.equal(inputs[0].props.value, '10:00');
-  assert.ok(inputs.every(n => n.props.editable === false));
-  assert.equal(result.some(n => n.props.children === 'Save Schedule'), false);
+  assert.ok(inputs.every(n => n.props.editable === true));
+  assert.ok(result.some(n => n.props.children === 'Save Schedule'));
+  // The other six days start as days off; the one saved working day stays on.
+  assert.equal(result.filter(n => n.props.children === 'Day off').length, 6);
+  h.unmount();
+});
+test('saving a first schedule posts it and says it is in use', async () => {
+  const sent = [];
+  const { h, show, press, navigation } = scheduleModal([], (method, url, fields) => {
+    if (method === 'get') return ok([]);
+    sent.push([method, fields]);
+    return ok(fields.schedule);
+  });
+  show();
+  await next();
+  let tree = show();
+  // Switch Monday on, then save.
+  const toggle = tree.find(n => n.type === 'Pressable' && Array.isArray(n.props.style) && n.props.onPress && !nodes(n).some(t => typeof t.props.children === 'string'));
+  toggle.props.onPress();
+  tree = show();
+  press(tree, 'Save Schedule').props.onPress();
+  await next();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], 'post');
+  assert.equal(sent[0][1].branchId, B);
+  assert.equal(sent[0][1].schedule.filter(day => day.isWorkingDay).length, 1);
+  assert.equal(navigation.went, 1);
+  assert.equal(h.alerts[0][0], 'Schedule saved');
+  h.unmount();
+});
+test('saving a change to a saved schedule shows the day it starts', async () => {
+  const rows = [{ dayOfWeek: 'FRIDAY', startTime: '10:00', endTime: '17:00', isWorkingDay: true }];
+  const sent = [];
+  const { h, show, press, navigation } = scheduleModal(rows, (method, url, fields) => {
+    if (method === 'get') return ok(rows);
+    sent.push(method);
+    return ok({ requestId: bookingId, barberProfileId: profile, effectiveDate: '2026-12-26T10:00:00.000Z',
+      totalDays: fields.schedule.length, message: 'x' });
+  });
+  show();
+  await next();
+  press(show(), 'Save Schedule').props.onPress();
+  await next();
+  assert.deepEqual(sent, ['put']);
+  assert.equal(navigation.went, 1);
+  assert.equal(h.alerts[0][0], 'Schedule change saved');
+  assert.match(h.alerts[0][1], /starts on 26 Dec 2026/);
+  assert.match(h.alerts[0][1], /current schedule stays in use/);
+  h.unmount();
+});
+test('a refused schedule shows the server message and stays on the screen', async () => {
+  const rows = [{ dayOfWeek: 'FRIDAY', startTime: '10:00', endTime: '17:00', isWorkingDay: true }];
+  const { h, show, press, navigation } = scheduleModal(rows, method => {
+    if (method === 'get') return ok(rows);
+    throw httpError(409, 'ACTIVE_REQUEST_EXISTS');
+  });
+  show();
+  await next();
+  press(show(), 'Save Schedule').props.onPress();
+  await next();
+  assert.equal(navigation.went, 0);
+  assert.equal(h.alerts.length, 0);
+  assert.ok(show().some(n => n.props.children === 'ACTIVE_REQUEST_EXISTS' || n.props.children === 'refused'));
   h.unmount();
 });
 test('search changes reset pagination and obsolete pages cannot overwrite the new query', async () => {

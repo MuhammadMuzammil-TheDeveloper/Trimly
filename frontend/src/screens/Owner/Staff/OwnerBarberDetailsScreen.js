@@ -19,6 +19,7 @@ import {
 import Colors from '../../../constants/Colors';
 import { useStaffRead, useStaffScope, useStaffWrite } from './useOwnerStaff';
 import ownerStaffService from '../../../services/ownerStaffService';
+import { karachiDate } from '../../../utils/bookingUtils';
 
 const formatDay = (day) => {
   if (!day) return 'Day';
@@ -50,10 +51,37 @@ const OwnerBarberDetailsScreen = () => {
   const [removing, setRemoving] = useState(false);
   const [reason, setReason] = useState('');
   const removal = useStaffWrite(scope);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaveFrom, setLeaveFrom] = useState('');
+  const [leaveTo, setLeaveTo] = useState('');
+  const [leaveReason, setLeaveReason] = useState('');
+  const away = useStaffWrite(scope);
+  const back = useStaffWrite(scope);
   const { name = 'Barber', phone, email, stats = {}, schedule = [], branch, employmentHistory: history = [] } = barber || {};
   const openBookings = () => navigation.navigate('OwnerBarberBookings', {
     scope, barberProfileId, barberName: name, barberUserId: barber.userId,
   });
+  // prepare() binds to the screen as it is when the button is pressed, so it is called then.
+  const saveLeave = () => away.prepare(
+    () => ownerStaffService.setUnavailability(scope, barberProfileId,
+      { from: leaveFrom, to: leaveTo, reason: leaveReason }),
+    result => {
+      setLeaveOpen(false);
+      setLeaveFrom('');
+      setLeaveTo('');
+      setLeaveReason('');
+      reload();
+      const count = result.affectedBookingsCount;
+      Alert.alert('Leave saved', count > 0
+        ? count + (count === 1 ? ' booking falls' : ' bookings fall') + ' in this period. Open Upcoming paid bookings to reassign ' +
+          (count === 1 ? 'it.' : 'them.')
+        : 'No bookings fall in this period.');
+    }
+  )();
+  const endLeave = () => Alert.alert('Mark ' + name + ' available again?', 'The leave is removed from today.', [
+    { text: 'Keep leave', style: 'cancel' },
+    { text: 'Mark available', onPress: back.prepare(() => ownerStaffService.clearUnavailability(scope, barberProfileId), () => reload()) },
+  ]);
   const remove = () => {
     const send = removal.prepare(
       () => ownerStaffService.removeBarber(scope, barberProfileId, reason),
@@ -80,6 +108,10 @@ const OwnerBarberDetailsScreen = () => {
       ) : null}
     </View>
   );
+
+  // Leave that is running or still to come; an old record is not shown.
+  const awayNow = !!barber?.unavailableFrom && !!barber?.unavailableTo &&
+    String(barber.unavailableTo).slice(0, 10) >= karachiDate();
 
   const renderProfile = () => (
     <>
@@ -186,6 +218,41 @@ const OwnerBarberDetailsScreen = () => {
           </Text>
         )}
       </View>
+
+      {renderSectionTitle('Salon leave', leaveOpen || awayNow ? null : 'Set leave', () => setLeaveOpen(true))}
+
+      <View style={styles.infoCard}>
+        {awayNow ? (
+          <>
+            <InfoRow icon="calendar-outline" label="Away" value={formatDate(barber.unavailableFrom) + ' – ' + formatDate(barber.unavailableTo)} />
+            <InfoRow icon="chatbubble-outline" label="Reason" value={barber.unavailabilityReason} />
+            {!!back.error && <Text style={styles.errorText}>{back.error}</Text>}
+            <Pressable style={styles.removeAction} disabled={back.busy || back.uncertain} onPress={endLeave}>
+              <Text style={styles.sectionAction}>{back.busy ? 'Saving…' : 'Mark available again'}</Text>
+            </Pressable>
+          </>
+        ) : leaveOpen ? (
+          <View style={{ gap: 10, paddingVertical: 12 }}>
+            <TextInput style={styles.reason} value={leaveFrom} onChangeText={text => { setLeaveFrom(text); away.clearError(); }}
+              editable={!away.busy && !away.uncertain} maxLength={10} placeholder="First day (YYYY-MM-DD)" accessibilityLabel="First day" />
+            <TextInput style={styles.reason} value={leaveTo} onChangeText={text => { setLeaveTo(text); away.clearError(); }}
+              editable={!away.busy && !away.uncertain} maxLength={10} placeholder="Last day (YYYY-MM-DD)" accessibilityLabel="Last day" />
+            <TextInput style={styles.reason} value={leaveReason} onChangeText={text => { setLeaveReason(text); away.clearError(); }}
+              editable={!away.busy && !away.uncertain} maxLength={300} multiline placeholder="Reason" accessibilityLabel="Reason for leave" />
+            {!!away.error && <Text style={styles.errorText}>{away.error}</Text>}
+            {!away.uncertain && <Pressable style={[styles.removeAction, away.busy && { opacity: 0.5 }]} disabled={away.busy} onPress={saveLeave}>
+              <Text style={styles.sectionAction}>{away.busy ? 'Saving…' : 'Save leave'}</Text>
+            </Pressable>}
+            <Pressable style={styles.removeAction} disabled={away.busy}
+              onPress={() => { if (away.uncertain) navigation.goBack(); else { setLeaveOpen(false); away.clearError(); } }}>
+              <Text style={styles.sectionTitle}>{away.uncertain ? 'Return to Staff' : 'Cancel'}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Text style={styles.emptyText}>No leave set.</Text>
+        )}
+      </View>
+      <Text style={styles.leaveNote}>Set by the salon. The barber adds their own time off separately.</Text>
 
       {renderSectionTitle('Salon Branch')}
 
@@ -339,6 +406,7 @@ const InfoRow = ({ icon, label, value }) => (
 const styles = StyleSheet.create({
   removal: { marginTop: 20, gap: 8 },
   danger: { color: Colors.error, fontWeight: '700' },
+  leaveNote: { fontSize: 12, color: Colors.textSecondary, marginTop: -15, marginBottom: 22 },
   removeAction: { minHeight: 46, alignItems: 'center', justifyContent: 'center' },
   reason: { padding: 12, borderRadius: 10, backgroundColor: Colors.surface, minHeight: 56, color: Colors.text },
   container: {

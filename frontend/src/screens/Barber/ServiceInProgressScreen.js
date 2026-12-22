@@ -19,6 +19,7 @@ import Colors from '../../constants/Colors';
 import useBarberAction from '../../hooks/useBarberAction';
 import { actionError, atSalon, barberDetail } from '../../services/appointmentActions';
 import formatDuration from '../../utils/formatDuration';
+import { serverNow } from '../../utils/serverClock';
 
 export default function ServiceInProgressScreen({ route, navigation }) {
     const { booking } = route.params;
@@ -27,7 +28,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
     const [detail, setDetail] = useState(null);
     const [problem, setProblem] = useState('');
     const [reload, setReload] = useState(0);
-    const [now, setNow] = useState(Date.now());
+    const [now, setNow] = useState(serverNow());
     const [customerPresent, setCustomerPresent] = useState(false);
     const serviceStarted = detail?.status === 'IN_PROGRESS';
     const tooEarly = !(atSalon(detail?.date, detail?.startTime) <= now);
@@ -45,7 +46,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
         }).catch(error => {
             if (active) setProblem(actionError(error));
         });
-        const timer = setInterval(() => setNow(Date.now()), 1000);
+        const timer = setInterval(() => setNow(serverNow()), 1000);
         return () => { active = false; clearInterval(timer); };
     }, [id, owner, reload]);
 
@@ -219,7 +220,8 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                         {problem || (!detail ? 'Checking appointment...' : serviceStarted
                             ? Number.isFinite(detail.remainingAmount) ? 'Balance: PKR ' + detail.remainingAmount : 'Balance unavailable'
                             : detail.status !== 'CONFIRMED' ? 'Status: ' + detail.status
-                            : tooEarly ? 'Start available at ' + detail.date + ' ' + detail.startTime + ' PKT' : 'Customer arrival')}
+                            : tooEarly ? 'Start available at ' + detail.date + ' ' + detail.startTime + ' PKT'
+                            : customerPresent ? 'Ready to start' : 'Tick the box below to confirm the customer is here.')}
                         {'  -  Refresh'}
                     </Text>
                 </TouchableOpacity>

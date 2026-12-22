@@ -16,6 +16,7 @@ import useNotificationStore from '../../store/useNotificationStore';
 import { actionError, barberDetail, requestDeadline } from '../../services/appointmentActions';
 import useBarberAction from '../../hooks/useBarberAction';
 import formatDuration from '../../utils/formatDuration';
+import { serverNow } from '../../utils/serverClock';
 
 // What a booking that is no longer waiting for an answer means for the barber.
 const OVER = {
@@ -42,7 +43,7 @@ const BookingRequestDetailsScreen = () => {
 
   const { run, working: actionLoading, current, owner } = useBarberAction(bookingId);
   const [reason, setReason] = useState('');
-  const [currentTime, setCurrentTime] = useState(Date.now());
+  const [currentTime, setCurrentTime] = useState(serverNow());
 
   // Prevent expiration alert from appearing multiple times
   const expiryAlertShown = useRef(false);
@@ -80,7 +81,7 @@ const BookingRequestDetailsScreen = () => {
   // Update countdown every second
   useEffect(() => {
     const timer = setInterval(() => {
-      setCurrentTime(Date.now());
+      setCurrentTime(serverNow());
     }, 1000);
 
     return () => clearInterval(timer);

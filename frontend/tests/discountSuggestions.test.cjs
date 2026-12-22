@@ -313,7 +313,7 @@ test('the panel loads every page of this salon\'s active services and applies to
   let tree = await ready(p.view);
   assert.deepEqual(p.calls.map(c => c[2].params), [{ branchId: S1, page: 1, limit: 100 }, { branchId: S1, page: 2, limit: 100 }]);
   assert.ok(!box(tree, 'Cut d'));
-  assert.match(words(tree), /Booking totals do not use service discounts yet/);
+  assert.match(words(tree), /Customers see the lower price when they book/);
   assert.match(words(tree), /now 5% off/);
   assert.equal(words(applyButton(tree)), 'Apply 15% to 2 services');
   box(tree, 'Cut e').props.onPress();
@@ -390,7 +390,7 @@ test('flag off: suggestions stay readable, Apply is disabled and explained, and 
   assert.match(all(tree), /20\.8% booked/);
   assert.match(all(tree), /Suggested discount: 15%/);
   assert.match(all(tree), /Only 20\.8% of the barbers/);
-  assert.match(all(tree), /temporarily unavailable until booking prices support them/);
+  assert.match(all(tree), /switched off for now/);
   assert.equal(button(tree, 'Apply').props.disabled, true);
   assert.equal(!!button(tree, 'Ignore').props.disabled, false);
   button(tree, 'Apply').props.onPress();
@@ -415,13 +415,13 @@ test('flag off: submitting the Apply panel directly sends no accept request', as
   tree = await ready(p.view);
   assert.equal(accepts(p).length, 0);
   assert.equal(p.done.applied.length, 0);
-  assert.match(words(tree), /temporarily unavailable/);
+  assert.match(words(tree), /switched off for now/);
 });
 
 test('flag on: Apply opens the panel with its warning and no pause message', async () => {
   const s = screen({ get: async () => ok(list([suggestion()])) });
   let tree = await ready(s.view);
-  assert.doesNotMatch(all(tree), /temporarily unavailable/);
+  assert.doesNotMatch(all(tree), /switched off for now/);
   assert.equal(!!button(tree, 'Apply').props.disabled, false);
   button(tree, 'Apply').props.onPress();
   tree = await ready(s.view);
@@ -442,4 +442,137 @@ for (const flag of [false, true]) test(`flag ${flag ? 'on' : 'off'}: an existing
   tree = await ready(view);
   assert.deepEqual(o.calls.filter(c => c[0] === 'put').map(c => [c[1], c[2]]), [[`/api/owner/services/${SV1}`, { branchId: S1, discountPercentage: 0 }]]);
   assert.equal(button(tree, 'Remove discount'), undefined);
+});
+
+// ---- P4-39 dated discounts ----
+const D1 = 'd'.repeat(24);
+const dated = (over = {}) => ({ discountId: D1, branchId: S1, source: 'MANUAL', suggestionId: null, appliesToAllServices: false,
+  services: [{ serviceId: SV1, name: 'Cut' }], date: '2099-01-05', startTime: null, endTime: null, discountPercentage: 20,
+  status: 'UPCOMING', createdAt: '2026-12-19T00:00:00.000Z', cancelledAt: null, ...over });
+const listOf = (rows, over = {}) => ok({ branchId: S1, total: rows.length, page: 1, limit: 20, totalPages: 1, discounts: rows, ...over });
+
+test('dated discounts are listed with filters and checked against the salon', async () => {
+  const o = owner({ get: async () => listOf([dated()]) });
+  const svc = o.load('services/ownerService').default;
+  const data = await svc.listDiscounts('tok', S1, { status: 'UPCOMING', source: 'MANUAL' });
+  assert.equal(data.discounts.length, 1);
+  assert.deepEqual(o.calls[0].slice(1, 2), ['/api/owner/discounts']);
+  assert.deepEqual(o.calls[0][2].params, { branchId: S1, status: 'UPCOMING', source: 'MANUAL', page: 1, limit: 20 });
+  for (const bad of [listOf([dated({ branchId: S2 })]), listOf([dated({ status: 'MAYBE' })]), listOf([dated({ startTime: '10:00' })]),
+    listOf([dated()], { branchId: S2 }), listOf([dated()], { page: 2 })]) {
+    await assert.rejects(ownerService({ get: async () => bad }).listDiscounts('tok', S1), /Unexpected response/);
+  }
+});
+
+test('a new discount sends the salon, day, window and either chosen services or an explicit all-services choice', async () => {
+  const sent = [];
+  const svc = ownerService({ post: async (url, body) => { sent.push([url, body]); return ok(dated({ ...body, services: [],
+    appliesToAllServices: !body.serviceIds, discountId: D1, status: 'UPCOMING' })); } });
+  await svc.createDiscount('tok', S1, { serviceIds: [SV1], date: '2099-01-05', startTime: '14:00', endTime: '18:00', discountPercentage: 20 });
+  await svc.createDiscount('tok', S1, { allServices: true, date: '2099-01-05', discountPercentage: 20 });
+  assert.deepEqual(sent, [
+    ['/api/owner/discounts', { branchId: S1, date: '2099-01-05', discountPercentage: 20, serviceIds: [SV1], startTime: '14:00', endTime: '18:00' }],
+    ['/api/owner/discounts', { branchId: S1, date: '2099-01-05', discountPercentage: 20 }],
+  ]);
+  for (const bad of [{ date: '2099-01-05', discountPercentage: 20 }, { serviceIds: [], date: '2099-01-05', discountPercentage: 20 },
+    { serviceIds: [SV1], allServices: true, date: '2099-01-05', discountPercentage: 20 },
+    { serviceIds: [SV1], date: '2099-02-30', discountPercentage: 20 }, { serviceIds: [SV1], date: '2099-01-05', discountPercentage: 0 },
+    { serviceIds: [SV1], date: '2099-01-05', discountPercentage: 20, startTime: '14:00' },
+    { serviceIds: [SV1], date: '2099-01-05', discountPercentage: 20, startTime: '18:00', endTime: '14:00' }]) {
+    await assert.rejects(svc.createDiscount('tok', S1, bad), /Check the services/);
+  }
+  assert.equal(sent.length, 2);
+});
+
+test('cancelling confirms the cancelled row for the same discount', async () => {
+  const svc = ownerService({ patch: async () => ok(dated({ status: 'CANCELLED', cancelledAt: '2026-12-19T00:00:00.000Z' })) });
+  assert.equal((await svc.cancelDiscount('tok', S1, D1)).status, 'CANCELLED');
+  await assert.rejects(ownerService({ patch: async () => ok(dated()) }).cancelDiscount('tok', S1, D1), /Could not confirm/);
+  await assert.rejects(ownerService({ patch: async () => ok(dated({ discountId: 'e'.repeat(24), status: 'CANCELLED' })) }).cancelDiscount('tok', S1, D1), /Could not confirm/);
+});
+
+test('accepting a suggestion sends the window only when one is chosen, and the whole day sends no times', async () => {
+  const sent = [];
+  const svc = ownerService({ patch: async (url, body) => { sent.push(body); return ok(suggestion({ status: 'ACCEPTED' })); } });
+  await svc.acceptDiscountSuggestion('tok', S1, G1, { serviceIds: [SV1], discountPercentage: 15, startTime: '14:00', endTime: '18:00' });
+  await svc.acceptDiscountSuggestion('tok', S1, G1, { serviceIds: [SV1], discountPercentage: 15 });
+  assert.deepEqual(sent, [{ branchId: S1, serviceIds: [SV1], discountPercentage: 15, startTime: '14:00', endTime: '18:00' },
+    { branchId: S1, serviceIds: [SV1], discountPercentage: 15 }]);
+});
+
+test('day and window input follow Karachi time rules', () => {
+  const { readDay, readWindow, decisionFailure } = loader({})('utils/discountSuggestions');
+  assert.equal(readDay('2026-12-20', '2026-12-20').value, '2026-12-20');
+  for (const bad of ['2026-12-19', '2026-02-30', '20-12-2026', '']) assert.ok(readDay(bad, '2026-12-20').error, bad);
+  assert.deepEqual(readWindow('', ''), { value: {} });
+  assert.deepEqual(readWindow('09:00', '17:30'), { value: { startTime: '09:00', endTime: '17:30' } });
+  for (const [a, b] of [['09:00', ''], ['', '17:00'], ['9:00', '17:00'], ['25:00', '26:00'], ['18:00', '09:00'], ['10:00', '10:00']]) {
+    assert.ok(readWindow(a, b).error, a + '-' + b);
+  }
+  const fail = (status, code) => ({ response: { status, data: { error: { code, message: 'server says' } } } });
+  assert.equal(decisionFailure(fail(400, 'DISCOUNT_IN_PAST')).reload, false);
+  assert.equal(decisionFailure(fail(400, 'INVALID_TIME_WINDOW')).text, 'server says');
+  assert.equal(decisionFailure(fail(404, 'DISCOUNT_NOT_FOUND')).reload, true);
+  assert.equal(decisionFailure(fail(409, 'DISCOUNT_ALREADY_CANCELLED')).reload, true);
+});
+
+// ---- barbers' schedule requests ----
+const R1 = '7'.repeat(24);
+const requestRow = (over = {}) => ({ requestId: R1, barberProfileId: SV3, barberName: 'Ali', effectiveDate: '2099-01-10T00:00:00.000Z',
+  createdAt: '2099-01-03T00:00:00.000Z', days: [
+    { dayOfWeek: 'MONDAY', isWorkingDay: true, startTime: '10:00', endTime: '18:00', breakStart: '13:00', breakEnd: '14:00', status: 'PENDING' },
+    { dayOfWeek: 'TUESDAY', isWorkingDay: false, startTime: '09:00', endTime: '18:00', breakStart: null, breakEnd: null, status: 'PENDING' },
+  ], ...over });
+const requestList = (rows, branchId = S1) => ok({ branchId, requests: rows });
+
+test('schedule requests are read for the salon and checked', async () => {
+  const o = owner({ get: async () => requestList([requestRow()]) });
+  const svc = o.load('services/ownerService').default;
+  assert.equal((await svc.getScheduleRequests('tok', S1)).requests.length, 1);
+  assert.deepEqual(o.calls[0].slice(1, 2), ['/api/owner/schedule/requests']);
+  assert.equal(o.calls[0][2].params.branchId, S1);
+  for (const bad of [requestList([requestRow()], S2), requestList([requestRow({ days: [] })]),
+    requestList([requestRow({ requestId: 'x' })]),
+    requestList([requestRow({ days: [requestRow().days[0], requestRow().days[0]] })])]) {
+    await assert.rejects(ownerService({ get: async () => bad }).getScheduleRequests('tok', S1), /Unexpected response/);
+  }
+});
+
+test('a decision names the salon and every day once, and the reply must be the same request', async () => {
+  const sent = [];
+  const svc = ownerService({ patch: async (url, body) => { sent.push([url, body]); return ok({ _id: R1, reviewedAt: '2099-01-04T00:00:00.000Z' }); } });
+  await svc.reviewScheduleRequest('tok', S1, R1, { approvedDays: ['MONDAY'], rejectedDays: ['TUESDAY'] });
+  assert.deepEqual(sent, [[`/api/owner/schedule/approve-request/${R1}`, { branchId: S1, approvedDays: ['MONDAY'], rejectedDays: ['TUESDAY'] }]]);
+  for (const bad of [{}, { approvedDays: ['MONDAY'], rejectedDays: ['MONDAY'] }, { approvedDays: ['FUNDAY'] }]) {
+    await assert.rejects(svc.reviewScheduleRequest('tok', S1, R1, bad), /Choose approve or reject/);
+  }
+  await assert.rejects(ownerService({ patch: async () => ok({ _id: S1, reviewedAt: 'x' }) })
+    .reviewScheduleRequest('tok', S1, R1, { approvedDays: ['MONDAY'] }), /Could not confirm/);
+  assert.equal(sent.length, 1);
+});
+
+test('the requests screen sends nothing until every day is decided, then one request', async () => {
+  const sent = [];
+  const s = screen({ get: async () => requestList([requestRow()]),
+    patch: async (url, body) => { sent.push(body); return ok({ _id: R1, reviewedAt: '2099-01-04T00:00:00.000Z' }); } });
+  const Screen = s.load('screens/Owner/Hub/OwnerScheduleRequestsScreen').default;
+  const view = s.mount(Screen, { navigation: { goBack() {} } });
+  let tree = await ready(view);
+  assert.match(all(tree), /Ali/);
+  assert.match(all(tree), /10:00 – 18:00 · break 13:00 – 14:00/);
+  assert.match(all(tree), /Day off/);
+  const radio = (t, label) => pressables(t).find(n => n.props.accessibilityLabel === label);
+  const save = t => pressables(t).find(n => /Save decision|Choose a decision|Saving/.test(words(n)));
+  assert.equal(save(tree).props.disabled, true);
+  radio(tree, 'Approve Monday').props.onPress();
+  tree = await ready(view);
+  assert.equal(save(tree).props.disabled, true);
+  radio(tree, 'Reject Tuesday').props.onPress();
+  tree = await ready(view);
+  assert.equal(save(tree).props.disabled, false);
+  save(tree).props.onPress();
+  const confirm = s.alerts[0][2].find(b => b.text === 'Save');
+  confirm.onPress(); confirm.onPress();
+  await ready(view);
+  assert.deepEqual(sent, [{ branchId: S1, approvedDays: ['MONDAY'], rejectedDays: ['TUESDAY'] }]);
 });

@@ -5,7 +5,10 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import TodayAppointmentCard from '../../components/Barber/TodayAppointmentCard';
 import BarberHeader from '../../components/Barber/BarberHeader';
 import { karachiTime } from '../../utils/bookingUtils';
+import { serverNow } from '../../utils/serverClock';
 import BreakModal from '../../components/Barber/BreakModal';
+import RiskBadge from '../../components/Barber/RiskBadge';
+import { riskView } from '../../utils/noShowRisk';
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import useBarberStore from '../../store/useBarberStore';
@@ -71,13 +74,13 @@ export default function BarberDashboardScreen({ navigation }) {
   } = useBarberStore();
 
   const [refreshing, setRefreshing] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
   const [breakVisible, setBreakVisible] = useState(false);
 
   useEffect(() => {
     if (!request?.holdExpiresAt) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    setNow(serverNow());
+    const timer = setInterval(() => setNow(serverNow()), 1000);
     return () => clearInterval(timer);
   }, [request?.holdExpiresAt]);
 
@@ -174,11 +177,17 @@ export default function BarberDashboardScreen({ navigation }) {
         <View style={styles.slots}>
           {slots.map((slot, i) => {
             const s = getSlotStyle(slot);
+            // Only a real booking the customer has not reached yet carries a risk badge.
+            // That row is full width so the badge can be read and tapped.
+            const risky = !!slot.bookingId && !!riskView(slot, slot.status);
             return (
-              <View key={`${slot.time}-${i}`} style={styles.slotWrap}>
-                <View style={[styles.slot, { backgroundColor: s.bg }]}>
-                  <Text style={styles.slotTime}>{slot.time}</Text>
-                  <Text style={styles.slotLabel}>{s.label}</Text>
+              <View key={`${slot.time}-${i}`} style={[styles.slotWrap, risky && styles.slotWrapWide]}>
+                <View style={[styles.slot, { backgroundColor: s.bg }, risky && styles.slotWide]}>
+                  <View style={risky ? styles.slotWideText : undefined}>
+                    <Text style={styles.slotTime}>{slot.time}</Text>
+                    <Text style={styles.slotLabel}>{s.label}</Text>
+                  </View>
+                  {risky && <RiskBadge booking={slot} status={slot.status} />}
                 </View>
               </View>
             );
@@ -419,6 +428,9 @@ const styles = StyleSheet.create({
 
   slots: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3 },
   slotWrap: { width: '33.333%', padding: 3 },
+  slotWrapWide: { width: '100%' },
+  slotWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, minHeight: 52 },
+  slotWideText: { alignItems: 'flex-start' },
   slot: { borderRadius: 8, paddingVertical: 9, alignItems: 'center' },
   slotTime: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   slotLabel: { color: '#FFFFFF', opacity: 0.7, fontSize: 10, marginTop: 2 },
