@@ -28,6 +28,31 @@ export const verifyBranchOwnership = async (ownerId, branchId) => {
   return branch;
 };
 
+// Schedule change requests of this salon that wait for the owner.
+export const listPendingScheduleRequests = async (ownerId, branchId) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
+  const rows = await scheduleUpdateRequestRepository.findPendingRequestsByBranch(branch._id);
+  return {
+    branchId: String(branch._id),
+    requests: rows.map((row) => ({
+      requestId: String(row._id),
+      barberProfileId: String(row.barberProfileId?._id ?? row.barberProfileId),
+      barberName: row.barberProfileId?.userId?.name ?? "Barber",
+      effectiveDate: row.effectiveDate,
+      createdAt: row.createdAt,
+      days: row.requestedChanges.map((day) => ({
+        dayOfWeek: day.dayOfWeek,
+        isWorkingDay: day.isWorkingDay,
+        startTime: day.startTime,
+        endTime: day.endTime,
+        breakStart: day.breakStart ?? null,
+        breakEnd: day.breakEnd ?? null,
+        status: day.statusId?.name ?? "PENDING",
+      })),
+    })),
+  };
+};
+
 export const addBarberToSalon = async (ownerId, branchId, phoneNumber) => {
   const branch = await verifyBranchOwnership(ownerId, branchId);
 
@@ -484,11 +509,10 @@ export const createService = async (ownerId, branchId, payload) => {
   // 1. Verify owner's branch
   const branch = await verifyBranchOwnership(ownerId, branchId);
 
-  // 2. Verify category exists and belongs to this branch (Using Repository)
-  const category = await categoryRepository.findCategoryByIdAndBranch(
-    payload.categoryId,
-    branch._id,
-  );
+  // 2. A chosen category must belong to this branch; with none chosen, use the default one.
+  const category = payload.categoryId
+    ? await categoryRepository.findCategoryByIdAndBranch(payload.categoryId, branch._id)
+    : await categoryRepository.findOrCreateDefaultCategory(branch._id);
   if (!category) throw new Error("INVALID_CATEGORY");
 
   // 3. Check for duplicate service name in this branch
@@ -501,7 +525,7 @@ export const createService = async (ownerId, branchId, payload) => {
   // 4. Create the service
   const newService = await serviceRepository.createServiceRecord({
     branchId: branch._id,
-    categoryId: payload.categoryId,
+    categoryId: category._id,
     name: payload.name,
     description: payload.description || "",
     price: payload.price,

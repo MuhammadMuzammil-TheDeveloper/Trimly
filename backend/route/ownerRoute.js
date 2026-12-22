@@ -1,6 +1,7 @@
 import express from "express";
 import {
   ReviewScheduleRequest,
+  GetScheduleRequests,
   SetBarberSchedule,
   GetBarberSchedule,
   AddBarber,
@@ -75,7 +76,7 @@ import {
 } from "../validation/owner/serviceDiscountValidation.js";
 
 // Validations
-import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
+import { reviewScheduleSchema, listScheduleRequestsQuerySchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
 import {
@@ -158,6 +159,7 @@ router.patch("/barbers/:barberProfileId/remove", validateParams(barberProfileIdP
 // ==========================================
 // Schedule Approval
 // ==========================================
+router.get("/schedule/requests", validateQuery(listScheduleRequestsQuerySchema), GetScheduleRequests);
 router.patch("/schedule/approve-request/:requestId", validateBody(reviewScheduleSchema), ReviewScheduleRequest);
 
 // ==========================================

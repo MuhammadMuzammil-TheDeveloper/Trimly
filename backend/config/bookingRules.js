@@ -67,3 +67,7 @@ export const calculateDeposit = (totalAmount) =>
 
 // A barber may mark a customer as a no-show this long after the start time.
 export const NO_SHOW_GRACE_MINUTES = 10;
+
+// A confirmed visit nobody started or marked this long after its start time is
+// closed by the server as a no-show (the deposit is kept, like a barber's no-show).
+export const AUTO_NO_SHOW_AFTER_MINUTES = 180;

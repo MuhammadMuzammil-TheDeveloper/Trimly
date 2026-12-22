@@ -33,6 +33,29 @@ export const findRequestsByBarber = async (barberProfileId) => {
     .sort({ createdAt: -1 });
 };
 
+// Requests of one salon that still wait for the owner, oldest first.
+export const findPendingRequestsByBranch = async (branchId) => {
+  const pendingStatus = await Status.findOne({
+    name: "PENDING_OWNER_APPROVAL",
+    type: "SCHEDULE_REQUEST",
+  });
+  if (!pendingStatus) return [];
+
+  return await ScheduleUpdateRequest.find({
+    branchId,
+    overallStatusId: pendingStatus._id,
+    deletedAt: null,
+  })
+    .populate({
+      path: "barberProfileId",
+      select: "userId",
+      populate: { path: "userId", select: "name phone profilePhoto" },
+    })
+    .populate("requestedChanges.statusId", "name")
+    .sort({ createdAt: 1 })
+    .lean();
+};
+
 export const findRequestById = async (requestId) => {
   return await ScheduleUpdateRequest.findOne({
     _id: requestId,

@@ -171,10 +171,14 @@ export const fetchAvailableSlots = async (barberId, date, serviceIds) => {
 
   return {
     barberId,
+    // The app checks the reply against the salon and services it asked about.
+    branchId: String(context.branchId),
+    services: context.services.map((service) => ({ serviceId: String(service._id) })),
     date,
     durationMinutes: context.serviceDurationMinutes,
     bookingFlow: context.flow,
     availableSlots: day.availableSlots,
     blockedPeriods: day.blockedPeriods ?? [],
+    ...(day.message && { message: day.message }),
   };
 };

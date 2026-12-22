@@ -7,6 +7,7 @@ import * as requestRepo from "../repository/scheduleUpdateRequestRepository.js";
 import { runQueueCycle } from "../services/booking/queuePromotionService.js";
 import { expireReschedules } from "../services/booking/barberRescheduleService.js";
 import { processUnassignedBookings } from "../services/booking/unassignedBookingService.js";
+import { autoMarkNoShows } from "../services/barber/barberOperationService.js";
 import {
   notifyOffPeakCancelled,
   notifyOwnerOffPeakDeclined,
@@ -36,6 +37,11 @@ export const startCronJobs = () => {
       await processUnassignedBookings();
     } catch (error) {
       console.error("Unassigned bookings cron error:", error);
+    }
+    try {
+      await autoMarkNoShows();
+    } catch (error) {
+      console.error("Auto no-show cron error:", error);
     }
   });
 

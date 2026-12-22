@@ -67,13 +67,27 @@ export const createScheduleRequest = async (userId, scheduleData) => {
 export const ownerReviewRequest = async (
   ownerUserId,
   requestId,
-  approvedDays,
-  rejectedDays,
+  approvedDays = [],
+  rejectedDays = [],
+  branchId,
 ) => {
   const request = await requestRepo.findRequestById(requestId);
   if (!request) throw new Error("REQUEST_NOT_FOUND");
+  // The owner was verified for this salon; the request must belong to it.
+  if (!branchId || String(request.branchId) !== String(branchId))
+    throw new Error("UNAUTHORIZED");
   if (request.overallStatusId.name !== "PENDING_OWNER_APPROVAL")
     throw new Error("ALREADY_REVIEWED");
+
+  // Only days of this request, and no day both approved and rejected.
+  const requested = new Set(request.requestedChanges.map((day) => day.dayOfWeek));
+  const chosen = [...approvedDays, ...rejectedDays];
+  if (
+    chosen.some((day) => !requested.has(day)) ||
+    approvedDays.some((day) => rejectedDays.includes(day))
+  ) {
+    throw new Error("INVALID_DAYS");
+  }
 
   const approvedDayStatus = await Status.findOne({
     name: "APPROVED",

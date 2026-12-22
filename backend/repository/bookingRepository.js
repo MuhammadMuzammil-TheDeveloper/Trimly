@@ -622,16 +622,9 @@ export const findUpcomingBookingsByBarber = async (
     barberId: barberUserId,
     deletedAt: null,
     $or: [
-      {
-        statusId: { $in: statusIds },
-        $or: [
-          { bookingDate: { $gt: today } },
-          {
-            bookingDate: today,
-            startTime: { $gte: currentTimeStr },
-          },
-        ],
-      },
+      // Confirmed visits stay listed after their start time (the app shows them as
+      // overdue) until they are started, marked no-show or closed by the server.
+      { statusId: { $in: statusIds } },
       ...(inProgressStatus ? [{ statusId: inProgressStatus._id }] : []),
     ],
   };
@@ -756,6 +749,45 @@ export const findCompletedBookingById = async (bookingId, customerId) => {
     statusId: completedStatus._id,
     deletedAt: null,
   });
+};
+
+// Confirmed visits that started at or before the given Karachi date and time.
+export const findConfirmedStartedBefore = async (dateStr, timeStr, limit = 100) => {
+  const confirmed = await Status.findOne({
+    type: "BOOKING",
+    name: "CONFIRMED",
+    deletedAt: null,
+  })
+    .select("_id")
+    .lean();
+  if (!confirmed) return [];
+  const day = new Date(`${dateStr}T00:00:00.000Z`);
+  return Booking.find({
+    statusId: confirmed._id,
+    deletedAt: null,
+    $or: [
+      { bookingDate: { $lt: day } },
+      { bookingDate: day, startTime: { $lte: timeStr } },
+    ],
+  })
+    .populate("statusId", "name type")
+    .sort({ bookingDate: 1, startTime: 1 })
+    .limit(limit);
+};
+
+// The server's own no-show: only while the visit is still confirmed, so a
+// barber who starts it at the same moment is never overwritten.
+export const markConfirmedBookingAsNoShow = async (bookingId) => {
+  const [confirmed, noShow] = await Promise.all([
+    Status.findOne({ type: "BOOKING", name: "CONFIRMED", deletedAt: null }).select("_id").lean(),
+    Status.findOne({ type: "BOOKING", name: "NO_SHOW", deletedAt: null }).select("_id").lean(),
+  ]);
+  if (!confirmed || !noShow) return null;
+  return Booking.findOneAndUpdate(
+    { _id: bookingId, statusId: confirmed._id, deletedAt: null },
+    { $set: { statusId: noShow._id, isActive: false } },
+    { returnDocument: "after" },
+  );
 };
 
 export const markBookingAsNoShow = async (bookingId, barberUserId) => {

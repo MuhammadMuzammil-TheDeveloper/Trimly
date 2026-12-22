@@ -6,12 +6,14 @@ import * as statisticsService from "../services/statistics/statisticsService.js"
 
 export const ReviewScheduleRequest = async (req, res) => {
   try {
-    const { approvedDays, rejectedDays } = req.body;
+    const { approvedDays, rejectedDays, branchId } = req.body;
+    await ownerSalonBarberService.verifyBranchOwnership(req.user.id, branchId);
     const request = await scheduleRequestService.ownerReviewRequest(
       req.user.id,
       req.params.requestId,
       approvedDays,
       rejectedDays,
+      branchId,
     );
     return res.status(200).json({
       success: true,
@@ -27,9 +29,63 @@ export const ReviewScheduleRequest = async (req, res) => {
       return res
         .status(400)
         .json({ success: false, message: "Request is already reviewed" });
+    if (error.message === "BRANCH_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    if (error.message === "UNAUTHORIZED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "UNAUTHORIZED", message: "This request does not belong to your salon" },
+      });
+    if (error.message === "BRANCH_NOT_APPROVED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    if (error.message === "INVALID_DAYS")
+      return res.status(400).json({
+        success: false,
+        error: { code: "INVALID_DAYS", message: "Choose only days of this request, each approved or rejected once" },
+      });
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
+  }
+};
+
+export const GetScheduleRequests = async (req, res) => {
+  try {
+    const data = await ownerSalonBarberService.listPendingScheduleRequests(
+      req.user.id,
+      res.locals.validatedQuery.branchId,
+    );
+    return res.status(200).json({
+      success: true,
+      message: "Schedule requests fetched successfully",
+      data,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    if (error.message === "UNAUTHORIZED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "UNAUTHORIZED", message: "This salon does not belong to you" },
+      });
+    if (error.message === "BRANCH_NOT_APPROVED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 
