@@ -1,10 +1,9 @@
 
 import mongoose from "mongoose";
 
-import {
-  findBookingForRefundStatus,
-  findRefundPaymentsByBooking,
-} from "../../repository/bookingRepository.js";
+import { findBookingForRefundStatus } from "../../repository/bookingRepository.js";
+import * as refundRepository from "../../repository/refundRepository.js";
+import * as paymentRepository from "../../repository/paymentRepository.js";
 
 import { STATUS_TYPES } from "../../config/status.js";
 
@@ -56,32 +55,35 @@ export const getRefundStatus = async (
     };
   }
 
-  // 4. Check payment records
-  const payments = await findRefundPaymentsByBooking(
-    bookingId
-  );
+  // 4. Refunds live in their own collection (the latest one wins).
+  const [refund] = await refundRepository.findRefundsByBookingId(bookingId);
 
-//   if (payments === null) {
-//     throw createError(
-//       "Payment model is not registered",
-//       500
-//     );
-//   }
-
-  // Only records with an explicit REFUND status
-  const refundPayment = payments.find(
-    (payment) =>
-      payment.statusId?.type === STATUS_TYPES.REFUND
-  );
-
-  if (!refundPayment) {
+  if (refund) {
     return {
       bookingId: booking._id,
       appointmentCode: booking.appointmentCode,
       bookingStatus: "CANCELLED",
-      refundStatus: "NOT_INITIATED",
+      refundStatus: refund.statusId?.name ?? "PENDING",
+      refundAmount: refund.amount ?? null,
+      refundRecordId: refund._id,
+      lastUpdatedAt: refund.updatedAt,
+      message: "Refund status retrieved successfully",
+    };
+  }
+
+  // No refund: either the customer's paid deposit was forfeited, or there
+  // was nothing to refund.
+  const payment = await paymentRepository.findPaymentByBookingId(booking._id);
+  if (payment?.forfeitedAt) {
+    return {
+      bookingId: booking._id,
+      appointmentCode: booking.appointmentCode,
+      bookingStatus: "CANCELLED",
+      refundStatus: "NOT_REFUNDABLE",
       refundAmount: null,
-      message: "No refund record found",
+      forfeitedAmount: payment.amount,
+      forfeitedAt: payment.forfeitedAt,
+      message: "The deposit was not refunded because you cancelled",
     };
   }
 
@@ -89,10 +91,8 @@ export const getRefundStatus = async (
     bookingId: booking._id,
     appointmentCode: booking.appointmentCode,
     bookingStatus: "CANCELLED",
-    refundStatus: refundPayment.statusId.name,
-    refundAmount: refundPayment.amount ?? null,
-    refundRecordId: refundPayment._id,
-    lastUpdatedAt: refundPayment.updatedAt,
-    message: "Refund status retrieved successfully",
+    refundStatus: "NOT_INITIATED",
+    refundAmount: null,
+    message: "No refund record found",
   };
 };

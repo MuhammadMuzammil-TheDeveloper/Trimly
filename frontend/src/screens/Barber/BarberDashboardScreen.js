@@ -4,7 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import TodayAppointmentCard from '../../components/Barber/TodayAppointmentCard';
 import BarberHeader from '../../components/Barber/BarberHeader';
+import BarberMenu from '../../components/Barber/BarberMenu';
+import StatusChip from '../../components/Barber/StatusChip';
+import { karachiTime } from '../../utils/bookingUtils';
+import { serverNow } from '../../utils/serverClock';
 import BreakModal from '../../components/Barber/BreakModal';
+import RiskBadge from '../../components/Barber/RiskBadge';
+import { riskView } from '../../utils/noShowRisk';
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import useBarberStore from '../../store/useBarberStore';
@@ -33,50 +39,30 @@ const getGreeting = () => {
 
 const formatMoney = (n) => `Rs ${Number(n || 0).toLocaleString('en-PK')}`;
 
-const Stat = ({ icon, value, label }) => (
-  <View style={styles.stat}>
-    <View style={styles.iconBox}>
-      <MaterialCommunityIcons name={icon} size={18} color={Colors.textGold} />
-    </View>
-    <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
-    <Text style={styles.muted}>{label}</Text>
-  </View>
-);
-
-const SectionHeader = ({ title, action, onPress }) => (
+const SectionHeader = ({ title, action }) => (
   <View style={styles.sectionHeader}>
     <Text style={styles.sectionTitle}>{title}</Text>
-    {action ? (
-      <TouchableOpacity onPress={onPress} disabled={!onPress} hitSlop={10}>
-        <Text style={onPress ? styles.link : styles.muted}>{action}</Text>
-      </TouchableOpacity>
-    ) : null}
+    {action ? <Text style={styles.muted}>{action}</Text> : null}
   </View>
-);
-
-const QuickButton = ({ icon, label, onPress }) => (
-  <TouchableOpacity style={styles.quickButton} activeOpacity={0.85} onPress={onPress}>
-    <Ionicons name={icon} size={17} color={Colors.textGold} />
-    <Text style={styles.quickText}>{label}</Text>
-  </TouchableOpacity>
 );
 
 export default function BarberDashboardScreen({ navigation }) {
   const { user } = useAuthStore();
   const {
-    appointments, stats, dashboardLoading, fetchDashboard, setAvailable,
+    appointments, dashboardLoading, dashboardError, dashboardLoaded, fetchDashboard, setAvailable,
     dailyTimeline, timelineLoading, timelineError, fetchDailyTimeline, activeBreak, fetchActiveBreak,
     incomingBookingRequest: request, clearIncomingBookingRequest,
   } = useBarberStore();
 
   const [refreshing, setRefreshing] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
   const [breakVisible, setBreakVisible] = useState(false);
+  const [menuVisible, setMenuVisible] = useState(false);
 
   useEffect(() => {
     if (!request?.holdExpiresAt) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    setNow(serverNow());
+    const timer = setInterval(() => setNow(serverNow()), 1000);
     return () => clearInterval(timer);
   }, [request?.holdExpiresAt]);
 
@@ -104,15 +90,24 @@ export default function BarberDashboardScreen({ navigation }) {
     [appointments]
   );
 
-  const total = stats.total || appointments.length;
-  const completed = stats.completed || appointments.filter((a) => a.status === 'COMPLETED').length;
-  const weekly = stats.weekly || [];
-  const maxCount = Math.max(...weekly.map((w) => w.count), 1);
-  const weekTotal = weekly.reduce((sum, w) => sum + w.count, 0);
-  const todayIndex = (new Date().getDay() + 6) % 7;
+  // A failed first load is not an empty day: the counts are unknown.
+  const unknown = !!dashboardError && !dashboardLoaded;
 
-  const nowHM = new Date().toTimeString().slice(0, 5);
+  const nowHM = karachiTime();
   const onBreak = activeBreak && activeBreak.startTime <= nowHM && activeBreak.endTime > nowHM;
+
+  // Where the barber stands right now, from existing data only: the break and today's timeline.
+  const status = (() => {
+    if (onBreak) return { kind: 'break', text: `On break until ${activeBreak.endTime}` };
+    if (!dailyTimeline) return null;
+    if (dailyTimeline.isUnavailable) {
+      return { kind: 'off', text: `Unavailable${dailyTimeline.unavailabilityReason ? `: ${dailyTimeline.unavailabilityReason}` : ''}` };
+    }
+    if (!dailyTimeline.isWorkingDay) return { kind: 'off', text: 'Off today' };
+    const hours = dailyTimeline.workingHours;
+    return { kind: 'working', text: `Working ${hours?.start || '--:--'} to ${hours?.end || '--:--'}` };
+  })();
+  const canBreak = !!dailyTimeline?.isWorkingDay || onBreak;
 
   const reviewRequest = () => {
     const bookingId = request.bookingId || request._id;
@@ -139,7 +134,7 @@ export default function BarberDashboardScreen({ navigation }) {
         </Text>
         <View style={styles.requestBottom}>
           <Text style={styles.requestAmount}>{formatMoney(request.totalAmount)}</Text>
-          <TouchableOpacity style={styles.requestButton} onPress={reviewRequest}>
+          <TouchableOpacity style={styles.requestButton} onPress={reviewRequest} accessibilityRole="button">
             <Text style={styles.requestButtonText}>Review request</Text>
           </TouchableOpacity>
         </View>
@@ -147,16 +142,16 @@ export default function BarberDashboardScreen({ navigation }) {
     );
   };
 
-  const renderTimeline = () => {
+  // Free and booked hours of today, from the timeline.
+  const renderHours = () => {
     const slots = dailyTimeline?.timeline || [];
-    const hours = dailyTimeline?.workingHours;
     let body;
 
     if (!dailyTimeline) {
       if (timelineLoading) body = <ActivityIndicator color={Colors.secondary} />;
       else if (timelineError) {
         body = (
-          <TouchableOpacity onPress={() => fetchDailyTimeline()}>
+          <TouchableOpacity onPress={() => fetchDailyTimeline()} accessibilityRole="button">
             <Text style={styles.error}>{timelineError}</Text>
             <Text style={styles.link}>Try again</Text>
           </TouchableOpacity>
@@ -168,45 +163,26 @@ export default function BarberDashboardScreen({ navigation }) {
       body = <Text style={styles.muted}>No time slots for today.</Text>;
     } else {
       body = (
-        <View style={styles.slots}>
-          {slots.map((slot, i) => {
-            const s = getSlotStyle(slot);
-            return (
-              <View key={`${slot.time}-${i}`} style={styles.slotWrap}>
-                <View style={[styles.slot, { backgroundColor: s.bg }]}>
-                  <Text style={styles.slotTime}>{slot.time}</Text>
-                  <Text style={styles.slotLabel}>{s.label}</Text>
+        <>
+          <View style={styles.slots}>
+            {slots.map((slot, i) => {
+              const s = getSlotStyle(slot);
+              // Only a real booking the customer has not reached yet carries a risk badge.
+              // That row is full width so the badge can be read and tapped.
+              const risky = !!slot.bookingId && !!riskView(slot, slot.status);
+              return (
+                <View key={`${slot.time}-${i}`} style={[styles.slotWrap, risky && styles.slotWrapWide]}>
+                  <View style={[styles.slot, { backgroundColor: s.bg }, risky && styles.slotWide]}>
+                    <View style={risky ? styles.slotWideText : undefined}>
+                      <Text style={styles.slotTime}>{slot.time}</Text>
+                      <Text style={styles.slotLabel}>{s.label}</Text>
+                    </View>
+                    {risky && <RiskBadge booking={slot} status={slot.status} />}
+                  </View>
                 </View>
-              </View>
-            );
-          })}
-        </View>
-      );
-    }
-
-    return (
-      <View style={[styles.card, styles.spaced]}>
-        <View style={styles.rowBetween}>
-          <View>
-            <Text style={styles.cardTitle}>Today's availability</Text>
-            <Text style={styles.muted}>Your working hours and time slots</Text>
+              );
+            })}
           </View>
-          <MaterialCommunityIcons name="clock-outline" size={22} color={Colors.textGold} />
-        </View>
-        {dailyTimeline?.isWorkingDay && (
-          <View style={styles.hours}>
-            <View>
-              <Text style={styles.muted}>Working hours</Text>
-              <Text style={styles.hoursValue}>{hours?.start || '--:--'} to {hours?.end || '--:--'}</Text>
-            </View>
-            <View style={styles.center}>
-              <Text style={styles.bigGold}>{dailyTimeline.totalBookings ?? 0}</Text>
-              <Text style={styles.muted}>Bookings</Text>
-            </View>
-          </View>
-        )}
-        <View style={styles.cardBody}>{body}</View>
-        {dailyTimeline?.isWorkingDay && slots.length > 0 && (
           <View style={styles.legend}>
             {Object.values(SLOT).map((item) => (
               <View key={item.label} style={styles.legendItem}>
@@ -215,13 +191,19 @@ export default function BarberDashboardScreen({ navigation }) {
               </View>
             ))}
           </View>
-        )}
-        {dailyTimeline?.isWorkingDay && !onBreak && (
-          <TouchableOpacity style={styles.breakAction} activeOpacity={0.85} onPress={() => setBreakVisible(true)}>
-            <Ionicons name="cafe-outline" size={17} color={Colors.accent} />
-            <Text style={styles.breakActionText}>Take a break</Text>
-          </TouchableOpacity>
-        )}
+        </>
+      );
+    }
+
+    return (
+      <View style={styles.card}>
+        <View style={styles.rowBetween}>
+          <Text style={styles.cardTitle}>Today's hours</Text>
+          {dailyTimeline?.isWorkingDay ? (
+            <Text style={styles.muted}>{dailyTimeline.totalBookings ?? 0} booked</Text>
+          ) : null}
+        </View>
+        <View style={styles.cardBody}>{body}</View>
         {dailyTimeline && timelineError ? (
           <Text style={styles.error}>Could not refresh: {timelineError}</Text>
         ) : null}
@@ -232,7 +214,7 @@ export default function BarberDashboardScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
-      <BarberHeader navigation={navigation} />
+      <BarberHeader navigation={navigation} onMenuPress={() => setMenuVisible(true)} />
 
       <ScrollView
         style={styles.scroll}
@@ -242,51 +224,62 @@ export default function BarberDashboardScreen({ navigation }) {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.secondary} colors={[Colors.secondary]} />
         }
       >
-        <View style={styles.rowBetween}>
-          <View style={styles.flex}>
-            <Text style={styles.date}>
-              {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-            </Text>
-            <Text style={styles.greeting} numberOfLines={1}>
-              {getGreeting()}, {(user?.name || 'Barber').split(' ')[0]}
-            </Text>
-            <Text style={styles.count}>
-              {appointments.length} {appointments.length === 1 ? 'appointment' : 'appointments'} today
-            </Text>
-          </View>
+        <Text style={styles.date}>
+          {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+        </Text>
+        <Text style={styles.greeting} numberOfLines={1}>
+          {getGreeting()}, {(user?.name || 'Barber').split(' ')[0]}
+        </Text>
+        {!unknown && (
+          <Text style={styles.count}>
+            {appointments.length} {appointments.length === 1 ? 'appointment' : 'appointments'} today
+          </Text>
+        )}
+
+        <View style={styles.statusRow}>
+          {status ? <StatusChip kind={status.kind} text={status.text} /> : null}
+          {canBreak && (
+            <TouchableOpacity style={styles.breakButton} activeOpacity={0.85} onPress={() => setBreakVisible(true)}
+              accessibilityRole="button">
+              <Ionicons name="cafe-outline" size={17} color={Colors.accent} />
+              <Text style={styles.breakButtonText}>{onBreak ? 'Manage break' : 'Take a break'}</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {renderRequest()}
 
-        {onBreak && (
-          <View style={styles.breakCard}>
-            <Ionicons name="cafe" size={22} color={Colors.accent} />
-            <View style={styles.flex}>
-              <Text style={styles.breakCardTitle}>On break until {activeBreak.endTime}</Text>
-              <Text style={styles.breakCardText}>{activeBreak.reason}</Text>
-            </View>
-          </View>
-        )}
-
         {dashboardLoading && !refreshing ? (
           <ActivityIndicator color={Colors.secondary} style={{ marginVertical: 60 }} />
+        ) : unknown ? (
+          <View style={[styles.card, styles.center, styles.spaced]}>
+            <MaterialCommunityIcons name="cloud-alert" size={28} color={Colors.error} />
+            <Text style={styles.cardTitle}>Today's appointments could not be loaded</Text>
+            <Text style={[styles.muted, styles.centerText]}>{dashboardError}</Text>
+            <TouchableOpacity style={styles.retry} activeOpacity={0.85} onPress={() => fetchDashboard()}
+              accessibilityRole="button">
+              <Text style={styles.retryText}>Try again</Text>
+            </TouchableOpacity>
+          </View>
         ) : (
           <>
-            {renderTimeline()}
+            {!!dashboardError && (
+              <TouchableOpacity style={styles.stale} onPress={() => fetchDashboard()} accessibilityRole="button"
+                accessibilityLabel={`Not refreshed: ${dashboardError}. Try again`}>
+                <Text style={styles.error}>Not refreshed: {dashboardError}</Text>
+                <Text style={styles.link}>Try again</Text>
+              </TouchableOpacity>
+            )}
 
-            <View style={styles.stats}>
-              <Stat icon="calendar-check-outline" value={total} label="Appointments" />
-              <Stat icon="check-circle-outline" value={completed} label="Completed" />
-              <Stat icon="cash-multiple" value={formatMoney(stats.earnings)} label="Earnings" />
-            </View>
-
-            <SectionHeader title="Today's schedule" action={`${sorted.length} total`} />
+            <SectionHeader title="Today's schedule" action={sorted.length ? `${sorted.length} total` : null} />
             {sorted.length ? (
-              sorted.slice(0, 4).map((a) => (
+              sorted.map((a) => (
                 <TodayAppointmentCard
                   key={a._id || a.id}
                   appointment={a}
-                  onPress={() => navigation.navigate('AppointmentDetails', { appointmentId: a._id || a.id })}
+                  onPress={() => navigation.navigate('Appointments', {
+                    screen: 'AppointmentDetails', initial: false, params: { appointmentId: a._id || a.id },
+                  })}
                 />
               ))
             ) : (
@@ -296,44 +289,14 @@ export default function BarberDashboardScreen({ navigation }) {
                 <Text style={styles.muted}>Your schedule is currently empty.</Text>
               </View>
             )}
-            <TouchableOpacity style={styles.viewAll} activeOpacity={0.85} onPress={() => navigation.navigate('Appointments')}>
-              <Text style={styles.viewAllText}>View all appointments</Text>
-              <Ionicons name="chevron-forward" size={15} color={Colors.primary} />
-            </TouchableOpacity>
 
-            {weekly.length > 0 && (
-              <View style={[styles.card, styles.spaced]}>
-                <View style={styles.rowBetween}>
-                  <View>
-                    <Text style={styles.cardTitle}>This week</Text>
-                    <Text style={styles.muted}>Appointments per day</Text>
-                  </View>
-                  <View style={styles.center}>
-                    <Text style={styles.bigGold}>{weekTotal}</Text>
-                    <Text style={styles.muted}>Total</Text>
-                  </View>
-                </View>
-                <View style={styles.chart}>
-                  {weekly.map((w, i) => (
-                    <View key={w.day} style={styles.barCol}>
-                      <Text style={styles.muted}>{w.count || ''}</Text>
-                      <View style={[styles.bar, { height: Math.max((w.count / maxCount) * 70, 3) }, i === todayIndex && styles.barToday]} />
-                      <Text style={[styles.muted, i === todayIndex && styles.dayToday]}>{w.day}</Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            )}
-
-            <View style={styles.quickRow}>
-              <QuickButton icon="stats-chart-outline" label="View stats" onPress={() => navigation.navigate('BarberStatistics')} />
-              <QuickButton icon="star-outline" label="Reviews" onPress={() => navigation.navigate('Reviews')} />
-            </View>
+            <View style={styles.spaced}>{renderHours()}</View>
           </>
         )}
       </ScrollView>
 
       <BreakModal visible={breakVisible} onClose={() => setBreakVisible(false)} />
+      <BarberMenu visible={menuVisible} onClose={() => setMenuVisible(false)} navigation={navigation} />
     </SafeAreaView>
   );
 }
@@ -341,69 +304,57 @@ export default function BarberDashboardScreen({ navigation }) {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.primary },
   scroll: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: 18, paddingBottom: 36 },
+  content: { padding: 18, paddingBottom: 40 },
 
-  greeting: { color: Colors.text, fontSize: 25, fontWeight: '700', fontFamily: 'serif' },
-  date: { color: Colors.textSecondary, fontSize: 13, marginTop: 4 },
+  greeting: { color: Colors.text, fontSize: 26, fontWeight: '700', fontFamily: 'serif', marginTop: 2 },
+  date: { color: Colors.textSecondary, fontSize: 13, marginTop: 2 },
+  count: { color: Colors.textGold, fontSize: 14, fontWeight: '600', marginTop: 6 },
   muted: { color: Colors.textSecondary, fontSize: 12 },
   link: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
   error: { color: '#B33A3A', fontSize: 12, marginVertical: 6 },
-
-  flex: { flex: 1, paddingRight: 12 },
+  centerText: { textAlign: 'center', marginTop: 4 },
   center: { alignItems: 'center' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  count: { color: Colors.textGold, fontSize: 13, fontWeight: '600', marginTop: 6 },
+  spaced: { marginTop: 22 },
+
+  statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 16 },
+  breakButton: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16,
+    borderRadius: 22, backgroundColor: Colors.primary,
+  },
+  breakButtonText: { color: Colors.accent, fontSize: 13, fontWeight: '800' },
+
+  retry: { minHeight: 44, minWidth: 120, marginTop: 12, paddingHorizontal: 20, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },
+  retryText: { color: Colors.accent, fontSize: 14, fontWeight: '800' },
+  stale: { marginTop: 16, minHeight: 44, paddingVertical: 4, justifyContent: 'center' },
 
   card: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 18, padding: 16 },
-  spaced: { marginTop: 22 },
   cardTitle: { color: Colors.text, fontSize: 16, fontWeight: '700', marginBottom: 3 },
   cardBody: { marginTop: 14 },
-  hours: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', backgroundColor: Colors.surfaceSecondary, borderRadius: 12, padding: 13, marginTop: 14 },
-  hoursValue: { color: Colors.text, fontSize: 16, fontWeight: '700', marginTop: 4 },
-  bigGold: { color: Colors.textGold, fontSize: 22, fontWeight: '800' },
   legend: { flexDirection: 'row', gap: 16, marginTop: 14 },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   legendDot: { width: 9, height: 9, borderRadius: 3 },
 
-  stats: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  stat: { flex: 1, alignItems: 'center', backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 16, paddingVertical: 14, paddingHorizontal: 8 },
-  iconBox: { width: 34, height: 34, borderRadius: 10, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  statValue: { color: Colors.text, fontSize: 18, fontWeight: '800', marginBottom: 2 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 26, marginBottom: 12 },
+  sectionTitle: { color: Colors.text, fontSize: 18, fontWeight: '700', fontFamily: 'serif' },
 
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 28, marginBottom: 12 },
-  sectionTitle: { color: Colors.text, fontSize: 17, fontWeight: '700' },
-
-  request: { backgroundColor: Colors.primary, borderRadius: 14, padding: 16, marginTop: 18 },
+  request: { backgroundColor: Colors.primary, borderRadius: 16, padding: 16, marginTop: 18 },
   requestTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
   requestName: { flex: 1, color: Colors.white, fontSize: 18, fontWeight: '700', marginRight: 10 },
   requestTimer: { color: Colors.accent, fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
   requestText: { color: Colors.white, opacity: 0.75, fontSize: 13, marginTop: 3 },
   requestBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 },
   requestAmount: { color: Colors.white, fontSize: 17, fontWeight: '700' },
-  requestButton: { backgroundColor: Colors.accent, borderRadius: 8, paddingHorizontal: 16, paddingVertical: 11 },
-  requestButtonText: { color: Colors.primary, fontSize: 13, fontWeight: '700' },
+  requestButton: { backgroundColor: Colors.accent, borderRadius: 10, minHeight: 44, paddingHorizontal: 18, justifyContent: 'center' },
+  requestButtonText: { color: Colors.primary, fontSize: 13, fontWeight: '800' },
 
   slots: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3 },
   slotWrap: { width: '33.333%', padding: 3 },
+  slotWrapWide: { width: '100%' },
+  slotWide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, minHeight: 52 },
+  slotWideText: { alignItems: 'flex-start' },
   slot: { borderRadius: 8, paddingVertical: 9, alignItems: 'center' },
   slotTime: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   slotLabel: { color: '#FFFFFF', opacity: 0.7, fontSize: 10, marginTop: 2 },
 
-  chart: { flexDirection: 'row', alignItems: 'flex-end', height: 115, marginTop: 14 },
-  barCol: { flex: 1, alignItems: 'center' },
-  bar: { width: 22, borderTopLeftRadius: 4, borderTopRightRadius: 4, backgroundColor: Colors.border, marginVertical: 5 },
-  barToday: { backgroundColor: Colors.accent },
-  dayToday: { color: Colors.textGold, fontWeight: '700' },
-
-  viewAll: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4, backgroundColor: Colors.accent, borderRadius: 13, paddingVertical: 13, marginTop: 12 },
-  viewAllText: { color: Colors.primary, fontSize: 13, fontWeight: '800' },
-  quickRow: { flexDirection: 'row', gap: 10, marginTop: 20 },
-  quickButton: { flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 13, paddingVertical: 14 },
-  quickText: { color: Colors.text, fontSize: 13, fontWeight: '700' },
-
-  breakAction: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 13, marginTop: 16 },
-  breakActionText: { color: Colors.accent, fontSize: 13, fontWeight: '800' },
-  breakCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: Colors.primary, borderRadius: 14, padding: 16, marginTop: 18 },
-  breakCardTitle: { color: Colors.white, fontSize: 15, fontWeight: '700' },
-  breakCardText: { color: Colors.white, opacity: 0.75, fontSize: 12, marginTop: 3 },
 });

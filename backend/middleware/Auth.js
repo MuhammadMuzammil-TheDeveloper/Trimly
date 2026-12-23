@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
+import * as userRepository from "../repository/userRepository.js";
 
-const authenticate = (req, res, next) => {
+const authenticate = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
 
@@ -30,6 +31,17 @@ const authenticate = (req, res, next) => {
       token,
       process.env.JWT_ACCESS_SECRET,
     );
+
+    // A deleted/disabled account must lose access immediately, not at token expiry.
+    if (!(await userRepository.isActiveUser(decoded.id))) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: "USER_NOT_FOUND",
+          message: "Account is disabled or no longer exists",
+        },
+      });
+    }
 
     req.user = {
       id: decoded.id,

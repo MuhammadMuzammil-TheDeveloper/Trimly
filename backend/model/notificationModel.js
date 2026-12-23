@@ -35,6 +35,33 @@ const notificationSchema = new mongoose.Schema(
         "QUEUE_SLOT_TAKEN",
         "QUEUE_EXPIRED",
         "QUEUE_PROMOTED",
+        "RESCHEDULE_REQUESTED",
+        "RESCHEDULE_ACCEPTED",
+        "RESCHEDULE_REJECTED",
+        "RESCHEDULE_EXPIRED",
+        "RESCHEDULE_FAILED",
+        // Sent to the customer when the barber accepts: pay the deposit in time.
+        "BOOKING_ACCEPTED",
+        // Sent to the barber when the customer cancels.
+        "BOOKING_CANCELLED",
+        // Sent to the customer when the barber marks a no-show.
+        "BOOKING_NO_SHOW",
+        // Sent to the customer when the service is completed.
+        "BOOKING_COMPLETED",
+        // Phase 11: the salon owner changed the barber of a booking.
+        "BOOKING_SUBSTITUTED",
+        "BOOKING_ASSIGNED",
+        "BOOKING_REASSIGNED",
+        // The salon (owner, or the system for lack of a substitute) cancelled
+        // a paid booking; the whole deposit is refunded.
+        "BOOKING_CANCELLED_BY_SALON",
+        "BOOKING_AUTO_CANCELLED",
+        // Reminder to the owner: bookings still need a substitute barber.
+        "SUBSTITUTE_NEEDED",
+        // To the salon owner: things that happened to a booking of the salon.
+        "OWNER_BOOKING_CANCELLED",
+        "OWNER_BOOKING_NO_SHOW",
+        "OWNER_OFF_PEAK_DECLINED",
       ],
       required: true,
     },

@@ -118,14 +118,24 @@ const getErrorMessage = (error) =>
   error.message ||
   'Something went wrong';
 
-const useBarberAppointmentsStore = create((set, get) => ({
+let readNumber = 0;
+const useBarberAppointmentsStore = create((set) => ({
   appointments: [],
   loading: false,
   actionId: null,
+  // The last load: why it failed, and whether any load has worked for this account.
+  error: '',
+  loaded: false,
 
   // GET upcoming and completed appointments
   fetchAppointments: async () => {
-    const token = useAuthStore.getState().token;
+    const read = ++readNumber;
+    const { token, user } = useAuthStore.getState();
+    const account = user?._id || user?.id;
+    const current = () => {
+      const auth = useAuthStore.getState();
+      return read === readNumber && auth.isAuthenticated && account && (auth.user?._id || auth.user?.id) === account;
+    };
 
     if (!token) {
       return {
@@ -149,6 +159,7 @@ const useBarberAppointmentsStore = create((set, get) => ({
           ),
         ]);
 
+      if (!current()) return { success: false };
       const upcoming = extractBookings(upcomingResponse);
       const completed = extractBookings(completedResponse);
 
@@ -179,15 +190,18 @@ const useBarberAppointmentsStore = create((set, get) => ({
       set({
         appointments: uniqueAppointments,
         loading: false,
+        error: '',
+        loaded: true,
       });
 
       return { success: true };
     } catch (error) {
-      set({ loading: false });
+      const message = getErrorMessage(error);
+      if (current()) set({ loading: false, error: message });
 
       return {
         success: false,
-        message: getErrorMessage(error),
+        message,
       };
     }
   },
@@ -206,123 +220,24 @@ const useBarberAppointmentsStore = create((set, get) => ({
       ),
     })),
 
-  // Accept booking
-  confirmAppointment: async (id) => {
-    const token = useAuthStore.getState().token;
-
-    if (!token) {
-      return {
-        success: false,
-        message: 'Authentication required',
-      };
-    }
-
-    set({ actionId: id });
-
-    try {
-      const response = await barberService.acceptBooking(id, token);
-
-      const updatedBooking =
-        response?.data?.booking || response?.data;
-
-      get()._setStatus(
-        id,
-        updatedBooking?.statusId?.name ||
-        updatedBooking?.status ||
-        'ACCEPTED',
-        updatedBooking
-      );
-
-      await get().fetchAppointments();
-
-      return { success: true, data: response };
-    } catch (error) {
-      return {
-        success: false,
-        message: getErrorMessage(error),
-      };
-    } finally {
-      set({ actionId: null });
-    }
-  },
-
-  // Start service
-  startService: async (id) => {
-    const token = useAuthStore.getState().token;
-
-    if (!token) {
-      return {
-        success: false,
-        message: 'Authentication required',
-      };
-    }
-
-    set({ actionId: id });
-
-    try {
-      const response = await barberService.startBooking(id, token);
-
-      get()._setStatus(id, 'IN_PROGRESS');
-
-      await get().fetchAppointments();
-
-      return { success: true, data: response };
-    } catch (error) {
-      return {
-        success: false,
-        message: getErrorMessage(error),
-      };
-    } finally {
-      set({ actionId: null });
-    }
-  },
-
-  // Complete service
-  completeService: async (id) => {
-    const token = useAuthStore.getState().token;
-
-    if (!token) {
-      return {
-        success: false,
-        message: 'Authentication required',
-      };
-    }
-
-    set({ actionId: id });
-
-    try {
-      const response = await barberService.completeBooking(id, token);
-
-      const updatedBooking =
-        response?.data?.booking || response?.data;
-
-      get()._setStatus(
-        id,
-        updatedBooking?.statusId?.name ||
-        updatedBooking?.status ||
-        'COMPLETED',
-        updatedBooking
-      );
-
-      await get().fetchAppointments();
-
-      return { success: true, data: response };
-    } catch (error) {
-      return {
-        success: false,
-        message: getErrorMessage(error),
-      };
-    } finally {
-      set({ actionId: null });
-    }
-  },
-
-  reset: () =>
+  reset: () => {
+    readNumber++;
     set({
       appointments: [],
       loading: false,
       actionId: null,
-    }),
+      error: '',
+      loaded: false,
+    });
+  },
 }));
+
+// One barber's bookings are never shown to the next account. A refreshed token keeps them.
+const accountOf = state => state?.user?._id || state?.user?.id || null;
+useAuthStore.subscribe?.((state, previous) => {
+  if (accountOf(state) !== accountOf(previous) || (!state?.token && previous?.token)) {
+    useBarberAppointmentsStore.getState().reset();
+  }
+});
 
 export default useBarberAppointmentsStore;

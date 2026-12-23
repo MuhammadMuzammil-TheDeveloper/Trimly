@@ -20,5 +20,9 @@ export const resetPasswordSchema = Joi.object({
 });
 
 export const updatePasswordSchema = Joi.object({
+  currentPassword: Joi.string().required().messages({
+    "any.required": "Current password is required",
+    "string.empty": "Current password is required",
+  }),
   newPassword: newPasswordRule,
 });

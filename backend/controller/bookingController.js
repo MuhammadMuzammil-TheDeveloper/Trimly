@@ -43,6 +43,13 @@ const handleError = (res, error, feature) => {
     return res.status(error.statusCode).json({
       success: false,
       message: error.message,
+      ...(error.code && {
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error.details && { details: error.details }),
+        },
+      }),
     });
   }
 
@@ -53,6 +60,15 @@ const handleError = (res, error, feature) => {
     message: "Internal server error",
   });
 };
+
+// Error with a code, in the envelope the app reads (`message` stays at the top
+// level for screens that only read it).
+const operationFailure = (res, statusCode, code, message, details) =>
+  res.status(statusCode).json({
+    success: false,
+    message,
+    error: { code, message, ...(details && { details }) },
+  });
 
 const run = async (res, feature, serviceCall, statusCode = 200) => {
   try {
@@ -86,6 +102,9 @@ export const createCustomerBooking = async (req, res) => {
         message: "Barber not found.",
       });
     }
+
+    // Loyalty refusals (QUOTE_EXPIRED, INSUFFICIENT_POINTS, ...) carry their own status.
+    if (error.statusCode && error.code) return handleError(res, error, "create booking");
 
     const refusals = {
       BARBER_ON_BREAK_NOW: [
@@ -412,24 +431,31 @@ export const payBookingDeposit = async (req, res) => {
     const result = await bookingActionService.payDeposit(
       customerId,
       req.params.bookingId,
+      { paymentMethod: req.body?.paymentMethod },
     );
     return res
       .status(200)
       .json({ success: true, message: result.message, data: result });
   } catch (error) {
     if (error.message === "BOOKING_NOT_FOUND")
-      return res
-        .status(404)
-        .json({ success: false, message: "Booking not found" });
+      return operationFailure(res, 404, error.message, "Booking not found");
     if (error.message === "INVALID_STATE")
-      return res
-        .status(400)
-        .json({ success: false, message: "Booking is not ACCEPTED" });
+      return operationFailure(
+        res,
+        409,
+        error.message,
+        "Booking is not waiting for payment",
+      );
     if (error.message === "TIMER_EXPIRED")
-      return res.status(400).json({
-        success: false,
-        message: "Timer expired. Booking is now EXPIRED.",
-      });
+      return operationFailure(
+        res,
+        409,
+        error.message,
+        "Timer expired. Booking is now EXPIRED.",
+      );
+    if (error.statusCode && error.code)
+      return operationFailure(res, error.statusCode, error.code, error.message);
+    console.error("Booking controller error (payBookingDeposit):", error);
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
@@ -468,36 +494,74 @@ export const respondToOffPeakBookingHandler = async (req, res) => {
   }
 };
 
+// Reschedule errors: [HTTP status, message].
+const RESCHEDULE_REFUSALS = {
+  BOOKING_NOT_FOUND: [404, "Booking not found."],
+  BARBER_NOT_FOUND: [404, "Barber not found."],
+  INVALID_STATE: [409, "This booking cannot be rescheduled in its current state."],
+  TOO_LATE_TO_RESCHEDULE: [
+    400,
+    "An appointment cannot be rescheduled less than 1 hour before it starts.",
+  ],
+  NEW_TIME_TOO_SOON: [400, "The new time must be at least 1 hour from now."],
+  NEW_TIME_SAME_AS_CURRENT: [400, "The new time is the same as the current time."],
+  INVALID_DATE: [400, "Valid date is required (YYYY-MM-DD)."],
+  INVALID_START_TIME: [400, "Valid start time is required (HH:MM)."],
+  INVALID_BOOKING_DURATION: [400, "The appointment would run past midnight."],
+  BARBER_NOT_WORKING_THIS_DAY: [409, "The barber does not work on that day."],
+  OUTSIDE_WORKING_HOURS: [409, "The new time is outside the barber's working hours."],
+  BARBER_ON_BREAK: [409, "The barber has a break at the new time."],
+  BARBER_ON_LEAVE: [409, "The barber is on leave at the new time."],
+  BARBER_UNAVAILABLE_ON_DATE: [409, "The barber is unavailable on that date."],
+  NEW_SLOT_NOT_AVAILABLE: [409, "The new time is already booked or on hold."],
+  RESCHEDULE_REQUEST_EXPIRED: [
+    400,
+    "The time to answer has passed. Your appointment stays as it was.",
+  ],
+  RESCHEDULE_SLOT_UNAVAILABLE: [
+    409,
+    "The new time is no longer available. Your appointment stays as it was.",
+  ],
+};
+
+const rescheduleFailure = (res, error) => {
+  const refusal = RESCHEDULE_REFUSALS[error.message];
+  if (!refusal) {
+    console.error("Reschedule error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: { code: "INTERNAL_ERROR", message: "Internal server error" },
+    });
+  }
+  const [status, fixedMessage] = refusal;
+  // The cutoff differs for off-peak bookings (the customer needs time to answer).
+  const message =
+    error.message === "TOO_LATE_TO_RESCHEDULE" && error.details?.isOffPeakBooking
+      ? `An off-peak appointment cannot be rescheduled less than ${error.details.cutoffMinutes} minutes before it starts.`
+      : fixedMessage;
+  return res.status(status).json({
+    success: false,
+    message,
+    error: { code: error.message, message, details: error.details },
+  });
+};
+
 export const barberRequestReschedule = async (req, res) => {
   try {
     const barberUserId = getAuthUserId(req);
     if (!barberUserId) return unauthorized(res);
-    const { newStartTime, newEndTime } = req.body;
+    const { newDate, newStartTime, reason } = req.body;
     const result = await barberRescheduleService.barberRescheduleRequest(
       barberUserId,
       req.params.bookingId,
-      newStartTime,
-      newEndTime,
+      { newDate, newStartTime, reason },
     );
-    return res.status(200).json({ success: true, message: result.message });
-  } catch (error) {
-    if (error.message === "TOO_LATE_TO_RESCHEDULE")
-      return res.status(400).json({
-        success: false,
-        message: "Cannot reschedule less than 1 hour before booking.",
-      });
-    if (error.message === "NEW_SLOT_NOT_AVAILABLE")
-      return res
-        .status(409)
-        .json({ success: false, message: "New time is already booked." });
-    if (error.message === "INVALID_STATE")
-      return res.status(400).json({
-        success: false,
-        message: "Booking state invalid for reschedule.",
-      });
     return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+      .status(200)
+      .json({ success: true, message: result.message, data: result });
+  } catch (error) {
+    return rescheduleFailure(res, error);
   }
 };
 
@@ -510,19 +574,11 @@ export const customerRespondReschedule = async (req, res) => {
       req.params.bookingId,
       req.body.action,
     );
-    return res.status(200).json({ success: true, message: result.message });
-  } catch (error) {
-    if (error.message === "INVALID_STATE")
-      return res
-        .status(400)
-        .json({ success: false, message: "No pending reschedule request." });
-    if (error.message === "RESCHEDULE_REQUEST_EXPIRED")
-      return res
-        .status(400)
-        .json({ success: false, message: "Reschedule request timer expired." });
     return res
-      .status(500)
-      .json({ success: false, message: "Internal server error" });
+      .status(200)
+      .json({ success: true, message: result.message, data: result });
+  } catch (error) {
+    return rescheduleFailure(res, error);
   }
 };
 
@@ -534,7 +590,7 @@ export const startBarberBooking = async (req, res) => {
     const result = await barberOperationService.startService(
       barberUserId,
       req.params.bookingId,
-      req.body.customerPresent,
+      req.body?.customerPresent,
     );
 
     return res
@@ -568,6 +624,15 @@ export const startBarberBooking = async (req, res) => {
         message: "Please confirm that the customer is present",
       });
 
+    if (error.message === "TOO_EARLY_TO_START")
+      return operationFailure(
+        res,
+        409,
+        error.message,
+        "The appointment time has not arrived yet",
+        error.details,
+      );
+
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
@@ -582,6 +647,7 @@ export const completeBarberBooking = async (req, res) => {
     const result = await barberOperationService.completeService(
       barberUserId,
       req.params.bookingId,
+      { customerPaid: req.body?.customerPaid },
     );
     return res
       .status(200)
@@ -597,6 +663,13 @@ export const completeBarberBooking = async (req, res) => {
         success: false,
         message: "Booking must be IN_PROGRESS before completing",
       });
+    if (error.message === "PAYMENT_CONFIRMATION_REQUIRED")
+      return operationFailure(
+        res,
+        400,
+        error.message,
+        "Please confirm whether the customer paid the remaining amount",
+      );
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
@@ -610,7 +683,9 @@ export const markBookingNoShow = async (req, res) => {
       barberUserId,
       req.params.bookingId,
     );
-    return res.status(200).json({ success: true, message: result.message });
+    return res
+      .status(200)
+      .json({ success: true, message: result.message, data: result });
   } catch (error) {
     if (error.message === "BOOKING_NOT_FOUND")
       return res
@@ -623,6 +698,14 @@ export const markBookingNoShow = async (req, res) => {
           success: false,
           message: "Only CONFIRMED bookings can be marked No-Show",
         });
+    if (error.message === "TOO_EARLY_FOR_NO_SHOW")
+      return operationFailure(
+        res,
+        409,
+        error.message,
+        "A no-show can be marked 10 minutes after the appointment start time",
+        error.details,
+      );
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
@@ -646,7 +729,7 @@ export const getQueueStatus = async (req, res) => {
 
 export const getCustomerBookingQuote = async (req, res) => {
   try {
-    const data = await getBookingQuote(req.body);
+    const data = await getBookingQuote(getAuthUserId(req), req.body);
     return res.status(200).json({ success: true, data });
   } catch (error) {
     if (!error.statusCode) console.error("Booking quote error:", error);

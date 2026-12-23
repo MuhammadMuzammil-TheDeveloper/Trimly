@@ -1,16 +1,19 @@
 import * as scheduleRequestService from "../services/barber/barberScheduleRequestService.js";
 import * as ownerSetScheduleService from "../services/owner/ownerSetScheduleService.js";
 import * as ownerSalonBarberService from "../services/owner/ownerSalonBarberService.js";
+import * as ownerSubstituteService from "../services/owner/ownerSubstituteService.js";
 import * as statisticsService from "../services/statistics/statisticsService.js";
 
 export const ReviewScheduleRequest = async (req, res) => {
   try {
-    const { approvedDays, rejectedDays } = req.body;
+    const { approvedDays, rejectedDays, branchId } = req.body;
+    await ownerSalonBarberService.verifyBranchOwnership(req.user.id, branchId);
     const request = await scheduleRequestService.ownerReviewRequest(
       req.user.id,
       req.params.requestId,
       approvedDays,
       rejectedDays,
+      branchId,
     );
     return res.status(200).json({
       success: true,
@@ -26,9 +29,63 @@ export const ReviewScheduleRequest = async (req, res) => {
       return res
         .status(400)
         .json({ success: false, message: "Request is already reviewed" });
+    if (error.message === "BRANCH_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    if (error.message === "UNAUTHORIZED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "UNAUTHORIZED", message: "This request does not belong to your salon" },
+      });
+    if (error.message === "BRANCH_NOT_APPROVED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    if (error.message === "INVALID_DAYS")
+      return res.status(400).json({
+        success: false,
+        error: { code: "INVALID_DAYS", message: "Choose only days of this request, each approved or rejected once" },
+      });
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
+  }
+};
+
+export const GetScheduleRequests = async (req, res) => {
+  try {
+    const data = await ownerSalonBarberService.listPendingScheduleRequests(
+      req.user.id,
+      res.locals.validatedQuery.branchId,
+    );
+    return res.status(200).json({
+      success: true,
+      message: "Schedule requests fetched successfully",
+      data,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    if (error.message === "UNAUTHORIZED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "UNAUTHORIZED", message: "This salon does not belong to you" },
+      });
+    if (error.message === "BRANCH_NOT_APPROVED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 
@@ -76,6 +133,12 @@ export const SetBarberSchedule = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message === "BRANCH_NOT_APPROVED") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    }
     if (error.message === "UNAUTHORIZED")
       return res.status(403).json({
         success: false,
@@ -160,6 +223,18 @@ export const RemoveBarber = async (req, res) => {
       return res.status(403).json({
         success: false,
         message: "This barber does not belong to your salon",
+      });
+    if (error.message === "BARBER_HAS_UPCOMING_BOOKINGS")
+      return res.status(409).json({
+        success: false,
+        message:
+          "This barber has upcoming bookings. Assign a substitute barber or cancel them first.",
+        error: {
+          code: "BARBER_HAS_UPCOMING_BOOKINGS",
+          message:
+            "This barber has upcoming bookings. Assign a substitute barber or cancel them first.",
+          details: error.details,
+        },
       });
     return res
       .status(500)
@@ -327,6 +402,12 @@ export const OwnerEditBarberSchedule = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message === "BRANCH_NOT_APPROVED") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    }
     if (error.message === "BRANCH_NOT_FOUND") {
       return res.status(404).json({
         success: false,
@@ -687,6 +768,12 @@ export const SetBarberUnavailability = async (req, res) => {
       data: result,
     });
   } catch (error) {
+    if (error.message === "BRANCH_NOT_APPROVED") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    }
     if (error.message === "BRANCH_NOT_FOUND") {
       return res.status(404).json({
         success: false,
@@ -711,6 +798,15 @@ export const SetBarberUnavailability = async (req, res) => {
         },
       });
     }
+    if (error.message === "UNAVAILABILITY_IN_PAST") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: error.message,
+          message: "The unavailability cannot start in the past",
+        },
+      });
+    }
     if (
       error.message === "INVALID_DATE" ||
       error.message === "INVALID_DATE_RANGE"
@@ -730,70 +826,100 @@ export const SetBarberUnavailability = async (req, res) => {
   }
 };
 
-export const SubstituteBarberBooking = async (req, res) => {
-  try {
-    const ownerId = req.user.id;
-    const { branchId, ...payload } = req.body; // branchId nikal liya
+// Maps the substitute and owner-cancel service errors to the response.
+const SUBSTITUTE_ERRORS = {
+  BRANCH_NOT_FOUND: [404, "No salon found for this owner"],
+  BOOKING_NOT_FOUND: [404, "Booking not found in your salon"],
+  SUBSTITUTE_BARBER_NOT_FOUND: [404, "Substitute barber not found"],
+  BARBER_NOT_FOUND: [404, "Barber not found"],
+  UNAUTHORIZED: [403, "This barber does not belong to your salon"],
+  INVALID_STATE: [409, "This booking can no longer be changed"],
+  ALREADY_STARTED: [409, "The appointment has already started"],
+  BRANCH_NOT_APPROVED: [403, "This salon is not approved yet"],
+  SAME_BARBER: [409, "The booking is already with this barber"],
+  SUBSTITUTE_BARBER_UNAVAILABLE: [409, "This barber cannot take the booking"],
+  SUBSTITUTE_SLOT_CONFLICT: [409, "This barber already has a booking at that time"],
+};
 
-    const result = await ownerSalonBarberService.substituteBarberBooking(
-      ownerId,
-      branchId,
-      payload,
-    );
-
-    return res.status(200).json({
-      success: true,
-      message: result.message,
-      data: result,
-    });
-  } catch (error) {
-    if (error.message === "BRANCH_NOT_FOUND") {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: "BRANCH_NOT_FOUND",
-          message: "No salon found for this owner",
-        },
-      });
-    }
-    if (
-      error.message === "BOOKING_NOT_FOUND" ||
-      error.message === "SUBSTITUTE_BARBER_NOT_FOUND"
-    ) {
-      return res.status(404).json({
-        success: false,
-        error: {
-          code: error.message,
-          message: "Booking or substitute barber not found",
-        },
-      });
-    }
-    if (error.message === "UNAUTHORIZED") {
-      return res.status(403).json({
-        success: false,
-        error: {
-          code: "FORBIDDEN",
-          message: "Substitute barber does not belong to your salon",
-        },
-      });
-    }
-    if (
-      error.message === "SAME_BARBER" ||
-      error.message === "SUBSTITUTE_BARBER_UNAVAILABLE" ||
-      error.message === "SUBSTITUTE_SLOT_CONFLICT"
-    ) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: error.message,
-          message: "Cannot assign booking to this barber",
-        },
-      });
-    }
+const substituteFailure = (res, error) => {
+  const known = SUBSTITUTE_ERRORS[error.message];
+  if (!known) {
+    console.error("Substitute error:", error);
     return res.status(500).json({
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },
     });
+  }
+  return res.status(known[0]).json({
+    success: false,
+    error: {
+      code: error.message,
+      message: error.humanMessage ?? known[1],
+      ...(error.details && { details: error.details }),
+    },
+  });
+};
+
+export const SubstituteBarberBooking = async (req, res) => {
+  try {
+    const { branchId, ...payload } = req.body;
+    const result = await ownerSubstituteService.substituteBarberBooking(
+      req.user.id,
+      branchId,
+      payload,
+    );
+    return res.status(200).json({ success: true, message: result.message, data: result });
+  } catch (error) {
+    return substituteFailure(res, error);
+  }
+};
+
+export const GetBookingsNeedingSubstitute = async (req, res) => {
+  try {
+    const { branchId, barberProfileId } = req.query;
+    const result = await ownerSubstituteService.listBookingsNeedingSubstitute(
+      req.user.id,
+      branchId,
+      { barberProfileId },
+    );
+    return res.status(200).json({
+      success: true,
+      message: "Bookings that need a substitute barber",
+      data: result,
+    });
+  } catch (error) {
+    return substituteFailure(res, error);
+  }
+};
+
+export const GetSubstituteOptions = async (req, res) => {
+  try {
+    const result = await ownerSubstituteService.getSubstituteOptions(
+      req.user.id,
+      req.query.branchId,
+      req.params.bookingId,
+    );
+    return res.status(200).json({
+      success: true,
+      message: "Barbers who can take this booking",
+      data: result,
+    });
+  } catch (error) {
+    return substituteFailure(res, error);
+  }
+};
+
+export const OwnerCancelBooking = async (req, res) => {
+  try {
+    const { branchId, reason } = req.body;
+    const result = await ownerSubstituteService.ownerCancelBooking(
+      req.user.id,
+      branchId,
+      { bookingId: req.params.bookingId, reason },
+    );
+    return res.status(200).json({ success: true, message: result.message, data: result });
+  } catch (error) {
+    return substituteFailure(res, error);
   }
 };
 

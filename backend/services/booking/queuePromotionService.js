@@ -1,3 +1,4 @@
+import { calculateDeposit } from "../../config/bookingRules.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as queueRepository from "../../repository/bookingQueueRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
@@ -18,6 +19,7 @@ import {
   isBlockingStatus,
 } from "../../config/bookingRules.js";
 import { withLock } from "../../utils/keyedLock.js";
+import { priceServicesForSlot } from "./servicePricingService.js";
 import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
 
 // Timers and queue entries older than this are closed without telling anyone,
@@ -75,7 +77,14 @@ const drop = async (entry, reason, slotTaken = false) => {
 };
 
 const createFromEntry = async (entry, services, exceedsWorkingHours) => {
-  const totalAmount = services.reduce((sum, s) => sum + s.price, 0);
+  // Priced when the slot is promoted, with the discounts valid for this date and time.
+  const pricing = await priceServicesForSlot({
+    branchId: entry.branchId,
+    services,
+    date: toDateString(entry.bookingDate),
+    startTime: entry.startTime,
+  });
+  const totalAmount = pricing.subtotal;
 
   return bookingRepository.createPendingBooking({
     customerId: entry.customerId,
@@ -85,14 +94,19 @@ const createFromEntry = async (entry, services, exceedsWorkingHours) => {
     bookingDate: entry.bookingDate,
     startTime: entry.startTime,
     endTime: entry.endTime,
-    services: services.map((s) => ({
-      serviceId: s._id,
-      name: s.name,
-      price: s.price,
-      durationMinutes: s.durationMinutes,
+    services: pricing.lines.map((l) => ({
+      serviceId: l.serviceId,
+      name: l.name,
+      price: l.price,
+      originalPrice: l.originalPrice,
+      discountPercentage: l.discountPercentage,
+      durationMinutes: l.durationMinutes,
     })),
+    originalSubtotalAmount: pricing.originalSubtotal,
+    serviceDiscountAmount: pricing.serviceDiscountAmount,
+    subtotalAmount: totalAmount,
     totalAmount,
-    depositAmount: totalAmount * 0.3,
+    depositAmount: calculateDeposit(totalAmount),
     bufferMinutes: BUFFER_MINUTES,
     isOffPeakBooking: false,
     exceedsWorkingHours,

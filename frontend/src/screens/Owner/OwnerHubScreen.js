@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import { useNavigation } from '@react-navigation/native';
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import useOwnerHub from './Hub/useOwnerHub';
+import SalonSwitcher from '../../components/Owner/SalonSwitcher';
 
 const formatTime = (value) => {
   if (!value) return 'Time unavailable';
@@ -154,23 +155,37 @@ const OwnerHubScreen = () => {
     reviewsLoading,
     scheduleConfigured,
     reviewsConfigured,
+    reviewSalon,
     scheduleError,
     reviewsError,
     refreshing,
     refresh,
     retrySchedule,
     retryReviews,
+    salons,
+    activeId,
+    activeName,
+    salonsLoading,
+    salonsError,
+    selectSalon,
+    reloadSalons,
   } = useOwnerHub();
+  const [switching, setSwitching] = useState(false);
 
   const ownerName =
     user?.name ||
     user?.firstName ||
     'Owner';
 
-  const salonName =
-    user?.salon?.name ||
-    user?.salonName ||
-    'Your Salon';
+  // The salon every owner screen works on. With several, the owner picks one.
+  const several = salons.length > 1;
+  let salonName = activeName;
+  if (!salonName) {
+    if (salonsLoading) salonName = 'Loading your salon';
+    else if (salonsError) salonName = 'Your salons could not be loaded';
+    else if (several) salonName = 'Choose a salon';
+    else salonName = 'No approved salon yet';
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -194,16 +209,10 @@ const OwnerHubScreen = () => {
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerTop}>
-            <Pressable style={styles.headerIcon}>
-              <Ionicons
-                name="menu-outline"
-                size={23}
-                color={Colors.white}
-              />
-            </Pressable>
+            <Text style={styles.brand}>Trimly</Text>
 
             <View style={styles.headerRight}>
-              <Pressable style={styles.headerIcon}>
+              <Pressable accessibilityLabel="Notifications" onPress={() => navigation.navigate('Notifications')} style={styles.headerIcon}>
                 <Ionicons
                   name="notifications-outline"
                   size={21}
@@ -222,17 +231,25 @@ const OwnerHubScreen = () => {
           <Text style={styles.welcomeText}>Welcome back,</Text>
           <Text style={styles.ownerName}>{ownerName}</Text>
 
-          <View style={styles.salonPill}>
+          <Pressable
+            style={styles.salonPill}
+            disabled={!several && !salonsError}
+            onPress={salonsError ? reloadSalons : () => setSwitching(true)}
+            accessibilityRole={several || salonsError ? 'button' : 'text'}
+            accessibilityLabel={salonsError ? `${salonName}. Try again` : several ? `Change salon. Now: ${salonName}` : salonName}
+          >
             <View style={styles.onlineDot} />
             <Text style={styles.salonName} numberOfLines={1}>
               {salonName}
             </Text>
-            <Ionicons
-              name="chevron-down"
-              size={13}
-              color={Colors.accent}
-            />
-          </View>
+            {(several || !!salonsError) && (
+              <Ionicons
+                name={salonsError ? 'refresh' : 'chevron-down'}
+                size={15}
+                color={Colors.accent}
+              />
+            )}
+          </Pressable>
 
           <Pressable
             style={styles.analyticsLink}
@@ -244,13 +261,44 @@ const OwnerHubScreen = () => {
           </Pressable>
         </View>
 
+        <SalonSwitcher visible={switching} salons={salons} activeId={activeId} onSelect={selectSalon}
+          onClose={() => setSwitching(false)} />
+
+        {/* P4-39: quieter upcoming days and suggested discounts */}
+        <Pressable
+          style={styles.quietCard}
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('OwnerDiscountSuggestions')}
+        >
+          <View style={styles.quietIcon}>
+            <Ionicons name="pricetag-outline" size={20} color={Colors.secondary} />
+          </View>
+          <View style={styles.quietText}>
+            <Text style={styles.quietTitle}>Quiet days ahead</Text>
+            <Text style={styles.quietSubtitle}>See less busy days and decide on a discount.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+        </Pressable>
+
+        {/* Barbers' requests to change their working hours */}
+        <Pressable
+          style={styles.quietCard}
+          accessibilityRole="button"
+          onPress={() => navigation.navigate('OwnerScheduleRequests')}
+        >
+          <View style={styles.quietIcon}>
+            <Ionicons name="calendar-outline" size={20} color={Colors.secondary} />
+          </View>
+          <View style={styles.quietText}>
+            <Text style={styles.quietTitle}>Schedule requests</Text>
+            <Text style={styles.quietSubtitle}>Approve or reject barbers' schedule changes.</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+        </Pressable>
+
         {/* Today's Schedule */}
         <View style={styles.section}>
-          <SectionHeader
-            title="Today's Schedule"
-            action="View all"
-            onPress={() => {}}
-          />
+          <SectionHeader title="Today's Schedule" />
 
           {scheduleLoading ? (
             <LoadingState />
@@ -262,8 +310,8 @@ const OwnerHubScreen = () => {
           ) : !scheduleConfigured ? (
             <EmptyState
               icon="calendar-outline"
-              title="Schedule connection pending"
-              description="Today's appointments will appear here once the owner schedule endpoint is provided."
+              title="Today's schedule is not available yet"
+              description="Appointments for today cannot be shown in the app yet. Customers' bookings still reach your barbers as normal."
             />
           ) : schedule.length === 0 ? (
             <EmptyState
@@ -277,10 +325,9 @@ const OwnerHubScreen = () => {
                 const statusStyle = getStatusStyle(booking.status);
 
                 return (
-                  <Pressable
+                  <View
                     key={booking._id || booking.id || index}
                     style={styles.bookingCard}
-                    onPress={() => {}}
                   >
                     <View style={styles.bookingTop}>
                       <Text style={styles.bookingTime}>
@@ -336,7 +383,7 @@ const OwnerHubScreen = () => {
                         </Text>
                       ) : null}
                     </View>
-                  </Pressable>
+                  </View>
                 );
               })}
             </View>
@@ -347,10 +394,11 @@ const OwnerHubScreen = () => {
         <View style={styles.section}>
           <SectionHeader
             title="Recent Reviews"
-            action="View all"
-            onPress={() => {}}
+            action={reviewsConfigured ? 'View all' : 'Select salon'}
+            onPress={() => navigation.navigate('OwnerReviews')}
           />
 
+          {!!reviewSalon && <Text style={styles.reviewScope}>{reviewSalon}</Text>}
           {reviewsLoading ? (
             <LoadingState />
           ) : reviewsError ? (
@@ -361,8 +409,8 @@ const OwnerHubScreen = () => {
           ) : !reviewsConfigured ? (
             <EmptyState
               icon="star-outline"
-              title="Reviews connection pending"
-              description="Customer ratings and reviews will appear here once the reviews endpoint is provided."
+              title="Choose a salon"
+              description="Select an approved salon to see its customer reviews."
             />
           ) : reviews.length === 0 ? (
             <EmptyState
@@ -493,10 +541,34 @@ const styles = StyleSheet.create({
     gap: 7,
     backgroundColor: Colors.surfaceDarkSecondary,
     borderRadius: 20,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    paddingHorizontal: 12,
+    minHeight: 40,
     marginTop: 13,
   },
+  quietCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginHorizontal: 17,
+    marginTop: 16,
+    padding: 14,
+    minHeight: 64,
+    borderRadius: 16,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  quietIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F4EBDD',
+  },
+  quietText: { flex: 1 },
+  quietTitle: { fontSize: 15, fontWeight: '700', color: Colors.text },
+  quietSubtitle: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
   analyticsLink: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -519,9 +591,15 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: Colors.accent,
   },
+  brand: {
+    color: Colors.white,
+    fontSize: 20,
+    fontWeight: '700',
+    fontFamily: 'serif',
+  },
   salonName: {
     color: Colors.textLight,
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
     flexShrink: 1,
   },
@@ -678,6 +756,7 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     fontSize: 10,
   },
+  reviewScope: { marginBottom: 10, color: Colors.textSecondary, fontSize: 13 },
   reviewCard: {
     backgroundColor: Colors.surface,
     borderRadius: 15,

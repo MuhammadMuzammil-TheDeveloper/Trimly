@@ -61,6 +61,8 @@ export const getBarberBookingRequestDetailsService = async (
         : null,
       name: service.name,
       price: service.price,
+      originalPrice: service.originalPrice ?? service.price,
+      discountPercentage: service.discountPercentage ?? 0,
       durationMinutes: service.durationMinutes,
     })),
 
@@ -68,10 +70,21 @@ export const getBarberBookingRequestDetailsService = async (
     startTime: booking.startTime,
     endTime: booking.endTime,
     totalDuration,
+    originalSubtotal:
+      booking.originalSubtotalAmount ?? booking.subtotalAmount ?? booking.totalAmount,
+    serviceDiscountAmount: booking.serviceDiscountAmount ?? 0,
+    subtotal: booking.subtotalAmount ?? booking.totalAmount,
+    discountAmount: booking.loyaltyDiscountAmount ?? 0,
+    pointsRedeemed: booking.loyaltyPointsRedeemed ?? 0,
     totalAmount: booking.totalAmount,
     depositAmount: booking.depositAmount,
+    remainingAmount: Math.max(
+      0,
+      Math.round((booking.totalAmount - booking.depositAmount) * 100) / 100,
+    ),
     holdExpiresAt: booking.holdExpiresAt,
     exceedsWorkingHours: Boolean(booking.exceedsWorkingHours),
+    isOffPeakBooking: Boolean(booking.isOffPeakBooking),
 
     status: booking.statusId?.name || "UNKNOWN",
   };

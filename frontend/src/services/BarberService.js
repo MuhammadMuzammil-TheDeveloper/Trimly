@@ -9,13 +9,25 @@ const authHeader = (token) => ({
 
 const barberService = {
   // DASHBOARD APIs
-  startBreak: async (durationMinutes, reason, token) => {
+  startBreak: async (durationMinutes, reason, token, startTime) => {
     const response = await api.post(
       '/api/barber/break',
-      { durationMinutes, reason },
+      { durationMinutes, reason, ...(startTime ? { startTime } : {}) },
       authHeader(token)
     );
 
+    return response.data;
+  },
+  getTodayBreaks: async (token) => {
+    const response = await api.get('/api/barber/break/today', authHeader(token));
+    return response.data;
+  },
+  endBreak: async (token) => {
+    const response = await api.delete('/api/barber/break/active', authHeader(token));
+    return response.data;
+  },
+  cancelBreak: async (breakId, token) => {
+    const response = await api.delete(`/api/barber/break/${breakId}`, authHeader(token));
     return response.data;
   },
   // GET /api/barber/break/active
@@ -49,6 +61,11 @@ const barberService = {
       authHeader(token)
     );
 
+    return response.data;
+  },
+  // Bio and specialties only; the server ignores anything else.
+  updateMyProfile: async (body, token) => {
+    const response = await api.put('/api/barber/profile', body, authHeader(token));
     return response.data;
   },
   // APPOINTMENT LIST APIs
@@ -107,10 +124,10 @@ const barberService = {
     return response.data;
   },
 
-  completeBooking: async (bookingId, token) => {
+  completeBooking: async (bookingId, token, customerPaid) => {
     const response = await api.patch(
       `/api/bookings/${bookingId}/complete`,
-      {},
+      { customerPaid },
       authHeader(token)
     );
 

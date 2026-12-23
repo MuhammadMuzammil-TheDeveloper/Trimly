@@ -18,6 +18,15 @@ export const revokeAuthToken = async (refreshTokenHash, userId = null) => {
   );
 };
 
+// Atomically revoke a token; returns true only for the caller that revoked it.
+export const revokeIfActive = async (refreshTokenHash) => {
+  const result = await AuthToken.updateOne(
+    { refreshTokenHash, isRevoked: false, deletedAt: null },
+    { $set: { isRevoked: true } },
+  );
+  return result.modifiedCount === 1;
+};
+
 export const findByHash = async (hash) => {
   return await AuthToken.findOne({
     refreshTokenHash: hash,

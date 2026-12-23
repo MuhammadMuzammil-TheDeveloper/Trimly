@@ -5,7 +5,14 @@ import Refund from "../model/refundModel.js";
 import Payment from "../model/paymentModel.js";
 import * as requestRepo from "../repository/scheduleUpdateRequestRepository.js";
 import { runQueueCycle } from "../services/booking/queuePromotionService.js";
-import { notifyOffPeakCancelled } from "../services/notification/notificationService.js";
+import { expireReschedules } from "../services/booking/barberRescheduleService.js";
+import { processUnassignedBookings } from "../services/booking/unassignedBookingService.js";
+import { autoMarkNoShows } from "../services/barber/barberOperationService.js";
+import {
+  notifyOffPeakCancelled,
+  notifyOwnerOffPeakDeclined,
+} from "../services/notification/notificationService.js";
+import { restorePointsQuietly } from "../services/customer/loyaltyService.js";
 
 export const startCronJobs = () => {
   // Booking timers and the queue need a quick turnaround: every 10 seconds.
@@ -15,10 +22,26 @@ export const startCronJobs = () => {
     running = true;
     try {
       await runQueueCycle();
+      await expireReschedules();
     } catch (error) {
       console.error("Queue cron error:", error);
     } finally {
       running = false;
+    }
+  });
+
+  // Paid bookings of a barber who cannot serve them: remind the owner, then
+  // cancel with a full refund 2 hours before the start.
+  cron.schedule("* * * * *", async () => {
+    try {
+      await processUnassignedBookings();
+    } catch (error) {
+      console.error("Unassigned bookings cron error:", error);
+    }
+    try {
+      await autoMarkNoShows();
+    } catch (error) {
+      console.error("Auto no-show cron error:", error);
     }
   });
 
@@ -32,11 +55,7 @@ export const startCronJobs = () => {
           {
             type: "BOOKING",
             name: {
-              $in: [
-                "CANCELLED",
-                "PENDING_BARBER_APPROVAL",
-                "PENDING_CUSTOMER_RESCHEDULE",
-              ],
+              $in: ["CANCELLED", "PENDING_BARBER_APPROVAL"],
             },
           },
           { type: "REFUND", name: "PENDING" },
@@ -85,40 +104,13 @@ export const startCronJobs = () => {
               statusId: getStatusId("PENDING", "REFUND"),
             });
           }
+          await restorePointsQuietly(b._id, "Barber did not respond, deposit refunded");
           await notifyOffPeakCancelled(b);
+          await notifyOwnerOffPeakDeclined(b, { byTimeout: true });
         }
       }
 
-      // 3. Expire PENDING_CUSTOMER_RESCHEDULE
-      const expiredReschedules = await Booking.find({
-        statusId: getStatusId("PENDING_CUSTOMER_RESCHEDULE"),
-        holdExpiresAt: { $lt: now },
-        deletedAt: null,
-      });
-
-      for (const b of expiredReschedules) {
-        await Booking.findByIdAndUpdate(b._id, {
-          statusId: getStatusId("CANCELLED"),
-          holdExpiresAt: null,
-          rescheduleProposedStartTime: null,
-          rescheduleProposedEndTime: null,
-          isActive: false,
-        });
-        if (b.isOffPeakBooking) {
-          const payment = await Payment.findOne({ bookingId: b._id });
-          if (payment) {
-            await Refund.create({
-              bookingId: b._id,
-              paymentId: payment._id,
-              amount: b.depositAmount,
-              reason: "Customer did not respond to reschedule request",
-              statusId: getStatusId("PENDING", "REFUND"),
-            });
-          }
-        }
-      }
-
-      // 4. SCHEDULE REQUEST: Auto-Expire after 7 days
+      // 3. SCHEDULE REQUEST: Auto-Expire after 7 days
       const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const expiredRequests =
         await requestRepo.findExpiredRequests(sevenDaysAgo);
@@ -134,7 +126,7 @@ export const startCronJobs = () => {
         await req.save();
       }
 
-      // 5. SCHEDULE REQUEST: Apply Approved Changes
+      // 4. SCHEDULE REQUEST: Apply Approved Changes
       const readyRequests = await requestRepo.findReadyToApplyRequests(now);
       const appliedOverallStatusId = getStatusId("APPLIED", "SCHEDULE_REQUEST");
 

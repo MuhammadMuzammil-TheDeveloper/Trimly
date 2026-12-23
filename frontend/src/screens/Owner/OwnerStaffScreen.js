@@ -1,49 +1,67 @@
 
-import React, { useState } from 'react';
+import React, { useCallback } from 'react';
 import {
   ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 
 import Colors from '../../constants/Colors';
-import useOwnerStaff from '../Owner/Staff/useOwnerStaff';
+import useOwnerStaff, { useStaffScope } from './Staff/useOwnerStaff';
+import useOwnerSalonStore from '../../store/useOwnerSalonStore';
+import { idOf } from '../../utils/bookingUtils';
 
 const OwnerStaffScreen = () => {
-  const navigation = useNavigation();
+  const scope = useStaffScope();
+  const { salons, load, loaded, loading, error, select } = useOwnerSalonStore();
+  useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const {
-    barbers,
-    loading,
-    refreshing,
-    error,
-    page,
-    total,
-    totalPages,
-    refreshBarbers,
-    goToPage,
-  } = useOwnerStaff();
-
-  const [search, setSearch] = useState('');
-
-  const filteredBarbers = barbers.filter((barber) => {
-    const query = search.trim().toLowerCase();
-
-    if (!query) return true;
-
+  if (!salons.length) {
     return (
-      barber.name?.toLowerCase().includes(query) ||
-      barber.phone?.toLowerCase().includes(query) ||
-      barber.email?.toLowerCase().includes(query)
+      <View style={styles.centerState}>
+        {loading || (!loaded && !error) ? <ActivityIndicator color={Colors.secondary} /> : <>
+          <Text style={styles.stateText}>{error || 'No approved salons yet.'}</Text>
+          <Pressable style={styles.retryButton} onPress={() => load()}>
+            <Text style={styles.retryText}>Try again</Text>
+          </Pressable>
+        </>}
+      </View>
     );
-  });
+  }
+  const picker = (
+    <View style={styles.picker}>
+      <Text style={styles.sectionTitle}>{scope ? 'Salon' : 'Choose a salon'}</Text>
+      {salons.map(salon => {
+        const checked = idOf(salon) === scope?.branchId;
+        return (
+          <Pressable key={idOf(salon)} accessibilityRole="radio" accessibilityState={{ checked }}
+            style={[styles.salon, checked && styles.selectedSalon]} onPress={() => select(idOf(salon))}>
+            <Ionicons name={checked ? 'radio-button-on' : 'radio-button-off'} size={20} color={Colors.text} />
+            <View style={styles.barberInfo}>
+              <Text style={styles.barberName}>{salon.name}</Text>
+              <Text style={styles.barberPhone}>{[salon.address, salon.area, salon.city].filter(Boolean).join(', ')}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+  if (!scope) return <ScrollView contentContainerStyle={styles.listContent}>{picker}</ScrollView>;
+  return <Team key={scope.ownerId + scope.branchId} scope={scope} picker={picker} />;
+};
+
+const Team = ({ scope, picker }) => {
+  const navigation = useNavigation();
+  const { barbers, loading, error, page, total, totalPages, refreshBarbers,
+    goToPage, search, setSearch } = useOwnerStaff(scope);
 
   const renderBarber = ({ item }) => (
     <Pressable
@@ -51,7 +69,7 @@ const OwnerStaffScreen = () => {
       onPress={() =>
         navigation.navigate('OwnerBarberDetails', {
           barberProfileId: item._id,
-          barber: item,
+          scope,
         })
       }
     >
@@ -116,33 +134,38 @@ const OwnerStaffScreen = () => {
   const renderHeader = () => (
     <View>
       <View style={styles.header}>
-        <View>
+        <View style={styles.barberInfo}>
           <Text style={styles.heading}>Your Team</Text>
           <Text style={styles.subheading}>Manage your salon's barbers</Text>
         </View>
 
         <Pressable
           style={styles.addButton}
-          onPress={() => navigation.navigate('OwnerAddBarber')}
+          onPress={() => navigation.navigate('OwnerAddBarber', { scope })}
         >
           <Ionicons name="add" size={20} color={Colors.white} />
           <Text style={styles.addButtonText}>Add Barber</Text>
         </Pressable>
       </View>
 
+      {picker}
+      <Pressable style={styles.action} onPress={() => navigation.navigate('OwnerBarberBookings', { scope })}>
+        <Ionicons name="swap-horizontal" size={20} color={Colors.primary} />
+        <Text style={[styles.sectionTitle, styles.barberInfo]}>Bookings needing a substitute</Text>
+      </Pressable>
       <View style={styles.summaryCard}>
         <View style={styles.summaryIcon}>
           <Ionicons name="people-outline" size={22} color={Colors.secondary} />
         </View>
         <View>
-          <Text style={styles.summaryValue}>{total}</Text>
-          <Text style={styles.summaryLabel}>Total team members</Text>
+          <Text style={styles.summaryValue}>{total ?? '—'}</Text>
+          <Text style={styles.summaryLabel}>{search.trim() ? 'Matching barbers' : 'Total team members'}</Text>
         </View>
       </View>
 
       <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>All Barbers</Text>
-        <Text style={styles.sectionCount}>{total} members</Text>
+        <Text style={styles.sectionTitle}>{search.trim() ? 'Search results' : 'All Barbers'}</Text>
+        <Text style={styles.sectionCount}>{total == null ? null : total + (total === 1 ? " member" : " members")}</Text>
       </View>
 
       <View style={styles.searchContainer}>
@@ -151,6 +174,7 @@ const OwnerStaffScreen = () => {
           style={styles.searchInput}
           placeholder="Search by name, phone or email"
           placeholderTextColor={Colors.textMuted}
+          maxLength={100}
           value={search}
           onChangeText={setSearch}
         />
@@ -165,35 +189,31 @@ const OwnerStaffScreen = () => {
 
   return (
     <View style={styles.container}>
-      {loading && !refreshing ? (
-        <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={Colors.secondary} />
-          <Text style={styles.stateText}>Loading your team...</Text>
-        </View>
-      ) : error && barbers.length === 0 ? (
-        <View style={styles.centerState}>
-          <Ionicons name="alert-circle-outline" size={38} color={Colors.error} />
-          <Text style={styles.errorText}>{error}</Text>
-          <Pressable style={styles.retryButton} onPress={refreshBarbers}>
-            <Text style={styles.retryText}>Try Again</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <FlatList
-          data={filteredBarbers}
+      <FlatList
+          keyboardShouldPersistTaps="handled"
+          data={barbers}
           keyExtractor={(item) => item._id}
           renderItem={renderBarber}
-          ListHeaderComponent={renderHeader}
+          ListHeaderComponent={renderHeader()}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
-              refreshing={refreshing}
+              refreshing={!!loading && !search}
               onRefresh={refreshBarbers}
               tintColor={Colors.secondary}
             />
           }
-          ListEmptyComponent={
+          ListEmptyComponent={loading ? (
+            <ActivityIndicator color={Colors.secondary} />
+          ) : error ? (
+            <View style={styles.emptyState}>
+              <Text style={styles.errorText}>{error}</Text>
+              <Pressable style={styles.retryButton} onPress={refreshBarbers}>
+                <Text style={styles.retryText}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : (
             <View style={styles.emptyState}>
               <Ionicons name="people-outline" size={42} color={Colors.textMuted} />
               <Text style={styles.emptyTitle}>
@@ -205,9 +225,9 @@ const OwnerStaffScreen = () => {
                   : 'Add your first barber to start building your team.'}
               </Text>
             </View>
-          }
+          )}
           ListFooterComponent={
-            totalPages > 1 && !search ? (
+            totalPages > 1 ? (
               <View style={styles.pagination}>
                 <Pressable
                   disabled={page <= 1}
@@ -242,13 +262,16 @@ const OwnerStaffScreen = () => {
               </View>
             ) : null
           }
-        />
-      )}
+      />
     </View>
   );
 };
 
 const styles = StyleSheet.create({
+  picker: { gap: 8, marginBottom: 16 },
+  salon: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surface, gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: Colors.border },
+  selectedSalon: { borderColor: Colors.secondary },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, marginBottom: 12 },
   container: { flex: 1, backgroundColor: Colors.background },
   listContent: { padding: 20, paddingBottom: 35 },
   header: {

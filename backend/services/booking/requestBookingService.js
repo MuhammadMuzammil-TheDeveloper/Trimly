@@ -1,3 +1,4 @@
+import { calculateDeposit } from "../../config/bookingRules.js";
 // services/booking/requestBookingService.js
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
@@ -26,9 +27,21 @@ import {
   processBarberQueue,
   releaseExpiredHolds,
 } from "./queuePromotionService.js";
-import { emitNewBookingRequest } from "../notification/notificationService.js";
+import {
+  emitNewBookingRequest,
+  notifyBookingRequest,
+} from "../notification/notificationService.js";
 import { addToQueue } from "./queueService.js";
 import { withLock } from "../../utils/keyedLock.js";
+import { priceServicesForSlot } from "./servicePricingService.js";
+import {
+  attachQuoteToBooking,
+  checkQuoteForBooking,
+  consumeQuote,
+  loyaltyRefusal,
+  releaseQuote,
+  selectionKeyOf,
+} from "../customer/loyaltyService.js";
 
 const DAYS_OF_WEEK = [
   "SUNDAY",
@@ -129,18 +142,23 @@ const createRequest = async (customerId, payload) => {
     throw new Error("INVALID_SERVICES");
   }
 
-  let totalDuration = 0;
-  let totalAmount = 0;
-  const servicesSnapshot = services.map((s) => {
-    totalDuration += s.durationMinutes;
-    totalAmount += s.price;
-    return {
-      serviceId: s._id,
-      name: s.name,
-      price: s.price,
-      durationMinutes: s.durationMinutes,
-    };
+  // Service discounts for this exact date and start time (Karachi).
+  const pricing = await priceServicesForSlot({
+    branchId: barber.currentBranchId,
+    services,
+    date,
+    startTime,
   });
+  const totalDuration = services.reduce((sum, s) => sum + s.durationMinutes, 0);
+  const totalAmount = pricing.subtotal;
+  const servicesSnapshot = pricing.lines.map((l) => ({
+    serviceId: l.serviceId,
+    name: l.name,
+    price: l.price,
+    originalPrice: l.originalPrice,
+    discountPercentage: l.discountPercentage,
+    durationMinutes: l.durationMinutes,
+  }));
 
   // 15-min buffer (cleanup/next-customer prep time), see config/bookingRules.js
   const totalBlockedDuration = totalDuration + BUFFER_MINUTES;
@@ -258,6 +276,29 @@ const createRequest = async (customerId, payload) => {
   await processBarberQueue(barber.userId);
   await assertNoActiveBooking(customerId);
 
+  // Spending points: the quote must belong to this customer and to exactly this
+  // booking (barber, services and prices, date, time). Nothing is changed yet.
+  const wantsPoints =
+    payload.quoteId !== undefined || payload.redeemPoints !== undefined;
+  const redemption = wantsPoints
+    ? await checkQuoteForBooking(customerId, {
+        quoteId: payload.quoteId,
+        redeemPoints: payload.redeemPoints,
+        selection: selectionKeyOf({
+          barberProfileId,
+          services: servicesSnapshot,
+          date,
+          startTime,
+        }),
+        subtotal: totalAmount,
+      })
+    : null;
+  const quoteInQueue = () =>
+    loyaltyRefusal(
+      "REDEMPTION_NOT_AVAILABLE_IN_QUEUE",
+      "Points cannot be used when joining a queue. Request again without points.",
+    );
+
   const conflicts = await bookingRepository.findOverlappingBookings({
     barberUserId: barber.userId,
     dateStart: bookingDate,
@@ -271,13 +312,48 @@ const createRequest = async (customerId, payload) => {
   );
   const activeConflict = blocking.length > 0;
 
-  const depositAmount = totalAmount * 0.3;
+  // The customer pays the price after the discount; the deposit follows it.
+  const chargedTotal = redemption ? redemption.totalAmount : totalAmount;
+  const depositAmount = calculateDeposit(chargedTotal);
+  // The customer saw a different total (a discount ended or was cancelled):
+  // nothing is created, the app asks for a fresh quote.
+  if (
+    payload.expectedTotalAmount !== undefined &&
+    payload.expectedTotalAmount !== chargedTotal
+  ) {
+    throw loyaltyRefusal(
+      "PRICE_CHANGED",
+      "The price changed. Check the price again.",
+      409,
+      { currentTotalAmount: chargedTotal, currentDepositAmount: depositAmount },
+    );
+  }
+  const loyaltyFields = {
+    originalSubtotalAmount: pricing.originalSubtotal,
+    serviceDiscountAmount: pricing.serviceDiscountAmount,
+    subtotalAmount: totalAmount,
+    ...(redemption && {
+      loyaltyDiscountAmount: redemption.discountAmount,
+      loyaltyPointsRedeemed: redemption.pointsToRedeem,
+      loyaltyQuoteId: redemption.quoteId,
+    }),
+  };
+  const priceSummary = {
+    originalSubtotal: pricing.originalSubtotal,
+    serviceDiscountAmount: pricing.serviceDiscountAmount,
+    remainingAmount: Math.round((chargedTotal - depositAmount) * 100) / 100,
+    subtotal: totalAmount,
+    discountAmount: redemption?.discountAmount ?? 0,
+    pointsToRedeem: redemption?.pointsToRedeem ?? 0,
+    quoteId: redemption?.quoteId ?? null,
+  };
 
   if (isOffPeak) {
     // Paid slots are never queued: the slot is either free or taken.
     if (activeConflict) throw new Error("SLOT_NOT_AVAILABLE");
 
     let offPeak;
+    if (redemption) await consumeQuote(customerId, redemption.quoteId);
     try {
       offPeak = await paymentFlow.createPaidOffPeakBooking({
         customerId,
@@ -287,12 +363,15 @@ const createRequest = async (customerId, payload) => {
         startTime,
         endTime,
         services: servicesSnapshot,
-        totalAmount,
+        totalAmount: chargedTotal,
         depositAmount,
         bufferMinutes: BUFFER_MINUTES,
         exceedsWorkingHours,
+        ...loyaltyFields,
       });
+      if (redemption) await attachQuoteToBooking(redemption.quoteId, offPeak._id);
     } catch (error) {
+      if (redemption) await releaseQuote(redemption.quoteId);
       if (error.code === 11000) throw new Error("SLOT_NOT_AVAILABLE");
       throw error;
     }
@@ -310,7 +389,8 @@ const createRequest = async (customerId, payload) => {
       totalDuration,
       blockedDuration: totalBlockedDuration,
       bufferMinutes: BUFFER_MINUTES,
-      totalAmount,
+      ...priceSummary,
+      totalAmount: chargedTotal,
       depositAmount,
       holdExpiresAt: null,
       exceedsWorkingHours,
@@ -326,6 +406,7 @@ const createRequest = async (customerId, payload) => {
     if (blocking.some((c) => !HOLD_STATUSES.includes(c.statusId.name))) {
       throw new Error("SLOT_NOT_AVAILABLE");
     }
+    if (redemption) throw quoteInQueue();
     return addToQueue({
       barberId: barber.userId,
       branchId: barber.currentBranchId,
@@ -348,6 +429,7 @@ const createRequest = async (customerId, payload) => {
   const holdExpiresAt = new Date(Date.now() + 2 * 60 * 1000);
 
   let booking;
+  if (redemption) await consumeQuote(customerId, redemption.quoteId);
   try {
     booking = await bookingRepository.createPendingBooking({
       customerId,
@@ -358,15 +440,21 @@ const createRequest = async (customerId, payload) => {
       startTime,
       endTime,
       services: servicesSnapshot,
-      totalAmount,
+      totalAmount: chargedTotal,
       depositAmount,
       bufferMinutes: BUFFER_MINUTES,
       isOffPeakBooking: false,
       exceedsWorkingHours,
       holdExpiresAt,
       isActive: true,
+      ...loyaltyFields,
     });
   } catch (err) {
+    if (redemption) {
+      await releaseQuote(redemption.quoteId);
+      if (err.code === 11000) throw quoteInQueue();
+      throw err;
+    }
     if (err.code === 11000) {
       return await addToQueue({
         barberId: barber.userId,
@@ -381,7 +469,11 @@ const createRequest = async (customerId, payload) => {
     throw err;
   }
 
+  if (redemption) await attachQuoteToBooking(redemption.quoteId, booking._id);
+
   await emitNewBookingRequest(booking);
+  // Also saved and pushed, so a barber whose app is in the background still hears.
+  await notifyBookingRequest(booking);
 
   return {
     bookingId: booking._id,
@@ -395,7 +487,8 @@ const createRequest = async (customerId, payload) => {
     totalDuration,
     blockedDuration: totalBlockedDuration,
     bufferMinutes: BUFFER_MINUTES,
-    totalAmount,
+    ...priceSummary,
+    totalAmount: chargedTotal,
     depositAmount,
     holdExpiresAt,
     exceedsWorkingHours,

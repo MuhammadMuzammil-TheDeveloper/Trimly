@@ -7,74 +7,94 @@ import {
   ScrollView,
   ActivityIndicator,
   Pressable,
+  TextInput,
   Alert,
 } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 
-import useBarberStore from '../../store/useBarberStore';
-import useAuthStore from '../../store/useAuthStore';
-import barberService from '../../services/BarberService';
+import useNotificationStore from '../../store/useNotificationStore';
+import { actionError, barberDetail, requestDeadline } from '../../services/appointmentActions';
+import useBarberAction from '../../hooks/useBarberAction';
 import formatDuration from '../../utils/formatDuration';
+import { serverNow } from '../../utils/serverClock';
+import { respondByText } from '../../utils/respondBy';
+
+// What a booking that is no longer waiting for an answer means for the barber.
+const OVER = {
+  CONFIRMED: 'This appointment is confirmed.',
+  IN_PROGRESS: 'This service is in progress.',
+  COMPLETED: 'This service is completed.',
+  CANCELLED: 'This booking was cancelled.',
+  REJECTED: 'This request was rejected.',
+  EXPIRED: 'This request expired.',
+  NO_SHOW: 'The customer did not arrive.',
+  PENDING_CUSTOMER: 'Waiting for the customer to pay the deposit.',
+  PENDING_CUSTOMER_RESCHEDULE: 'Waiting for the customer to answer your new time.',
+};
 
 const BookingRequestDetailsScreen = () => {
   const navigation = useNavigation();
   const route = useRoute();
 
-  const { bookingId } = route.params || {};
+  const { bookingId, notificationId, sentAt, account } = route.params || {};
+  const [bookingRequestDetails, setDetails] = useState(null);
+  const [bookingRequestError, setError] = useState('');
+  const [bookingRequestLoading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
 
-  // Zustand store
-  const fetchBookingRequestDetails = useBarberStore(
-    (state) => state.fetchBookingRequestDetails
-  );
-
-  const bookingRequestDetails = useBarberStore(
-    (state) => state.bookingRequestDetails
-  );
-
-  const bookingRequestLoading = useBarberStore(
-    (state) => state.bookingRequestLoading
-  );
-
-  const bookingRequestError = useBarberStore(
-    (state) => state.bookingRequestError
-  );
-
-  const clearBookingRequestDetails = useBarberStore(
-    (state) => state.clearBookingRequestDetails
-  );
-
-  const [actionLoading, setActionLoading] = useState(false);
-  const [currentTime, setCurrentTime] = useState(Date.now());
+  const { run, working: actionLoading, current, owner } = useBarberAction(bookingId);
+  const [reason, setReason] = useState('');
+  const [currentTime, setCurrentTime] = useState(serverNow());
 
   // Prevent expiration alert from appearing multiple times
   const expiryAlertShown = useRef(false);
 
-  // Fetch booking details when screen opens
+  // A late response for an earlier tap must not replace the currently visible booking.
   useEffect(() => {
-    if (bookingId) {
-      fetchBookingRequestDetails(bookingId);
+    let active = true;
+    expiryAlertShown.current = false;
+    setDetails(null);
+    setLoading(true);
+    setError('');
+    if (account && account !== owner) {
+      setError('Sign in to the correct account to view this request.');
+      setLoading(false);
+      return;
     }
+    barberDetail(bookingId, owner).then(row => {
+      if (!active) return;
+      setDetails(row);
+      // A push may open this screen before the inbox has loaded.
+      if (notificationId && sentAt && navigation.isFocused()) {
+        const inbox = useNotificationStore.getState();
+        const cached = inbox.notifications.find(item => item._id === notificationId);
+        if (!cached || (cached.bookingId === bookingId && Date.parse(cached.sentAt) === Date.parse(sentAt))) {
+          inbox.markAsRead(notificationId);
+        }
+      }
+    }).catch(error => { if (active) setError(actionError(error)); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [bookingId, owner, reload, account, notificationId, sentAt, navigation]);
 
-    return () => {
-      clearBookingRequestDetails();
-    };
-  }, [bookingId]);
+  useEffect(() => { setReason(''); }, [bookingId]);
 
   // Update countdown every second
   useEffect(() => {
     const timer = setInterval(() => {
-      setCurrentTime(Date.now());
+      setCurrentTime(serverNow());
     }, 1000);
 
     return () => clearInterval(timer);
   }, []);
 
-  const booking = bookingRequestDetails;
+  const booking = bookingRequestDetails?.bookingId === bookingId &&
+    bookingRequestDetails?.barberId === owner ? bookingRequestDetails : null;
 
   // Countdown calculation
-  const expiryTime = booking?.holdExpiresAt
-    ? new Date(booking.holdExpiresAt).getTime()
-    : null;
+  const expiryTime = requestDeadline(booking);
+  const offPeak = booking?.status === 'PENDING_BARBER_APPROVAL';
+  const isPending = offPeak || booking?.status === 'PENDING_BARBER';
 
   const hasValidExpiry =
     expiryTime !== null && Number.isFinite(expiryTime);
@@ -83,7 +103,7 @@ const BookingRequestDetailsScreen = () => {
     ? Math.max(0, expiryTime - currentTime)
     : null;
 
-  const isExpired = hasValidExpiry && remainingMs === 0;
+  const isExpired = isPending && hasValidExpiry && remainingMs === 0;
 
   const formatCountdown = (milliseconds) => {
     if (milliseconds === null) return 'Unavailable';
@@ -99,7 +119,7 @@ const BookingRequestDetailsScreen = () => {
 
   // Automatically close screen when request expires
   useEffect(() => {
-    if (!booking || !isExpired || expiryAlertShown.current) {
+    if (actionLoading || !booking || !isExpired || expiryAlertShown.current) {
       return;
     }
 
@@ -107,13 +127,12 @@ const BookingRequestDetailsScreen = () => {
 
     Alert.alert(
       'Request Expired',
-      'The 2-minute response time has expired.',
+      'The response deadline for this booking has passed.',
       [
         {
           text: 'OK',
           onPress: () => {
-            clearBookingRequestDetails();
-            navigation.goBack();
+            if (navigation.isFocused()) navigation.goBack();
           },
         },
       ],
@@ -121,8 +140,8 @@ const BookingRequestDetailsScreen = () => {
     );
   }, [
     booking,
+    actionLoading,
     isExpired,
-    clearBookingRequestDetails,
     navigation,
   ]);
 
@@ -154,150 +173,24 @@ const BookingRequestDetailsScreen = () => {
     });
   };
 
-  const isPending = booking?.status === 'PENDING_BARBER';
-
-  // Accept booking
-  const handleAccept = () => {
-    if (isExpired) {
-      Alert.alert('Request Expired', 'This booking request has expired.');
+  const canAnswer = !actionLoading && hasValidExpiry && !isExpired;
+  const decide = action => {
+    if (!canAnswer || !current()) return;
+    const reject = action === 'REJECT';
+    if (reject && reason.trim().length < 3) {
+      Alert.alert('Reason required', 'Enter at least three characters for the customer.');
       return;
     }
-
-    Alert.alert(
-      'Accept Booking',
-      'Are you sure you want to accept this booking request?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
-        {
-          text: 'Accept',
-          onPress: confirmAccept,
-        },
-      ]
-    );
-  };
-
-  const confirmAccept = async () => {
-    if (isExpired) {
-      Alert.alert('Request Expired', 'This booking request has expired.');
-      return;
-    }
-
-    try {
-      setActionLoading(true);
-
-      const token = useAuthStore.getState().token;
-
-      if (!token) {
-        throw new Error('Authentication token not found.');
-      }
-
-      const response = await barberService.acceptBooking(
-        bookingId,
-        token
-      );
-
-      if (response?.success === false) {
-        throw new Error(
-          response.message || 'Unable to accept booking.'
-        );
-      }
-
-      Alert.alert('Success', 'Booking accepted successfully.', [
-        {
-          text: 'OK',
-          onPress: () => {
-            clearBookingRequestDetails();
-            navigation.goBack();
-          },
-        },
-      ]);
-    } catch (error) {
-      Alert.alert(
-        'Error',
-        error.response?.data?.message ||
-          error.response?.data?.error?.message ||
-          error.message ||
-          'Unable to accept booking.'
-      );
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // Reject booking
-  const handleReject = () => {
-    if (isExpired) {
-      Alert.alert('Request Expired', 'This booking request has expired.');
-      return;
-    }
-
-    Alert.alert(
-      'Reject Booking',
-      'Are you sure you want to reject this booking request?',
-      [
-        {
-          text: 'Cancel',
-          style: 'cancel',
-        },
-        {
-          text: 'Reject',
-          style: 'destructive',
-          onPress: confirmReject,
-        },
-      ]
-    );
-  };
-
-  const confirmReject = async () => {
-    if (isExpired) {
-      Alert.alert('Request Expired', 'This booking request has expired.');
-      return;
-    }
-
-    try {
-      setActionLoading(true);
-
-      const token = useAuthStore.getState().token;
-
-      if (!token) {
-        throw new Error('Authentication token not found.');
-      }
-
-      const response = await barberService.rejectBooking(
-        bookingId,
-        'Rejected by barber',
-        token
-      );
-
-      if (response?.success === false) {
-        throw new Error(
-          response.message || 'Unable to reject booking.'
-        );
-      }
-
-      Alert.alert('Success', 'Booking rejected successfully.', [
-        {
-          text: 'OK',
-          onPress: () => {
-            clearBookingRequestDetails();
-            navigation.goBack();
-          },
-        },
-      ]);
-    } catch (error) {
-      Alert.alert(
-        'Error',
-        error.response?.data?.message ||
-          error.response?.data?.error?.message ||
-          error.message ||
-          'Unable to reject booking.'
-      );
-    } finally {
-      setActionLoading(false);
-    }
+    const prompt = offPeak ? 'The deposit has already been taken.'
+      : 'The customer will be asked to pay the deposit.';
+    Alert.alert(reject ? 'Reject booking?' : 'Accept booking?', reject ? reason.trim() : prompt, [
+      { text: 'Back', style: 'cancel' },
+      { text: reject ? 'Reject' : 'Accept', onPress: () =>
+        run(action, { status: booking.status, reason }, result => {
+          Alert.alert('Booking updated', result.message || result.status.replace(/_/g, ' '));
+          navigation.goBack();
+        }) },
+    ]);
   };
 
   // Loading state
@@ -320,9 +213,12 @@ const BookingRequestDetailsScreen = () => {
 
         <Pressable
           style={styles.retryButton}
-          onPress={() => fetchBookingRequestDetails(bookingId)}
+          onPress={() => setReload(value => value + 1)}
         >
           <Text style={styles.retryButtonText}>Try Again</Text>
+        </Pressable>
+        <Pressable style={styles.retryButton} onPress={() => navigation.goBack()}>
+          <Text style={styles.retryButtonText}>Back</Text>
         </Pressable>
       </View>
     );
@@ -353,24 +249,30 @@ const BookingRequestDetailsScreen = () => {
         </View>
 
         {/* Countdown */}
-        <View style={styles.timerCard}>
-          <Text style={styles.timerLabel}>
-            {isExpired ? 'Request Expired' : 'Time Remaining'}
-          </Text>
+        {isPending && (
+          <View style={styles.timerCard}>
+            <Text style={styles.timerLabel}>
+              {isExpired ? 'Request Expired' : offPeak ? 'Respond before' : 'Time Remaining'}
+            </Text>
 
-          <Text
-            style={[
-              styles.timerValue,
-              isExpired && styles.expiredText,
-            ]}
-          >
-            {formatCountdown(remainingMs)}
-          </Text>
+            {/* Off-peak: a fixed time, not a countdown that could read hundreds of minutes. */}
+            <Text
+              style={[
+                styles.timerValue,
+                offPeak && styles.timerValueSmall,
+                isExpired && styles.expiredText,
+              ]}
+            >
+              {offPeak && hasValidExpiry
+                ? respondByText(expiryTime, currentTime)
+                : formatCountdown(remainingMs)}
+            </Text>
 
-          <Text style={styles.timerHint}>
-            Please review this request before the timer expires.
-          </Text>
-        </View>
+            <Text style={styles.timerHint}>
+              {offPeak ? 'Off-peak deposit received. Respond at least one hour before the visit.' : 'Please review this request before the timer expires.'}
+            </Text>
+          </View>
+        )}
 
         {/* Booking Information */}
         <View style={styles.card}>
@@ -482,13 +384,17 @@ const BookingRequestDetailsScreen = () => {
         {/* Action Buttons */}
         {isPending && (
           <View style={styles.actionContainer}>
+            <TextInput style={{ backgroundColor: '#fff', padding: 12, borderRadius: 10 }}
+              value={reason} onChangeText={setReason} maxLength={500} multiline
+              editable={!actionLoading} placeholder="Reason if rejecting (shown to customer)"
+              accessibilityLabel="Rejection reason" />
             <Pressable
               style={[
                 styles.acceptButton,
-                (actionLoading || isExpired) && styles.disabledButton,
+                !canAnswer && styles.disabledButton,
               ]}
-              onPress={handleAccept}
-              disabled={actionLoading || isExpired}
+              onPress={() => decide('ACCEPT')}
+              disabled={!canAnswer}
             >
               {actionLoading ? (
                 <ActivityIndicator color="#FFFFFF" />
@@ -502,10 +408,10 @@ const BookingRequestDetailsScreen = () => {
             <Pressable
               style={[
                 styles.rejectButton,
-                (actionLoading || isExpired) && styles.disabledButton,
+                !canAnswer && styles.disabledButton,
               ]}
-              onPress={handleReject}
-              disabled={actionLoading || isExpired}
+              onPress={() => decide('REJECT')}
+              disabled={!canAnswer}
             >
               <Text style={styles.rejectButtonText}>
                 Reject Request
@@ -517,7 +423,7 @@ const BookingRequestDetailsScreen = () => {
         {!isPending && (
           <View style={styles.statusMessage}>
             <Text style={styles.statusMessageText}>
-              This booking request is no longer pending.
+              {OVER[booking?.status] || 'This booking request is no longer pending.'}
             </Text>
           </View>
         )}
@@ -589,6 +495,11 @@ const styles = StyleSheet.create({
     fontSize: 36,
     fontWeight: '700',
     marginVertical: 8,
+  },
+
+  timerValueSmall: {
+    fontSize: 24,
+    textAlign: 'center',
   },
 
   expiredText: {

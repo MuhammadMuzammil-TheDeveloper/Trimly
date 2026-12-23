@@ -19,7 +19,13 @@ export const createBookingSchema = Joi.object({
     .pattern(timePattern)
     .required()
     .messages({ "string.pattern.base": "Time must be HH:MM" }),
-});
+  // The total the customer was shown. If the price changed since, the request
+  // is refused with PRICE_CHANGED and the app asks for a fresh quote.
+  expectedTotalAmount: Joi.number().min(0),
+  // Spending loyalty points: both come from POST /api/bookings/quote.
+  quoteId: Joi.string().hex().length(24),
+  redeemPoints: Joi.number().integer().min(1),
+}).and("quoteId", "redeemPoints");
 
 export const offPeakBookingSchema = createBookingSchema; // Same fields for off-peak
 

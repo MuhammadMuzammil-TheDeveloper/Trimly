@@ -149,3 +149,16 @@ export const findBookingDetailsById = async (
       select: "name address area city",
     });
 };
+// The booking chat follows the booking: the old barber leaves it, the new one
+// joins. Messages stay in the thread.
+export const replaceBookingParticipant = async (bookingId, oldUserId, newUserId) => {
+  const conversation = await Conversation.findOne({ bookingId, deletedAt: null });
+  if (!conversation) return null;
+  conversation.participants = conversation.participants.filter(
+    (id) => String(id) !== String(oldUserId),
+  );
+  if (!conversation.participants.some((id) => String(id) === String(newUserId))) {
+    conversation.participants.push(newUserId);
+  }
+  return conversation.save();
+};

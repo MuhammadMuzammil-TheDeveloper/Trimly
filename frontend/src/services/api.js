@@ -1,6 +1,7 @@
 
 import axios from 'axios';
 import { API_CONFIG } from '../constants/config';
+import { noteServerDate } from '../utils/serverClock';
 
 const api = axios.create({
   baseURL: API_CONFIG.BASE_URL,
@@ -23,7 +24,10 @@ export const setAuthRefreshHandlers = ({ refresh, onFailure }) => {
 };
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    noteServerDate(response.headers?.date);
+    return response;
+  },
 
   async (error) => {
     const originalRequest = error.config;
@@ -38,7 +42,9 @@ api.interceptors.response.use(
     if (
       url.includes('/auth/login') ||
       url.includes('/auth/refresh-token') ||
-      url.includes('/auth/logout')
+      url.includes('/auth/logout') ||
+      // Do not recursively refresh/logout during device cleanup.
+      url.includes('/notifications/push-token')
     ) {
       return Promise.reject(error);
     }

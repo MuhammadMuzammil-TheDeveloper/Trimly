@@ -21,6 +21,17 @@ export const createNotification = async (data) => {
   }
 };
 
+// For events that can repeat for one booking (a barber may propose a new time
+// more than once): replaces the earlier notification of that type.
+export const upsertNotification = async (data) => {
+  const { userId, bookingId, type, ...fields } = data;
+  return Notification.findOneAndUpdate(
+    { userId, bookingId, type },
+    { $set: { ...fields, isRead: false, readAt: null } },
+    { upsert: true, returnDocument: "after", setDefaultsOnInsert: true },
+  );
+};
+
 // ==========================================
 // GET USER NOTIFICATIONS
 // Only SENT notifications
@@ -40,7 +51,9 @@ export const getUserNotifications = async (
 
   const [notifications, total] = await Promise.all([
     Notification.find(filter)
-      .sort({ createdAt: -1 })
+      // Older notifications can contain codes. A new reschedule reuses its row.
+      .select("-data.appointmentCode")
+      .sort({ sentAt: -1, _id: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
@@ -92,7 +105,7 @@ export const markNotificationRead = async (
         readAt: new Date(),
       },
     },
-    { new: true }
+    { returnDocument: "after", projection: { "data.appointmentCode": 0 } }
   );
 };
 

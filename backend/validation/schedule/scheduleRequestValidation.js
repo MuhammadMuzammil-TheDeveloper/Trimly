@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { scheduleDaysRule } from "./scheduleDaysRule.js";
 
 const timePattern = /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/;
 
@@ -25,10 +26,20 @@ export const createScheduleRequestSchema = Joi.object({
       }),
     )
     .min(1)
+    .custom(scheduleDaysRule)
     .required(),
 });
 
+const dayName = Joi.string().valid(
+  "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY",
+);
+
 export const reviewScheduleSchema = Joi.object({
-  approvedDays: Joi.array().items(Joi.string()).optional(),
-  rejectedDays: Joi.array().items(Joi.string()).optional(),
+  branchId: Joi.string().hex().length(24).required(),
+  approvedDays: Joi.array().items(dayName).unique().optional(),
+  rejectedDays: Joi.array().items(dayName).unique().optional(),
 }).or("approvedDays", "rejectedDays"); // Kam az kam ek array zaroori hai
+
+export const listScheduleRequestsQuerySchema = Joi.object({
+  branchId: Joi.string().hex().length(24).required(),
+});

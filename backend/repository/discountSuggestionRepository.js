@@ -15,7 +15,7 @@ export const updateSuggestion = async (suggestionId, data, onlyIfStatus = null) 
   DiscountSuggestion.findOneAndUpdate(
     { _id: suggestionId, ...(onlyIfStatus && { status: onlyIfStatus }) },
     { $set: data },
-    { new: true },
+    { returnDocument: "after" },
   ).lean();
 
 // Booked time of a whole salon, grouped per date (minutes come from start/end).

@@ -105,6 +105,17 @@ describe("available-slots respects existing bookings", () => {
     );
   });
 
+  it("names the salon and services so the app can check the reply", async () => {
+    const result = await fetchAvailableSlots(
+      String(barber._id),
+      targetDate,
+      String(service._id),
+    );
+
+    expect(result.branchId).toBe(String(barber.currentBranchId));
+    expect(result.services).toEqual([{ serviceId: String(service._id) }]);
+  });
+
   it("does NOT show slots that overlap a CONFIRMED booking", async () => {
     await createBookingAt10("CONFIRMED");
 

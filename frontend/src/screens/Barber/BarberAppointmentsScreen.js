@@ -18,6 +18,8 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
 import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
+import { offPeakDeadlineFromStart, respondByText } from '../../utils/respondBy';
+import RiskBadge from '../../components/Barber/RiskBadge';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -85,6 +87,11 @@ const STATUS = {
     color: '#B33A3A',
   },
 };
+
+// A confirmed visit whose start time has passed and that nobody started yet.
+const OVERDUE = { label: 'Overdue', bg: '#FBE9E9', border: '#F2D8D8', color: '#B33A3A' };
+export const isOverdue = (item, now = Date.now()) =>
+  item?.status === 'CONFIRMED' && new Date(item.startTime).getTime() < now;
 
 const DONE = ['COMPLETED', 'CANCELLED', 'REJECTED', 'PENDING_BARBER', 'PENDING_CUSTOMER', 'EXPIRED', 'PENDING'];
 
@@ -162,9 +169,12 @@ export default function BarberAppointmentsScreen({ navigation }) {
     appointments,
     loading,
     actionId,
+    error,
+    loaded,
     fetchAppointments,
-    confirmAppointment,
   } = useBarberAppointmentsStore();
+  // A failed first load is not an empty list: nothing is known about the counts.
+  const unknown = !!error && !loaded;
 
   const [tab, setTab] = useState('upcoming');
   const [refreshing, setRefreshing] = useState(false);
@@ -222,8 +232,8 @@ export default function BarberAppointmentsScreen({ navigation }) {
 
   /* --------------------------- pieces ------------------------------ */
 
-  const StatusPill = ({ status }) => {
-    const s = STATUS[status] || STATUS.PENDING;
+  const StatusPill = ({ status, overdue }) => {
+    const s = overdue ? OVERDUE : STATUS[status] || STATUS.PENDING;
 
     return (
       <View
@@ -248,13 +258,14 @@ export default function BarberAppointmentsScreen({ navigation }) {
     let config = null;
 
     if (
+      item.status === 'PENDING_BARBER' ||
       item.status === 'PENDING' ||
       item.status === 'PENDING_BARBER_APPROVAL'
     ) {
       config = {
         icon: 'checkmark',
-        label: 'Confirm',
-        onPress: () => confirmAppointment(item._id),
+        label: 'Review request',
+        onPress: () => navigation.navigate('BookingRequestDetails', { bookingId: item._id }),
       };
     } else if (item.status === 'CONFIRMED') {
       config = {
@@ -326,9 +337,11 @@ export default function BarberAppointmentsScreen({ navigation }) {
             <Text style={styles.serviceName} numberOfLines={2}>
               {getServicesText(item)}
             </Text>
+
+            <RiskBadge booking={item} status={item.status} style={{ marginTop: 6 }} />
           </View>
 
-          <StatusPill status={item.status} />
+          <StatusPill status={item.status} overdue={isOverdue(item)} />
         </View>
 
         <View style={styles.timeBox}>
@@ -348,6 +361,18 @@ export default function BarberAppointmentsScreen({ navigation }) {
             {getDuration(item)} min
           </Text>
         </View>
+
+        {item.status === 'PENDING_BARBER_APPROVAL' && (
+          <Text style={styles.respondByNote}>
+            Off-peak request. Respond before {respondByText(offPeakDeadlineFromStart(new Date(item.startTime).getTime())) || 'the visit (1 hour earlier)'}.
+          </Text>
+        )}
+
+        {isOverdue(item) && (
+          <Text style={styles.overdueNote}>
+            Start it or mark a no-show. It is closed as a no-show after 3 hours.
+          </Text>
+        )}
 
         <View style={styles.actions}>
           <ActionButton item={item} />
@@ -422,7 +447,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
                 tab === 'upcoming' && styles.tabTextActive,
               ]}
             >
-              Upcoming ({upcoming.length})
+              Upcoming{unknown ? '' : ` (${upcoming.length})`}
             </Text>
           </TouchableOpacity>
 
@@ -440,7 +465,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
                 tab === 'completed' && styles.tabTextActive,
               ]}
             >
-              Completed ({completed.length})
+              Completed{unknown ? '' : ` (${completed.length})`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -451,6 +476,16 @@ export default function BarberAppointmentsScreen({ navigation }) {
             color={Colors.secondary}
             style={{ marginVertical: 60 }}
           />
+        ) : unknown ? (
+          <View style={styles.emptyCard}>
+            <MaterialCommunityIcons name="cloud-alert" size={30} color={Colors.error} />
+            <Text style={styles.emptyTitle}>Appointments could not be loaded</Text>
+            <Text style={styles.emptySub}>{error}</Text>
+            <TouchableOpacity style={styles.retryButton} activeOpacity={0.85} onPress={() => fetchAppointments()}
+              accessibilityRole="button">
+              <Text style={styles.retryText}>Try again</Text>
+            </TouchableOpacity>
+          </View>
         ) : list.length === 0 ? (
           <View style={styles.emptyCard}>
             <MaterialCommunityIcons
@@ -476,12 +511,20 @@ export default function BarberAppointmentsScreen({ navigation }) {
             </Text>
           </View>
         ) : (
-          list.map((item) => (
+          <>
+          {!!error && (
+            <TouchableOpacity style={styles.staleNotice} onPress={() => fetchAppointments()} accessibilityRole="button"
+              accessibilityLabel={`Not refreshed: ${error}. Try again`}>
+              <Text style={styles.staleText}>Not refreshed: {error}. Try again</Text>
+            </TouchableOpacity>
+          )}
+          {list.map((item) => (
             <AppointmentCard
               key={item._id || item.id}
               item={item}
             />
-          ))
+          ))}
+          </>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -493,9 +536,36 @@ export default function BarberAppointmentsScreen({ navigation }) {
 /* ------------------------------------------------------------------ */
 
 const styles = StyleSheet.create({
+  respondByNote: { color: Colors.textSecondary, fontSize: 12, marginTop: 8 },
+  overdueNote: { color: '#B33A3A', fontSize: 12, marginTop: 8 },
   safeArea: {
     flex: 1,
     backgroundColor: Colors.primary,
+  },
+
+  retryButton: {
+    minHeight: 44,
+    minWidth: 120,
+    marginTop: 14,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.primary,
+  },
+  retryText: {
+    color: Colors.accent,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  staleNotice: {
+    minHeight: 44,
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  staleText: {
+    color: '#B33A3A',
+    fontSize: 12,
   },
 
   header: {

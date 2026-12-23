@@ -22,38 +22,62 @@ import {
 
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
+import BreakPolicyPanel from './BreakPolicyPanel';
+import SalonSwitcher from '../../components/Owner/SalonSwitcher';
+import useOwnerSalonInfo from '../../hooks/useOwnerSalonInfo';
+import { useReviewSalon } from '../../hooks/useReviewPage';
+import { supports } from '../../utils/featureFlags';
+import { initialsOf, salonAddress } from '../../utils/salonMap';
+
+const TYPES = { MEN: 'Men', WOMEN: 'Women', UNISEX: 'Men and women' };
+const DAYS = [
+  ['MONDAY', 'Monday'], ['TUESDAY', 'Tuesday'], ['WEDNESDAY', 'Wednesday'], ['THURSDAY', 'Thursday'],
+  ['FRIDAY', 'Friday'], ['SATURDAY', 'Saturday'], ['SUNDAY', 'Sunday'],
+];
 
 const OwnerProfileScreen = () => {
   const navigation = useNavigation();
-  const { user, logout } = useAuthStore();
+  const { user, logout, token } = useAuthStore();
+  const [showBreakLimits, setShowBreakLimits] = React.useState(false);
+  const [switching, setSwitching] = React.useState(false);
 
-  // Salon information from the authenticated user
-  const salon = user?.salon || {};
+  // The salon the owner has selected. Its name and place come from the owner's salon list;
+  // phone, description, photos and hours are what customers see of it. None of it can be
+  // edited from the app yet, so nothing here pretends to be editable.
+  const store = useReviewSalon();
+  const picked = store.salons.find((row) => row._id === store.branchId);
+  const info = useOwnerSalonInfo(store.branchId);
+  const salon = info.detail || {};
+  const several = store.salons.length > 1;
 
-  const salonName = salon.name || user?.salonName || 'Your Salon';
-  const salonAddress = salon.address || 'Add your salon address';
-  const salonPhone = salon.phone || user?.phone || 'Add contact number';
-  const salonCategory = salon.category || 'Add salon category';
-  const salonDescription =
-    salon.description || 'Add a description of your salon.';
+  let salonName = picked?.name || salon.name;
+  if (!salonName) {
+    if (store.loading) salonName = 'Loading your salon';
+    else if (store.error) salonName = 'Your salons could not be loaded';
+    else salonName = several ? 'Choose a salon' : 'No approved salon yet';
+  }
+  const salonAddressText = picked
+    ? salonAddress({ ...salon, ...picked, address: salon.address || picked.address })
+    : 'Not available';
+  const salonPhone = salon.businessPhone || 'Not added';
+  const salonCategory = TYPES[salon.salonType] || 'Not set';
+  const salonDescription = salon.description || 'No description added.';
+  const amenities = Array.isArray(salon.amenities) ? salon.amenities : [];
+  const gallery = Array.isArray(salon.gallery) ? salon.gallery : [];
 
-  // Display available operating hours.
-  // These switches remain disabled until an update API is available.
-  const operatingHours = salon.operatingHours || [
-    { day: 'Monday', time: 'Set hours', isOpen: false },
-    { day: 'Tuesday', time: 'Set hours', isOpen: false },
-    { day: 'Wednesday', time: 'Set hours', isOpen: false },
-    { day: 'Thursday', time: 'Set hours', isOpen: false },
-    { day: 'Friday', time: 'Set hours', isOpen: false },
-    { day: 'Saturday', time: 'Set hours', isOpen: false },
-    { day: 'Sunday', time: 'Set hours', isOpen: false },
-  ];
+  // Display the hours customers see.
+  const operatingHours = DAYS.map(([key, day]) => {
+    const entry = Array.isArray(info.hours) ? info.hours.find((row) => row?.dayOfWeek === key) : null;
+    if (entry?.isClosed) return { day, time: 'Closed', isOpen: false };
+    if (entry?.openTime && entry?.closeTime) return { day, time: `${entry.openTime} to ${entry.closeTime}`, isOpen: true };
+    return { day, time: 'Not set', isOpen: false };
+  });
 
-  const showProfileEditPending = () => {
-    Alert.alert(
-      'Not available yet',
-      'Salon profile editing will be enabled once the owner profile update API is available.'
-    );
+  const confirmLogout = () => {
+    Alert.alert('Sign out?', 'You will need to sign in again to see your salon.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => logout() },
+    ]);
   };
 
   const openServices = () => {
@@ -68,27 +92,14 @@ const OwnerProfileScreen = () => {
     navigation.navigate('OwnerStoreHours');
   };
 
-  const InfoRow = ({ label, value, editable = true }) => (
+  const InfoRow = ({ label, value }) => (
     <View style={styles.infoFieldRow}>
       <Text style={styles.fieldLabel}>{label}</Text>
 
       <View style={styles.fieldValueContainer}>
-        <Text style={styles.fieldValueText} numberOfLines={2}>
+        <Text style={styles.fieldValueText} numberOfLines={3}>
           {value}
         </Text>
-
-        {editable && (
-          <TouchableOpacity
-            style={styles.fieldEditBtn}
-            onPress={showProfileEditPending}
-          >
-            <Ionicons
-              name="pencil"
-              size={13}
-              color={Colors.textMuted}
-            />
-          </TouchableOpacity>
-        )}
       </View>
     </View>
   );
@@ -102,15 +113,9 @@ const OwnerProfileScreen = () => {
 
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.headerIconButton}>
-          <Ionicons
-            name="menu-outline"
-            size={26}
-            color={Colors.white}
-          />
-        </TouchableOpacity>
+        <View style={{ width: 36 }} />
 
-        <Text style={styles.headerTitle}>Store & Profile</Text>
+        <Text style={styles.headerTitle} accessibilityRole="header">Store & Profile</Text>
 
         <View style={{ width: 36 }} />
       </View>
@@ -142,19 +147,6 @@ const OwnerProfileScreen = () => {
 
           <View style={styles.coverOverlay} />
 
-          <TouchableOpacity
-            style={styles.coverEditButton}
-            onPress={showProfileEditPending}
-          >
-            <Ionicons
-              name="camera"
-              size={13}
-              color={Colors.white}
-              style={{ marginRight: 5 }}
-            />
-            <Text style={styles.coverEditText}>Cover</Text>
-          </TouchableOpacity>
-
           {/* Salon Logo */}
           <View style={styles.logoBadgeContainer}>
             {salon.logo ? (
@@ -169,21 +161,10 @@ const OwnerProfileScreen = () => {
                   size={23}
                   color={Colors.accent}
                 />
-                <Text style={styles.logoBrandName}>YOUR</Text>
-                <Text style={styles.logoBrandName}>SALON</Text>
+                <Text style={styles.logoInitials}>{initialsOf(salonName)}</Text>
               </View>
             )}
 
-            <TouchableOpacity
-              style={styles.logoEditBadge}
-              onPress={showProfileEditPending}
-            >
-              <Ionicons
-                name="pencil"
-                size={11}
-                color={Colors.primary}
-              />
-            </TouchableOpacity>
           </View>
         </View>
 
@@ -194,21 +175,38 @@ const OwnerProfileScreen = () => {
               Store Information
             </Text>
 
-            {salon.isVerified && (
+            {!!picked && (
               <View style={styles.verifiedTag}>
                 <Ionicons
                   name="checkmark-circle"
                   size={12}
                   color={Colors.success}
                 />
-                <Text style={styles.verifiedTagText}>Verified</Text>
+                <Text style={styles.verifiedTagText}>Approved</Text>
               </View>
             )}
           </View>
 
+          {several && (
+            <TouchableOpacity style={styles.changeSalon} onPress={() => setSwitching(true)} accessibilityRole="button"
+              accessibilityLabel={`Change salon. Now: ${salonName}`}>
+              <Text style={styles.changeSalonText}>Change salon</Text>
+              <Ionicons name="swap-horizontal" size={16} color={Colors.secondary} />
+            </TouchableOpacity>
+          )}
+
+          {!!info.error && (
+            <View style={styles.infoProblem}>
+              <Text style={styles.infoProblemText}>{info.error}</Text>
+              <TouchableOpacity onPress={info.reload} accessibilityRole="button" style={styles.infoRetry}>
+                <Text style={styles.changeSalonText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           <InfoRow label="Store Name" value={salonName} />
 
-          <InfoRow label="Address" value={salonAddress} />
+          <InfoRow label="Address" value={salonAddressText} />
 
           <InfoRow label="Phone Number" value={salonPhone} />
 
@@ -231,19 +229,11 @@ const OwnerProfileScreen = () => {
           <View style={styles.amenitiesSection}>
             <View style={styles.amenitiesHeader}>
               <Text style={styles.fieldLabel}>Amenities</Text>
-
-              <TouchableOpacity onPress={showProfileEditPending}>
-                <Ionicons
-                  name="pencil"
-                  size={13}
-                  color={Colors.textMuted}
-                />
-              </TouchableOpacity>
             </View>
 
-            {salon.amenities?.length > 0 ? (
+            {amenities.length > 0 ? (
               <View style={styles.amenityChipsRow}>
-                {salon.amenities.map((amenity, index) => (
+                {amenities.map((amenity, index) => (
                   <View
                     key={`${amenity}-${index}`}
                     style={styles.amenityChip}
@@ -254,16 +244,12 @@ const OwnerProfileScreen = () => {
               </View>
             ) : (
               <Text style={styles.emptyText}>
-                Add amenities available at your salon
+                No amenities listed
               </Text>
             )}
           </View>
 
-          <InfoRow
-            label="Description"
-            value={salonDescription}
-            editable
-          />
+          <InfoRow label="Description" value={salonDescription} />
         </View>
 
         {/* Operating Hours */}
@@ -285,8 +271,9 @@ const OwnerProfileScreen = () => {
             <TouchableOpacity
               style={styles.editHoursButton}
               onPress={openStoreHours}
+              accessibilityRole="button"
             >
-              <Text style={styles.editHoursText}>Edit hours</Text>
+              <Text style={styles.editHoursText}>View hours</Text>
             </TouchableOpacity>
           </View>
 
@@ -318,6 +305,22 @@ const OwnerProfileScreen = () => {
             </View>
           ))}
         </View>
+
+        <TouchableOpacity style={styles.galleryCard} accessibilityRole="button"
+          onPress={() => setShowBreakLimits(true)}>
+          <View style={styles.galleryHeader}>
+            <View style={styles.galleryIconBox}>
+              <Ionicons name="cafe-outline" size={18} color={Colors.secondary} />
+            </View>
+            <View style={styles.galleryTextBox}>
+              <Text style={styles.galleryTitle}>Barber break limits</Text>
+              <Text style={styles.gallerySubtitle}>Set daily minutes and the shortest break</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+          </View>
+        </TouchableOpacity>
+        {showBreakLimits && !!token && <BreakPolicyPanel key={user?._id || user?.id}
+          token={token} onClose={() => setShowBreakLimits(false)} />}
 
         {/* Services */}
         <TouchableOpacity
@@ -387,32 +390,6 @@ const OwnerProfileScreen = () => {
           </View>
 
           <View style={styles.barbersBottomRow}>
-            <View style={styles.avatarStack}>
-              <View style={styles.emptyAvatar}>
-                <Ionicons
-                  name="person-outline"
-                  size={15}
-                  color={Colors.accent}
-                />
-              </View>
-
-              <View style={[styles.emptyAvatar, styles.avatarOverlap]}>
-                <Ionicons
-                  name="person-outline"
-                  size={15}
-                  color={Colors.accent}
-                />
-              </View>
-
-              <View style={[styles.emptyAvatar, styles.avatarOverlap]}>
-                <Ionicons
-                  name="person-add-outline"
-                  size={15}
-                  color={Colors.accent}
-                />
-              </View>
-            </View>
-
             <TouchableOpacity
               style={styles.manageTeamBtn}
               onPress={openTeam}
@@ -453,8 +430,8 @@ const OwnerProfileScreen = () => {
           </View>
 
           <View style={styles.galleryThumbnailsRow}>
-            {salon.gallery?.length > 0 ? (
-              salon.gallery.slice(0, 2).map((photo, index) => (
+            {gallery.length > 0 ? (
+              gallery.slice(0, 3).map((photo, index) => (
                 <Image
                   key={index}
                   source={{ uri: photo }}
@@ -474,25 +451,40 @@ const OwnerProfileScreen = () => {
               </View>
             )}
 
-            <TouchableOpacity
-              style={styles.addPhotoCard}
-              onPress={showProfileEditPending}
-            >
-              <Ionicons
-                name="add"
-                size={22}
-                color={Colors.textMuted}
-              />
-              <Text style={styles.addPhotoText}>Add</Text>
-            </TouchableOpacity>
           </View>
         </View>
+
+        {/* My salons: applications and extra locations (salonOnboarding flag) */}
+        {supports('salonOnboarding') && (
+          <TouchableOpacity
+            style={styles.galleryCard}
+            onPress={() => navigation.navigate('OwnerApplications')}
+            accessibilityRole="button"
+            accessibilityLabel="My salons. Add another salon or check an application"
+            activeOpacity={0.8}
+          >
+            <View style={styles.galleryHeader}>
+              <View style={styles.galleryIconBox}>
+                <Ionicons name="storefront-outline" size={18} color={Colors.secondary} />
+              </View>
+              <View style={styles.galleryTextBox}>
+                <Text style={styles.galleryTitle}>My salons</Text>
+                <Text style={styles.gallerySubtitle}>
+                  Add another salon or check an application
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+            </View>
+          </TouchableOpacity>
+        )}
 
         {/* Logout */}
         <TouchableOpacity
           style={styles.logoutCard}
-          onPress={logout}
+          onPress={confirmLogout}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Logout. Sign out from your account"
         >
           <View style={styles.logoutIconBox}>
             <Ionicons
@@ -521,6 +513,9 @@ const OwnerProfileScreen = () => {
           TRIMLY · SALON OWNER EDITION
         </Text>
       </ScrollView>
+
+      <SalonSwitcher visible={switching} salons={store.salons} activeId={store.branchId} onSelect={store.select}
+        onClose={() => setSwitching(false)} />
     </SafeAreaView>
   );
 };
@@ -634,12 +629,39 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  logoBrandName: {
+  logoInitials: {
     color: Colors.accent,
-    fontSize: 7,
+    fontSize: 22,
     fontWeight: '800',
-    letterSpacing: 0.7,
-    lineHeight: 9,
+  },
+
+  changeSalon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+  },
+
+  changeSalonText: {
+    color: Colors.secondary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+
+  infoProblem: {
+    gap: 4,
+    paddingBottom: 8,
+  },
+
+  infoProblemText: {
+    color: Colors.error,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+
+  infoRetry: {
+    minHeight: 44,
+    justifyContent: 'center',
   },
 
   logoEditBadge: {

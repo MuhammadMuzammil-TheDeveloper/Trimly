@@ -16,6 +16,10 @@ import {
   MaterialCommunityIcons,
 } from '@expo/vector-icons';
 
+import Rewards, { pointsText, bonusText } from './Rewards';
+import useLoyalty from '../../../hooks/useLoyalty';
+import ReviewList from '../../../components/shared/ReviewList';
+import { accountOf } from '../../../utils/bookingUtils';
 import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
 
@@ -107,11 +111,16 @@ const ProfileModal = ({ visible, title, message, onClose, icon }) => (
 
 const CustomerProfileScreen = () => {
   const navigation = useNavigation();
-  const { user, logout } = useAuthStore();
+  const { user, logout, token } = useAuthStore();
+  const account = accountOf({ user });
+  const summary = useLoyalty(account);
+  const rewardsKey = 'rewards/' + account;
 
   const openFavorites = () => {
     navigation.getParent()?.navigate('Explore', {
       screen: 'Favorites',
+      // Keeps Explore's first screen underneath, so Back and the tab work.
+      initial: false,
     });
   };
   const [activeModal, setActiveModal] = useState(null);
@@ -127,12 +136,6 @@ const CustomerProfileScreen = () => {
     .join('');
 
   const modalContent = {
-    rewards: {
-      title: 'Trimly Rewards',
-      message:
-        'Your loyalty journey starts here. You will be able to view your earned points and rewards here.',
-      icon: 'gift-outline',
-    },
     saved: {
       title: 'Saved Salons & Barbers',
       message:
@@ -156,12 +159,6 @@ const CustomerProfileScreen = () => {
       message:
         'Payment methods are not available yet. You will be able to manage your payment options here when payment integration is ready.',
       icon: 'card-outline',
-    },
-    notifications: {
-      title: 'Notifications & Reminders',
-      message:
-        'Notification preferences and appointment reminders will be managed here once notification settings are implemented.',
-      icon: 'notifications-outline',
     },
     terms: {
       title: 'Terms & Policies',
@@ -218,7 +215,7 @@ const CustomerProfileScreen = () => {
 
         <Pressable
           style={styles.headerButton}
-          onPress={() => openModal('notifications')}
+          onPress={() => navigation.navigate('Notifications')}
         >
           <Ionicons
             name="notifications-outline"
@@ -286,7 +283,13 @@ const CustomerProfileScreen = () => {
         {/* Rewards */}
         <Pressable
           style={styles.rewardsCard}
-          onPress={() => openModal('rewards')}
+          accessibilityRole="button"
+          accessibilityHint="Opens your points history"
+          disabled={!account || !token}
+          onPress={() => {
+            if (!summary.loading) summary.reload();
+            openModal(rewardsKey);
+          }}
         >
           <View style={styles.orbitalOne} />
           <View style={styles.orbitalTwo} />
@@ -301,20 +304,20 @@ const CustomerProfileScreen = () => {
               <Text style={styles.rewardsTitle}>TRIMLY REWARDS</Text>
             </View>
 
-            <View style={styles.comingSoon}>
-              <Text style={styles.comingSoonText}>COMING SOON</Text>
-            </View>
+            <Ionicons name="chevron-forward" size={19} color={Colors.accent} />
           </View>
 
-          <Text style={styles.rewardsMainText}>A little more</Text>
+          <Text style={styles.rewardsMainText}>
+            {summary.data ? pointsText(summary.data.balance) : summary.loading ? 'Loading points…' : 'Balance unavailable'}
+          </Text>
 
           <Text style={styles.rewardsDescription}>
-            Earn rewards every time you visit your favourite salon.
+            {summary.data ? bonusText(summary.data.visitsUntilBonus) : 'Earn points when you complete and pay for a visit.'}
           </Text>
 
           <View style={styles.rewardsBottom}>
             <Text style={styles.rewardsBottomText}>
-              Your loyalty journey starts here.
+              {summary.error ? 'Retry and view history' : 'View points history'}
             </Text>
 
             <MaterialCommunityIcons
@@ -361,6 +364,15 @@ const CustomerProfileScreen = () => {
         {/* Saved & Engagement */}
         <MenuSection title="SAVED & ENGAGEMENT">
           <MenuRow
+            icon="star-outline"
+            title="My reviews"
+            subtitle="Your ratings and feedback"
+            iconColor="#8C6337"
+            iconBackground="#F5EFE6"
+            onPress={() => openModal('reviews')}
+          />
+          <View style={styles.divider} />
+          <MenuRow
   icon="heart"
   title="Saved Salons & Barbers"
   subtitle="Your favourite places and professionals"
@@ -400,8 +412,8 @@ const CustomerProfileScreen = () => {
           <MenuRow
             icon="notifications-outline"
             title="Notifications & Reminders"
-            subtitle="Manage your notification preferences"
-            onPress={() => openModal('notifications')}
+            subtitle="View your appointment updates"
+            onPress={() => navigation.navigate('Notifications')}
           />
 
           <View style={styles.divider} />
@@ -479,6 +491,14 @@ const CustomerProfileScreen = () => {
           </Text>
         </View>
       </ScrollView>
+
+      {activeModal === rewardsKey && !!account && !!token && (
+        <Rewards key={account} account={account} summary={summary} close={closeModal} />
+      )}
+
+      {activeModal === 'reviews' && !!account && !!token && (
+        <ReviewList key={account} kind="mine" account={account} title="My reviews" close={closeModal} />
+      )}
 
       {/* Information Modal */}
       <ProfileModal
@@ -739,20 +759,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1.2,
-  },
-
-  comingSoon: {
-    backgroundColor: Colors.surfaceDarkSecondary,
-    borderRadius: 12,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-  },
-
-  comingSoonText: {
-    color: Colors.accent,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
   },
 
   rewardsMainText: {

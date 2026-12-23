@@ -24,6 +24,13 @@ const paymentSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
+    // DEPOSIT is the 30% paid in the app. REMAINING is the rest, paid in cash
+    // at the salon and confirmed by the barber when the service is completed.
+    kind: {
+      type: String,
+      enum: ["DEPOSIT", "REMAINING"],
+      default: "DEPOSIT",
+    },
     amount: {
       type: Number,
       required: [true, "Amount is required"],
@@ -32,6 +39,16 @@ const paymentSchema = new mongoose.Schema(
     rawGatewayResponse: {
       type: mongoose.Schema.Types.Mixed,
       default: {},
+    },
+    // Set when the customer cancelled after paying, so the salon keeps it.
+    forfeitedAt: {
+      type: Date,
+      default: null,
+    },
+    forfeitReason: {
+      type: String,
+      default: null,
+      trim: true,
     },
     deletedAt: {
       type: Date,

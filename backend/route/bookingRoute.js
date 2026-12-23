@@ -33,7 +33,7 @@ import { validateBody, validateParams } from "../middleware/validateBody.js"; //
 import { ROLES } from "../config/role.js";
 
 import { createBookingSchema, offPeakBookingSchema, bookingQuoteSchema } from "../validation/booking/createBookingValidation.js";
-import { rejectBookingSchema, offPeakActionSchema, barberRescheduleSchema, respondRescheduleSchema, startServiceSchema } from "../validation/booking/bookingActionValidation.js";
+import { rejectBookingSchema, offPeakActionSchema, barberRescheduleSchema, respondRescheduleSchema, startServiceSchema, payDepositSchema, completeServiceSchema } from "../validation/booking/bookingActionValidation.js";
 import { bookingIdParamSchema, queueIdParamSchema } from "../validation/booking/paramValidation.js"; // Import param validations
 
 const router = express.Router();
@@ -64,7 +64,7 @@ router.get("/:bookingId/status", requiredRoles(ROLES.CUSTOMER), validateParams(b
 router.get("/:bookingId/appointment-code", requiredRoles(ROLES.CUSTOMER), validateParams(bookingIdParamSchema), getCustomerAppointmentCode);
 
 router.patch("/:bookingId/cancel", requiredRoles(ROLES.CUSTOMER), validateParams(bookingIdParamSchema), cancelCustomerBooking);
-router.patch("/:bookingId/pay", requiredRoles(ROLES.CUSTOMER), validateParams(bookingIdParamSchema), payBookingDeposit);
+router.patch("/:bookingId/pay", requiredRoles(ROLES.CUSTOMER), validateParams(bookingIdParamSchema), validateBody(payDepositSchema), payBookingDeposit);
 router.patch("/:bookingId/respond-reschedule", requiredRoles(ROLES.CUSTOMER), validateParams(bookingIdParamSchema), validateBody(respondRescheduleSchema), customerRespondReschedule);
 
 // Refund/Cancellation routes
@@ -88,7 +88,7 @@ router.patch(
   validateBody(startServiceSchema),
   startBarberBooking,
 );
-router.patch("/:bookingId/complete", requiredRoles(ROLES.BARBER), validateParams(bookingIdParamSchema), completeBarberBooking);
+router.patch("/:bookingId/complete", requiredRoles(ROLES.BARBER), validateParams(bookingIdParamSchema), validateBody(completeServiceSchema), completeBarberBooking);
 router.patch("/:bookingId/no-show", requiredRoles(ROLES.BARBER), validateParams(bookingIdParamSchema), markBookingNoShow);
 
 export default router;

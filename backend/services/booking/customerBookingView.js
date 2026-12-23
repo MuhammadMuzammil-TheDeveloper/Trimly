@@ -23,6 +23,13 @@ export const presentBookings = async (bookings) => {
       barberProfileId: await profileIdOf(
         booking.barberId?._id ?? booking.barberId,
       ),
+      // Loyalty discount (phase 13). totalAmount is already the price after it.
+      originalSubtotal:
+        booking.originalSubtotalAmount ?? booking.subtotalAmount ?? booking.totalAmount,
+      serviceDiscountAmount: booking.serviceDiscountAmount ?? 0,
+      subtotal: booking.subtotalAmount ?? booking.totalAmount,
+      discountAmount: booking.loyaltyDiscountAmount ?? 0,
+      pointsRedeemed: booking.loyaltyPointsRedeemed ?? 0,
       barberName: booking.barberId?.name ?? null,
       branchName: booking.branchId?.name ?? null,
     })),

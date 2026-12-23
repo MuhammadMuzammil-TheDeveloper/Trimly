@@ -12,6 +12,7 @@ import SplashScreen from '../screens/Auth/SplashScreen';
 import RegistrationScreen from '../screens/Auth/RegistrationScreen';
 import VerificationScreen from '../screens/Auth/VerificationScreen';
 import ForgotPasswordScreen from '../screens/Auth/ForgotPasswordScreen';
+import ResetPasswordScreen from '../screens/Auth/ResetPasswordScreen';
 
 import CustomerTabNavigator from './CustomerTabNavigator';
 import BarberTabNavigator from './BarberTabNavigator';
@@ -19,12 +20,19 @@ import OwnerTabNavigator from './OwnerTabNavigator';
 
 import useAuthStore from '../store/useAuthStore';
 import useNotificationStore from '../store/useNotificationStore';
+import useOwnerSalonStore from '../store/useOwnerSalonStore';
 import usePushNotificationHandler from '../hooks/usePushNotificationHandler';
 
 import PaymentScreen from '../screens/Customer/Bookings/PaymentScreen';
 import BookingConfirmationScreen from '../screens/Customer/Bookings/BookingConfirmationScreen';
 
 const Stack = createNativeStackNavigator();
+
+// Opens the Reset Password screen from the emailed link: trimly://reset-password?token=...
+const linking = {
+  prefixes: ['trimly://'],
+  config: { screens: { ResetPassword: 'reset-password' } },
+};
 
 const RootNavigator = () => {
   const {
@@ -43,7 +51,7 @@ const RootNavigator = () => {
   }, [restoreSession]);
 
   // Handle push taps / foreground pushes (booking, expiry, payment updates)
-  usePushNotificationHandler();
+  usePushNotificationHandler(useOwnerSalonStore((state) => state.errorKind === 'denied'));
 
   // Fetch unread notifications
   useEffect(() => {
@@ -69,8 +77,6 @@ const RootNavigator = () => {
       useNotificationStore
         .getState()
         .addNotification(response.data);
-
-      console.log('New notification received:', response.data);
     };
 
     socket.on('new_notification', handleNewNotification);
@@ -78,7 +84,7 @@ const RootNavigator = () => {
     return () => {
       socket.off('new_notification', handleNewNotification);
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, user?._id, user?.id]);
 
   if (isInitializing) {
     return (
@@ -99,7 +105,7 @@ const RootNavigator = () => {
   }
 
   return (
-    <NavigationContainer ref={navigationRef}>
+    <NavigationContainer ref={navigationRef} linking={linking}>
       <Stack.Navigator
         key={isAuthenticated ? 'authenticated' : 'guest'}
         initialRouteName={isAuthenticated ? homeScreen : 'Splash'}
@@ -112,6 +118,7 @@ const RootNavigator = () => {
             <Stack.Screen name="Verification" component={VerificationScreen} />
             <Stack.Screen name="Login" component={LoginScreen} />
             <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+            <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
           </>
         ) : (
           <>

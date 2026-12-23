@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import useBarberStore from '../store/useBarberStore';
+import { serverNow } from '../utils/serverClock';
 
 // Returns the pending booking request from the store while its hold
 // timer is still running, plus the seconds left. The request is not
@@ -8,7 +9,7 @@ import useBarberStore from '../store/useBarberStore';
 // shows "Expired"); it is simply reported as inactive here.
 export default function useActiveIncomingRequest() {
   const request = useBarberStore((state) => state.incomingBookingRequest);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
 
   const expiresAt = request?.holdExpiresAt
     ? new Date(request.holdExpiresAt).getTime()
@@ -17,14 +18,14 @@ export default function useActiveIncomingRequest() {
   useEffect(() => {
     if (!expiresAt) return undefined;
 
-    setNow(Date.now());
+    setNow(serverNow());
 
-    if (expiresAt <= Date.now()) return undefined;
+    if (expiresAt <= serverNow()) return undefined;
 
     const timer = setInterval(() => {
-      setNow(Date.now());
+      setNow(serverNow());
 
-      if (Date.now() >= expiresAt) {
+      if (serverNow() >= expiresAt) {
         clearInterval(timer);
       }
     }, 1000);

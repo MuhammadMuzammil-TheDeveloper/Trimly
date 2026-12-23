@@ -1,6 +1,7 @@
 import express from "express";
 import {
   ReviewScheduleRequest,
+  GetScheduleRequests,
   SetBarberSchedule,
   GetBarberSchedule,
   AddBarber,
@@ -17,6 +18,9 @@ import {
   GetServicePriceHistory,
   SetBarberUnavailability,
   SubstituteBarberBooking,
+  GetBookingsNeedingSubstitute,
+  GetSubstituteOptions,
+  OwnerCancelBooking,
   UpdateSalonPolicy,
   GetOwnerSalons,
   GetSalonStatistics,
@@ -59,9 +63,20 @@ import {
   acceptDiscountSuggestionSchema,
   ignoreDiscountSuggestionSchema,
 } from "../validation/owner/discountSuggestionValidation.js";
+import {
+  CreateServiceDiscount,
+  ListServiceDiscounts,
+  CancelServiceDiscount,
+} from "../controller/serviceDiscountController.js";
+import {
+  createServiceDiscountSchema,
+  listServiceDiscountsQuerySchema,
+  discountIdParamSchema,
+  cancelServiceDiscountSchema,
+} from "../validation/owner/serviceDiscountValidation.js";
 
 // Validations
-import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
+import { reviewScheduleSchema, listScheduleRequestsQuerySchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
 import {
@@ -77,6 +92,10 @@ import {
   ownerEditScheduleSchema,
   setBarberUnavailabilitySchema,
   substituteBookingSchema,
+  needsSubstituteQuerySchema,
+  substituteOptionsQuerySchema,
+  bookingIdParamSchema,
+  ownerCancelBookingSchema,
 } from "../validation/owner/barberManagementValidation.js";
 import { ownerStatisticsQuerySchema } from "../validation/statistics/statisticsValidation.js";
 import { listServicesQuerySchema, createServiceSchema, updateServiceSchema, serviceIdParamSchema} from "../validation/owner/ownerServiceValidation.js";
@@ -140,6 +159,7 @@ router.patch("/barbers/:barberProfileId/remove", validateParams(barberProfileIdP
 // ==========================================
 // Schedule Approval
 // ==========================================
+router.get("/schedule/requests", validateQuery(listScheduleRequestsQuerySchema), GetScheduleRequests);
 router.patch("/schedule/approve-request/:requestId", validateBody(reviewScheduleSchema), ReviewScheduleRequest);
 
 // ==========================================
@@ -195,6 +215,29 @@ router.patch(
   SubstituteBarberBooking,
 );
 
+// Paid bookings whose barber cannot serve them (unavailable, left the salon).
+router.get(
+  "/bookings/needs-substitute",
+  validateQuery(needsSubstituteQuerySchema),
+  GetBookingsNeedingSubstitute,
+);
+
+// Recommendation-style list of the barbers who can take one booking.
+router.get(
+  "/bookings/:bookingId/substitute-options",
+  validateParams(bookingIdParamSchema),
+  validateQuery(substituteOptionsQuerySchema),
+  GetSubstituteOptions,
+);
+
+// No substitute available: cancel the booking, the deposit is refunded.
+router.patch(
+  "/bookings/:bookingId/cancel",
+  validateParams(bookingIdParamSchema),
+  validateBody(ownerCancelBookingSchema),
+  OwnerCancelBooking,
+);
+
 // ==========================================
 // Salon Management
 // ==========================================
@@ -204,5 +247,10 @@ router.put("/salon/:branchId/policy", validateParams(branchIdParamSchema), valid
 router.get("/discount-suggestions", validateQuery(listDiscountSuggestionsQuerySchema), GetDiscountSuggestions);
 router.patch("/discount-suggestions/:suggestionId/accept", validateParams(suggestionIdParamSchema), validateBody(acceptDiscountSuggestionSchema), AcceptDiscountSuggestion);
 router.patch("/discount-suggestions/:suggestionId/ignore", validateParams(suggestionIdParamSchema), validateBody(ignoreDiscountSuggestionSchema), IgnoreDiscountSuggestion);
+
+// Date and time specific service discounts (manual and from suggestions)
+router.post("/discounts", validateBody(createServiceDiscountSchema), CreateServiceDiscount);
+router.get("/discounts", validateQuery(listServiceDiscountsQuerySchema), ListServiceDiscounts);
+router.patch("/discounts/:discountId/cancel", validateParams(discountIdParamSchema), validateBody(cancelServiceDiscountSchema), CancelServiceDiscount);
 
 export default router;

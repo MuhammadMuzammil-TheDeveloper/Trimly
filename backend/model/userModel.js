@@ -97,6 +97,26 @@ const userSchema = new mongoose.Schema(
       reviewedAt: { type: Date, default: null },
       rejectionReason: { type: String, default: null, maxlength: 500 },
     },
+    // Expo push tokens, one per device. The field was lost in a merge on
+    // 2026-12-14, which silently stopped tokens being saved (Mongoose drops
+    // unknown fields) and so stopped all push notifications.
+    pushTokens: [
+      {
+        token: {
+          type: String,
+          required: true,
+        },
+        platform: {
+          type: String,
+          enum: ["android", "ios"],
+          required: true,
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
     loyaltyPoints: {
       type: Number,
       default: 0,
@@ -111,6 +131,10 @@ const userSchema = new mongoose.Schema(
     timestamps: true,
   },
 );
+
+// Ordinary profile queries must not expose a device address. The Expo sender
+// explicitly selects this field when it needs to notify a user.
+userSchema.path("pushTokens").select(false);
 
 userSchema.index({ phone: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });
 userSchema.index({ email: 1 }, { unique: true, partialFilterExpression: { deletedAt: null } });

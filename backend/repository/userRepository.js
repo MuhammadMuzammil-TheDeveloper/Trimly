@@ -4,6 +4,16 @@ export const findById = async (userId) => {
   return await User.findById(userId);
 };
 
+export const findByIdWithPassword = async (userId) => {
+  return await User.findOne({ _id: userId, deletedAt: null }).select(
+    "+password",
+  );
+};
+
+export const isActiveUser = async (userId) => {
+  return !!(await User.exists({ _id: userId, deletedAt: null }));
+};
+
 export const findByIdSelect = async (userId, selectFields) => {
   return await User.findById(userId).select(selectFields);
 };

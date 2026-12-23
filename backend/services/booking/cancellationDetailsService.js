@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 
 import { findBookingCancellationDetails } from "../../repository/bookingRepository.js";
+import * as paymentRepository from "../../repository/paymentRepository.js";
 
 import { STATUS_TYPES } from "../../config/status.js";
 
@@ -50,6 +51,8 @@ export const getCancellationDetails = async (
     );
   }
 
+  const payment = await paymentRepository.findPaymentByBookingId(booking._id);
+
   return {
     bookingId: booking._id,
     appointmentCode: booking.appointmentCode,
@@ -66,8 +69,16 @@ export const getCancellationDetails = async (
     barber: booking.barberId,
 
     payment: {
+      originalSubtotal:
+        booking.originalSubtotalAmount ?? booking.subtotalAmount ?? booking.totalAmount,
+      serviceDiscountAmount: booking.serviceDiscountAmount ?? 0,
+      subtotal: booking.subtotalAmount ?? booking.totalAmount,
+      discountAmount: booking.loyaltyDiscountAmount ?? 0,
+      pointsRedeemed: booking.loyaltyPointsRedeemed ?? 0,
       totalAmount: booking.totalAmount,
       depositAmount: booking.depositAmount,
+      depositForfeited: Boolean(payment?.forfeitedAt),
+      forfeitReason: payment?.forfeitReason ?? null,
       currency: "PKR",
     },
 

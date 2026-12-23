@@ -102,10 +102,12 @@ export const attachRisk = async (bookings) => {
   );
   return bookings.map((b) => {
     const risk = risks.get(String(b.customerId?._id ?? b.customerId));
+    // No risk information is null, never "0 / LOW": that would claim the
+    // customer has a good record. A calculated score of 0 is kept as 0.
     return {
       ...b,
-      riskScore: risk?.score ?? 0,
-      riskLevel: risk?.level ?? "LOW",
+      riskScore: risk?.score ?? null,
+      riskLevel: risk?.level ?? null,
       riskFactors: risk?.factors ?? null,
     };
   });

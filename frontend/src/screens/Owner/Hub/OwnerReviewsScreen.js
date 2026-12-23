@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  ScrollView,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -17,9 +18,25 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
 
+import useReviewPage, { useReviewSalon } from '../../../hooks/useReviewPage';
+import { ReviewPager } from '../../../components/shared/ReviewList';
+import { reviewDate } from '../../../services/reviewService';
+
 const FILTERS = ['All', 'Replied', 'Unreplied'];
 
-const OwnerReviewsScreen = ({
+function OwnerReviewsScreen({ navigation }) {
+  const salon = useReviewSalon();
+  const { reviews, stats, page, pages, change, reload, loading, error } = useReviewPage('owner', salon.branchId);
+  return (
+    <ReviewContent key={salon.branchId} salon={salon} stats={stats} reviews={reviews} page={page}
+      loading={salon.loading || loading} error={salon.error || error}
+      onBack={() => navigation.goBack()} onRetry={salon.error ? salon.load : reload}
+      onRefresh={reload} pager={<ReviewPager page={page} pages={pages} change={change} />} />
+  );
+}
+
+const ReviewContent = ({
+  salon, stats, pager, page = 1,
   reviews = [],
   loading = false,
   error = null,
@@ -45,16 +62,9 @@ const OwnerReviewsScreen = ({
     return reviews;
   }, [reviews, activeFilter]);
 
-  const averageRating = useMemo(() => {
-    if (!reviews.length) return null;
-
-    const total = reviews.reduce(
-      (sum, review) => sum + (Number(review.rating) || 0),
-      0
-    );
-
-    return (total / reviews.length).toFixed(1);
-  }, [reviews]);
+  // The server calculates ratings across all pages.
+  const averageRating = Number.isFinite(stats?.averageRating) && stats.totalRatings > 0
+    ? Number(stats.averageRating.toFixed(2)) : null;
 
   const openReply = (review) => {
     setSelectedReview(review);
@@ -113,9 +123,7 @@ const OwnerReviewsScreen = ({
           <View style={styles.customerInfo}>
             <Text style={styles.customerName}>{customerName}</Text>
             <Text style={styles.reviewDate}>
-              {item.createdAt
-                ? new Date(item.createdAt).toLocaleDateString()
-                : 'Date unavailable'}
+              {reviewDate(item.createdAt)}
             </Text>
           </View>
 
@@ -126,6 +134,7 @@ const OwnerReviewsScreen = ({
           {item.comment || item.review || 'No written comment.'}
         </Text>
 
+        {!!onReply && <>
         {ownerReply ? (
           <View style={styles.replyPreview}>
             <Text style={styles.replyLabel}>YOUR RESPONSE</Text>
@@ -155,6 +164,7 @@ const OwnerReviewsScreen = ({
             {ownerReply ? 'Edit response' : 'Reply to review'}
           </Text>
         </TouchableOpacity>
+        </>}
       </View>
     );
   };
@@ -172,7 +182,31 @@ const OwnerReviewsScreen = ({
         </View>
       </View>
 
-      {loading && reviews.length === 0 ? (
+      {salon.salons.length > 0 && (
+        <View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>
+            {salon.salons.map(row => (
+              <TouchableOpacity key={row._id} onPress={() => salon.select(row._id)}
+                accessibilityRole="radio" accessibilityState={{ checked: row._id === salon.branchId }}
+                style={[styles.salonChip, row._id === salon.branchId && styles.activeFilterButton]}>
+                <Text style={[styles.filterText, row._id === salon.branchId && styles.activeFilterText]}>
+                  {[row.name, row.address || row.area].filter(Boolean).join(' · ')}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+      {!salon.branchId && !loading && !error ? (
+        <View style={styles.stateContainer}>
+          <Text style={styles.stateText}>{salon.salons.length
+            ? 'Select a salon to read its feedback.' : 'No approved salon available.'}</Text>
+          <TouchableOpacity style={styles.retryButton} onPress={() => salon.load()}>
+            <Text style={styles.retryText}>Refresh salons</Text>
+          </TouchableOpacity>
+        </View>
+      ) : loading && reviews.length === 0 ? (
         <View style={styles.stateContainer}>
           <ActivityIndicator size="large" color={Colors.secondary} />
           <Text style={styles.stateText}>Loading reviews...</Text>
@@ -193,7 +227,9 @@ const OwnerReviewsScreen = ({
       ) : (
         <>
           <FlatList
+            key={page}
             data={filteredReviews}
+            ListFooterComponent={pager}
             keyExtractor={(item, index) =>
               String(item._id || item.id || index)
             }
@@ -211,7 +247,7 @@ const OwnerReviewsScreen = ({
                     </Text>
                     {renderStars(averageRating || 0)}
                     <Text style={styles.totalReviews}>
-                      {reviews.length} {reviews.length === 1 ? 'review' : 'reviews'}
+                      {stats?.totalRatings ?? '—'} {stats?.totalRatings === 1 ? 'review' : 'reviews'}
                     </Text>
                   </View>
 
@@ -225,7 +261,7 @@ const OwnerReviewsScreen = ({
                   </View>
                 </View>
 
-                <View style={styles.filterRow}>
+                {!!onReply && <View style={styles.filterRow}>
                   {FILTERS.map((filter) => {
                     const active = activeFilter === filter;
 
@@ -249,7 +285,7 @@ const OwnerReviewsScreen = ({
                       </TouchableOpacity>
                     );
                   })}
-                </View>
+                </View>}
 
                 <Text style={styles.sectionTitle}>
                   {activeFilter === 'All'
@@ -277,7 +313,7 @@ const OwnerReviewsScreen = ({
         </>
       )}
 
-      <Modal
+      {!!onReply && <Modal
         visible={Boolean(selectedReview)}
         transparent
         animationType="slide"
@@ -347,7 +383,7 @@ const OwnerReviewsScreen = ({
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
+      </Modal>}
     </SafeAreaView>
   );
 };
@@ -447,6 +483,12 @@ const styles = StyleSheet.create({
     padding: 4,
     borderRadius: 11,
     marginBottom: 22,
+  },
+  salonChip: {
+    paddingVertical: 12,
+    paddingHorizontal: 15,
+    borderRadius: 12,
+    backgroundColor: Colors.surfaceSecondary,
   },
   filterButton: {
     flex: 1,

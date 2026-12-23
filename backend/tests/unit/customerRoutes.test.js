@@ -139,7 +139,9 @@ describe("new customer module routes", () => {
     const quoted = await call(customer, "POST", "/api/bookings/quote", quote);
     expect(quoted.body.data).toMatchObject({ totalAmount: 800, depositAmount: 240 });
     const redeem = await call(customer, "POST", "/api/bookings/quote", { ...quote, redeemPoints: 5 });
-    expect(redeem.status).toBe(409);
+    // Points can now be spent, so the quote needs the date and time of the booking.
+    expect(redeem.status).toBe(400);
+    expect(redeem.body.error.code).toBe("QUOTE_TIME_REQUIRED");
 
     const categories = await call(customer, "GET", `/api/customer/salons/${branch}/categories`);
     expect(categories.body.data).toMatchObject([{ name: "Hair" }]);

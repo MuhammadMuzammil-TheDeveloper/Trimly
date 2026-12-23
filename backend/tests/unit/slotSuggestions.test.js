@@ -80,6 +80,23 @@ describe("smart slot suggestions (P4-37)", () => {
     expect((await clearSeededBookings(barber)).deletedCount).toBeGreaterThan(0);
   });
 
+  it("returns the services the suggestions were made for", async () => {
+    const { profile, query } = await setup();
+    const second = id();
+    await Service.collection.insertOne({
+      _id: second, branchId: (await Service.findById(query.serviceId)).branchId, name: "Beard", price: 400,
+      durationMinutes: 15, isActive: true, deletedAt: null,
+    });
+
+    const single = await getSuggestedSlots(profile, query);
+    expect(single.serviceIds).toEqual([query.serviceId]);
+
+    const both = await getSuggestedSlots(profile, {
+      date: query.date, serviceIds: `${query.serviceId},${second}`,
+    });
+    expect(both.serviceIds).toEqual([query.serviceId, String(second)]);
+  });
+
   it("validates the query", () => {
     const serviceId = String(id());
     const check = (value) => suggestedSlotsQuerySchema.validate(value).error;

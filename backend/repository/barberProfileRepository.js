@@ -247,3 +247,17 @@ export const findBarberDetailById = async (barberProfileId) => {
 // Writes totals recalculated from the reviews themselves.
 export const setBarberRating = async (id, avgRating, ratingCount) =>
   BarberProfile.findByIdAndUpdate(id, { $set: { avgRating, ratingCount } });
+
+// Every barber of a salon, whatever their own availability toggle says.
+export const findAllBarbersOfBranch = async (branchId) => {
+  return await BarberProfile.find({ currentBranchId: branchId, deletedAt: null })
+    .select("userId currentBranchId specialties avgRating ratingCount unavailableFrom unavailableTo unavailabilityReason")
+    .populate("userId", "name phone profilePhoto")
+    .lean();
+};
+
+export const findBarberProfileWithUserById = async (profileId) => {
+  return await BarberProfile.findOne({ _id: profileId, deletedAt: null })
+    .populate("userId", "name phone profilePhoto")
+    .lean();
+};

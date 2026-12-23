@@ -1,4 +1,5 @@
 import api from './api';
+import { supports } from '../utils/featureFlags';
 
 const authConfig = (token, params) => ({
   headers: { Authorization: `Bearer ${token}` },
@@ -36,7 +37,10 @@ const statisticsService = {
   // Owner app: GET /api/owner/salons (to pick the branchId)
   getOwnerSalons: async (token) => {
     const response = await api.get('/api/owner/salons', authConfig(token));
-    return response.data?.data?.salons || [];
+    const salons = response.data?.data?.salons;
+    // A missing list is an error, not proof of no salons (only checked with salon registration on).
+    if (supports('salonOnboarding') && !Array.isArray(salons)) throw new Error('Unexpected response. Please refresh.');
+    return salons || [];
   },
 };
 

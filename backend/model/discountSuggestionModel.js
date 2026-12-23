@@ -19,6 +19,10 @@ const discountSuggestionSchema = new mongoose.Schema(
       default: SUGGESTION_STATUS.PENDING,
     },
     decidedAt: { type: Date, default: null },
+    // Filled when accepted: the discount that was created and its time window.
+    discountId: { type: mongoose.Schema.Types.ObjectId, ref: "ServiceDiscount", default: null },
+    startTime: { type: String, default: null },
+    endTime: { type: String, default: null },
     // Filled when the owner accepts: what was changed (so it can be reverted by hand).
     appliedServices: [
       {

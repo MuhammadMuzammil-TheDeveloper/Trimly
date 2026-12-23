@@ -1,3 +1,4 @@
+import { effectiveDiscountNow, priceAfterPercent } from "../booking/servicePricingService.js";
 import * as branchRepository from "../../repository/branchRepository.js";
 import { startApplication } from "./salonApplicationService.js";
 import * as salonApplicationRepository from "../../repository/salonApplicationRepository.js";
@@ -12,9 +13,11 @@ import * as statusRepository from "../../repository/statusRepository.js";
 import * as scheduleUpdateRequestRepository from "../../repository/scheduleUpdateRequestRepository.js";
 import { ROLES } from "../../config/role.js";
 import { isBranchApproved } from "../../config/branchVisibility.js";
+import { appointmentStartOf } from "../booking/cancellationPolicy.js";
+import { karachiDayStart } from "../booking/unassignedBookingService.js";
 
 // HELPER FUNCTION
-const verifyBranchOwnership = async (ownerId, branchId) => {
+export const verifyBranchOwnership = async (ownerId, branchId) => {
   const branch = await branchRepository.findBranchById(branchId);
   if (!branch) throw new Error("BRANCH_NOT_FOUND");
   if (String(branch.ownerId) !== String(ownerId)) {
@@ -23,6 +26,31 @@ const verifyBranchOwnership = async (ownerId, branchId) => {
   // Operational features belong to approved salons only.
   if (!isBranchApproved(branch)) throw new Error("BRANCH_NOT_APPROVED");
   return branch;
+};
+
+// Schedule change requests of this salon that wait for the owner.
+export const listPendingScheduleRequests = async (ownerId, branchId) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
+  const rows = await scheduleUpdateRequestRepository.findPendingRequestsByBranch(branch._id);
+  return {
+    branchId: String(branch._id),
+    requests: rows.map((row) => ({
+      requestId: String(row._id),
+      barberProfileId: String(row.barberProfileId?._id ?? row.barberProfileId),
+      barberName: row.barberProfileId?.userId?.name ?? "Barber",
+      effectiveDate: row.effectiveDate,
+      createdAt: row.createdAt,
+      days: row.requestedChanges.map((day) => ({
+        dayOfWeek: day.dayOfWeek,
+        isWorkingDay: day.isWorkingDay,
+        startTime: day.startTime,
+        endTime: day.endTime,
+        breakStart: day.breakStart ?? null,
+        breakEnd: day.breakEnd ?? null,
+        status: day.statusId?.name ?? "PENDING",
+      })),
+    })),
+  };
 };
 
 export const addBarberToSalon = async (ownerId, branchId, phoneNumber) => {
@@ -98,6 +126,22 @@ export const removeBarberFromSalon = async (
   // 3. Verify barber belongs to this owner's branch
   if (String(barberProfile.currentBranchId) !== String(branch._id)) {
     throw new Error("UNAUTHORIZED");
+  }
+
+  // 3b. A barber with upcoming paid bookings cannot be removed: the owner
+  // gives those bookings to another barber (or cancels them) first.
+  const now = new Date();
+  const upcoming = (
+    await bookingRepository.findSubstitutableBookings({
+      branchId: branch._id,
+      barberUserId: barberProfile.userId,
+      fromDate: karachiDayStart(now),
+    })
+  ).filter((booking) => appointmentStartOf(booking) > now);
+  if (upcoming.length > 0) {
+    const error = new Error("BARBER_HAS_UPCOMING_BOOKINGS");
+    error.details = { count: upcoming.length };
+    throw error;
   }
 
   // 4. Update Profile: set currentBranchId to null, update history
@@ -300,6 +344,7 @@ export const getBarberBookings = async (
       page: query.page,
       limit: query.limit,
       statusName: query.status || null,
+      branchId: branch._id,
     },
   );
 
@@ -435,7 +480,9 @@ export const getServicesList = async (ownerId, branchId, query = {}) => {
     },
   );
 
-  // 3. Format response
+  // 3. Format response. `discountPercentage` is the discount active right now
+  // (see serviceDiscountService); it does not decide the price of future bookings.
+  const discountNow = await effectiveDiscountNow(branch._id);
   return {
     total: result.total,
     page: result.page,
@@ -447,11 +494,8 @@ export const getServicesList = async (ownerId, branchId, query = {}) => {
       description: s.description || "",
       price: s.price,
       durationMinutes: s.durationMinutes,
-      discountPercentage: s.discountPercentage || 0,
-      finalPrice:
-        s.discountPercentage > 0
-          ? Math.round(s.price * (1 - s.discountPercentage / 100))
-          : s.price,
+      discountPercentage: discountNow(s._id),
+      finalPrice: priceAfterPercent(s.price, discountNow(s._id)),
       category: s.categoryId
         ? { _id: s.categoryId._id, name: s.categoryId.name }
         : null,
@@ -465,11 +509,10 @@ export const createService = async (ownerId, branchId, payload) => {
   // 1. Verify owner's branch
   const branch = await verifyBranchOwnership(ownerId, branchId);
 
-  // 2. Verify category exists and belongs to this branch (Using Repository)
-  const category = await categoryRepository.findCategoryByIdAndBranch(
-    payload.categoryId,
-    branch._id,
-  );
+  // 2. A chosen category must belong to this branch; with none chosen, use the default one.
+  const category = payload.categoryId
+    ? await categoryRepository.findCategoryByIdAndBranch(payload.categoryId, branch._id)
+    : await categoryRepository.findOrCreateDefaultCategory(branch._id);
   if (!category) throw new Error("INVALID_CATEGORY");
 
   // 3. Check for duplicate service name in this branch
@@ -482,12 +525,11 @@ export const createService = async (ownerId, branchId, payload) => {
   // 4. Create the service
   const newService = await serviceRepository.createServiceRecord({
     branchId: branch._id,
-    categoryId: payload.categoryId,
+    categoryId: category._id,
     name: payload.name,
     description: payload.description || "",
     price: payload.price,
     durationMinutes: payload.durationMinutes,
-    discountPercentage: payload.discountPercentage || 0,
     isActive: payload.isActive !== undefined ? payload.isActive : true,
   });
 
@@ -506,13 +548,11 @@ export const createService = async (ownerId, branchId, payload) => {
     description: newService.description,
     price: newService.price,
     durationMinutes: newService.durationMinutes,
-    discountPercentage: newService.discountPercentage,
-    finalPrice:
-      newService.discountPercentage > 0
-        ? Math.round(
-            newService.price * (1 - newService.discountPercentage / 100),
-          )
-        : newService.price,
+    discountPercentage: (await effectiveDiscountNow(branch._id))(newService._id),
+    finalPrice: priceAfterPercent(
+      newService.price,
+      (await effectiveDiscountNow(branch._id))(newService._id),
+    ),
     category: {
       _id: category._id,
       name: category.name,
@@ -560,9 +600,12 @@ export const updateService = async (ownerId, branchId, serviceId, payload) => {
   }
 
   // 5. Update the service
+  // A discount can no longer be set or removed through the service itself:
+  // the old field is ignored, so it can never remove a scheduled discount.
+  const { discountPercentage: _legacyDiscount, ...updatable } = payload;
   const updatedService = await serviceRepository.updateServiceRecord(
     serviceId,
-    payload,
+    updatable,
   );
 
   // 6. Format response
@@ -572,14 +615,11 @@ export const updateService = async (ownerId, branchId, serviceId, payload) => {
     description: updatedService.description,
     price: updatedService.price,
     durationMinutes: updatedService.durationMinutes,
-    discountPercentage: updatedService.discountPercentage,
-    finalPrice:
-      updatedService.discountPercentage > 0
-        ? Math.round(
-            updatedService.price *
-              (1 - updatedService.discountPercentage / 100),
-          )
-        : updatedService.price,
+    discountPercentage: (await effectiveDiscountNow(branch._id))(updatedService._id),
+    finalPrice: priceAfterPercent(
+      updatedService.price,
+      (await effectiveDiscountNow(branch._id))(updatedService._id),
+    ),
     isActive: updatedService.isActive,
     priceChanged: priceChanged,
     message: priceChanged
@@ -692,8 +732,20 @@ export const setBarberUnavailability = async (
   const fromDate = new Date(`${payload.unavailableFrom}T00:00:00.000Z`);
   const toDate = new Date(`${payload.unavailableTo}T00:00:00.000Z`);
 
-  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+  // Must be real calendar dates (2026-02-31 is refused).
+  if (
+    Number.isNaN(fromDate.getTime()) ||
+    Number.isNaN(toDate.getTime()) ||
+    fromDate.toISOString().slice(0, 10) !== payload.unavailableFrom ||
+    toDate.toISOString().slice(0, 10) !== payload.unavailableTo
+  ) {
     throw new Error("INVALID_DATE");
+  }
+  const todayKarachi = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi",
+  }).format(new Date());
+  if (payload.unavailableFrom < todayKarachi) {
+    throw new Error("UNAVAILABILITY_IN_PAST");
   }
   if (toDate < fromDate) {
     throw new Error("INVALID_DATE_RANGE");
@@ -733,85 +785,6 @@ export const setBarberUnavailability = async (
       affectedBookings.length > 0
         ? `Barber marked unavailable. ${affectedBookings.length} existing booking(s) need substitution.`
         : "Barber marked unavailable with no conflicting bookings.",
-  };
-};
-
-export const substituteBarberBooking = async (
-  ownerId,
-  branchId,
-  { bookingId, substituteBarberProfileId },
-) => {
-  const branch = await verifyBranchOwnership(ownerId, branchId);
-
-  const subBarber = await barberProfileRepository.findBarberProfileById(
-    substituteBarberProfileId,
-  );
-  if (!subBarber) throw new Error("SUBSTITUTE_BARBER_NOT_FOUND");
-
-  if (
-    !subBarber.currentBranchId ||
-    String(subBarber.currentBranchId) !== String(branch._id)
-  ) {
-    throw new Error("UNAUTHORIZED");
-  }
-
-  // FIXED: Removed dynamic import, used repository
-  const targetBooking = await bookingRepository.findBookingByIdAndBranch(
-    bookingId,
-    branch._id,
-  );
-
-  if (!targetBooking) throw new Error("BOOKING_NOT_FOUND");
-
-  if (String(targetBooking.barberId) === String(subBarber.userId)) {
-    throw new Error("SAME_BARBER");
-  }
-
-  // Check if substitute barber is unavailable on that booking date
-  const bDate = new Date(targetBooking.bookingDate);
-  if (
-    subBarber.unavailableFrom &&
-    subBarber.unavailableTo &&
-    bDate >= new Date(subBarber.unavailableFrom) &&
-    bDate <= new Date(subBarber.unavailableTo)
-  ) {
-    throw new Error("SUBSTITUTE_BARBER_UNAVAILABLE");
-  }
-
-  // Check time slot conflict on substitute barber
-  const dateEnd = new Date(bDate.getTime() + 24 * 60 * 60 * 1000);
-  const conflicts = await bookingRepository.findOverlappingBookings({
-    barberUserId: subBarber.userId,
-    dateStart: bDate,
-    dateEnd,
-    startTime: targetBooking.startTime,
-    endTime: targetBooking.endTime,
-  });
-
-  const hasConflict = conflicts.some((c) =>
-    [
-      "CONFIRMED",
-      "IN_PROGRESS",
-      "PENDING_BARBER",
-      "PENDING_CUSTOMER",
-      "PENDING_BARBER_APPROVAL",
-      "PENDING_CUSTOMER_RESCHEDULE",
-    ].includes(c.statusId?.name),
-  );
-
-  if (hasConflict) {
-    throw new Error("SUBSTITUTE_SLOT_CONFLICT");
-  }
-
-  const updatedBooking = await bookingRepository.reassignBookingBarber(
-    bookingId,
-    branch._id,
-    subBarber.userId,
-  );
-
-  return {
-    booking: updatedBooking,
-    message: "Booking successfully reassigned to substitute barber.",
   };
 };
 

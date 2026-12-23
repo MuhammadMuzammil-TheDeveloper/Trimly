@@ -67,7 +67,7 @@ export const findOverlappingBookings = async ({
   startTime,
   endTime,
 }) => {
-  return Booking.find({
+  const own = await Booking.find({
     barberId: barberUserId,
     bookingDate: {
       $gte: dateStart,
@@ -79,6 +79,67 @@ export const findOverlappingBookings = async ({
   })
     .populate("statusId", "name type")
     .lean();
+
+  // A time proposed by a barber is held for the customer until they answer.
+  const holds = await findRescheduleHoldsOnDate({
+    barberUserId,
+    dateStart,
+    dateEnd,
+  });
+  const heldHere = holds.filter(
+    (h) => h.startTime < endTime && h.endTime > startTime,
+  );
+
+  return [...own, ...heldHere];
+};
+
+// Pending reschedules whose proposed time falls in the range, shaped like the
+// booking they would become (proposed date and times in place of the current).
+export const findRescheduleHoldsOnDate = async ({
+  barberUserId,
+  dateStart,
+  dateEnd,
+}) => {
+  const pending = await Booking.find({
+    barberId: barberUserId,
+    rescheduleProposedDate: { $gte: dateStart, $lt: dateEnd },
+    deletedAt: null,
+  })
+    .populate("statusId", "name type")
+    .lean();
+
+  return pending.map((b) => ({
+    ...b,
+    bookingDate: b.rescheduleProposedDate,
+    startTime: b.rescheduleProposedStartTime,
+    endTime: b.rescheduleProposedEndTime,
+  }));
+};
+
+// A customer's own booking, with its status, for answering a reschedule.
+export const findBookingForCustomerAction = async (bookingId, customerId) => {
+  return Booking.findOne({
+    _id: bookingId,
+    customerId,
+    deletedAt: null,
+  }).populate("statusId", "name type");
+};
+
+// Reschedule proposals whose answer time has run out.
+export const findDueReschedules = async (now = new Date()) => {
+  const pending = await Status.findOne({
+    type: "BOOKING",
+    name: "PENDING_CUSTOMER_RESCHEDULE",
+  })
+    .select("_id")
+    .lean();
+  if (!pending) return [];
+
+  return Booking.find({
+    statusId: pending._id,
+    holdExpiresAt: { $lt: now },
+    deletedAt: null,
+  }).populate("statusId", "name type");
 };
 
 // Fetch booking request details for the logged-in barber
@@ -342,6 +403,8 @@ export const findBookingCancellationDetails = async (bookingId, customerId) => {
     .select(
       "appointmentCode bookingDate startTime endTime " +
         "statusId cancelReason totalAmount depositAmount " +
+        "subtotalAmount originalSubtotalAmount serviceDiscountAmount " +
+        "loyaltyDiscountAmount loyaltyPointsRedeemed " +
         "branchId barberId updatedAt",
     )
     .populate("statusId", "name type description")
@@ -510,6 +573,7 @@ export const completeBookingIfInStatus = async (
   fromStatusId,
   completedStatusId,
   completedAt,
+  extra = {},
 ) => {
   return Booking.findOneAndUpdate(
     { _id: bookingId, statusId: fromStatusId, deletedAt: null },
@@ -518,6 +582,7 @@ export const completeBookingIfInStatus = async (
         statusId: completedStatusId,
         actualEndTime: completedAt,
         isActive: false,
+        ...extra,
       },
     },
     { returnDocument: "after" },
@@ -557,16 +622,9 @@ export const findUpcomingBookingsByBarber = async (
     barberId: barberUserId,
     deletedAt: null,
     $or: [
-      {
-        statusId: { $in: statusIds },
-        $or: [
-          { bookingDate: { $gt: today } },
-          {
-            bookingDate: today,
-            startTime: { $gte: currentTimeStr },
-          },
-        ],
-      },
+      // Confirmed visits stay listed after their start time (the app shows them as
+      // overdue) until they are started, marked no-show or closed by the server.
+      { statusId: { $in: statusIds } },
       ...(inProgressStatus ? [{ statusId: inProgressStatus._id }] : []),
     ],
   };
@@ -693,6 +751,45 @@ export const findCompletedBookingById = async (bookingId, customerId) => {
   });
 };
 
+// Confirmed visits that started at or before the given Karachi date and time.
+export const findConfirmedStartedBefore = async (dateStr, timeStr, limit = 100) => {
+  const confirmed = await Status.findOne({
+    type: "BOOKING",
+    name: "CONFIRMED",
+    deletedAt: null,
+  })
+    .select("_id")
+    .lean();
+  if (!confirmed) return [];
+  const day = new Date(`${dateStr}T00:00:00.000Z`);
+  return Booking.find({
+    statusId: confirmed._id,
+    deletedAt: null,
+    $or: [
+      { bookingDate: { $lt: day } },
+      { bookingDate: day, startTime: { $lte: timeStr } },
+    ],
+  })
+    .populate("statusId", "name type")
+    .sort({ bookingDate: 1, startTime: 1 })
+    .limit(limit);
+};
+
+// The server's own no-show: only while the visit is still confirmed, so a
+// barber who starts it at the same moment is never overwritten.
+export const markConfirmedBookingAsNoShow = async (bookingId) => {
+  const [confirmed, noShow] = await Promise.all([
+    Status.findOne({ type: "BOOKING", name: "CONFIRMED", deletedAt: null }).select("_id").lean(),
+    Status.findOne({ type: "BOOKING", name: "NO_SHOW", deletedAt: null }).select("_id").lean(),
+  ]);
+  if (!confirmed || !noShow) return null;
+  return Booking.findOneAndUpdate(
+    { _id: bookingId, statusId: confirmed._id, deletedAt: null },
+    { $set: { statusId: noShow._id, isActive: false } },
+    { returnDocument: "after" },
+  );
+};
+
 export const markBookingAsNoShow = async (bookingId, barberUserId) => {
   const noShowStatus = await Status.findOne({
     name: "NO_SHOW",
@@ -714,13 +811,16 @@ export const findBookingsByBarberPaginated = async (
   barberUserId,
   options = {},
 ) => {
-  const { page = 1, limit = 10, statusName = null } = options;
+  const { page = 1, limit = 10, statusName = null, branchId = null } = options;
   const skip = (page - 1) * limit;
 
   const filter = {
     barberId: barberUserId,
     deletedAt: null,
   };
+  // A salon owner only sees the bookings made at their own salon, not the ones
+  // the barber had before moving there.
+  if (branchId) filter.branchId = branchId;
 
   // Status filter (optional)
   if (statusName) {
@@ -921,4 +1021,63 @@ export const expireStaleHolds = async (barberUserId) => {
     }
   }
   return changed;
+};
+
+// ==========================================
+// PHASE 11: SUBSTITUTE BARBER
+// ==========================================
+
+// Paid bookings that have not started and could be given to another barber.
+// `branchId` and `barberUserId` are optional filters.
+export const findSubstitutableBookings = async ({
+  branchId = null,
+  barberUserId = null,
+  fromDate,
+  toDate = null,
+}) => {
+  const statuses = await Status.find({
+    type: "BOOKING",
+    name: { $in: ["CONFIRMED", "PENDING_BARBER_APPROVAL"] },
+  }).select("_id");
+
+  const query = {
+    statusId: { $in: statuses.map((s) => s._id) },
+    bookingDate: toDate ? { $gte: fromDate, $lte: toDate } : { $gte: fromDate },
+    deletedAt: null,
+  };
+  if (branchId) query.branchId = branchId;
+  if (barberUserId) query.barberId = barberUserId;
+
+  return Booking.find(query)
+    .populate("statusId", "name type")
+    .populate("customerId", "name phone profilePhoto")
+    .populate("barberId", "name phone")
+    .sort({ bookingDate: 1, startTime: 1 })
+    .lean();
+};
+
+export const findBookingInBranchWithStatus = async (bookingId, branchId) => {
+  return Booking.findOne({ _id: bookingId, branchId, deletedAt: null })
+    .populate("statusId", "name type")
+    .populate("customerId", "name phone profilePhoto");
+};
+
+// How many visits this customer has completed with each barber.
+export const countCompletedVisitsByBarber = async (
+  customerId,
+  barberUserIds,
+  completedStatusId,
+) => {
+  const rows = await Booking.aggregate([
+    {
+      $match: {
+        customerId,
+        barberId: { $in: barberUserIds },
+        statusId: completedStatusId,
+        deletedAt: null,
+      },
+    },
+    { $group: { _id: "$barberId", visits: { $sum: 1 } } },
+  ]);
+  return Object.fromEntries(rows.map((r) => [String(r._id), r.visits]));
 };

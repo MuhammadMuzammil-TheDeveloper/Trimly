@@ -43,6 +43,7 @@ beforeEach(async () => {
       "CONFIRMED", "IN_PROGRESS", "REJECTED", "CANCELLED", "COMPLETED", "EXPIRED"]
       .map((name) => ({ name, type: "BOOKING" })),
     ...["WAITING", "PROMOTED", "EXPIRED"].map((name) => ({ name, type: "QUEUE" })),
+    { name: "SUCCESS", type: "PAYMENT" },
   ]);
   await Booking.init();
 
@@ -196,13 +197,14 @@ describe("one service at a time", () => {
     const first = await confirm("11:00");
     const second = await confirm("12:00");
 
+    later(61); // the first appointment time (11:00) has arrived
     await startService(barber.userId, first, true);
     later(150); // the second appointment time has arrived
     await expect(startService(barber.userId, second, true)).rejects.toThrow(
       "ANOTHER_SERVICE_IN_PROGRESS",
     );
 
-    await completeService(barber.userId, first);
+    await completeService(barber.userId, first, { customerPaid: true });
     await expect(startService(barber.userId, second, true)).resolves.toMatchObject({
       status: "IN_PROGRESS",
     });
@@ -226,7 +228,8 @@ describe("moving the queue", () => {
     expect((await getMyQueueEntry(third)).position).toBe(1);
     expect(await noticesFor(first)).toEqual(["BOOKING_REJECTED"]);
     expect(await noticesFor(second)).toEqual(["QUEUE_PROMOTED"]);
-    expect(await noticesFor(barber.userId)).toEqual(["BOOKING_REQUEST"]);
+    // One for the first request and one for the customer moved up the queue.
+    expect(await noticesFor(barber.userId)).toEqual(["BOOKING_REQUEST", "BOOKING_REQUEST"]);
   });
 
   it("moves on when the barber does not answer in two minutes", async () => {

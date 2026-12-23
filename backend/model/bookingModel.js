@@ -60,6 +60,14 @@ const bookingSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Set when the barber completes the service: did the customer pay the
+    // rest (total minus deposit) at the salon? null until then.
+    remainingPaid: { type: Boolean, default: null },
+    remainingAmount: { type: Number, default: null },
+    // A barber's reschedule proposal, kept until the customer answers.
+    rescheduleProposedDate: { type: Date, default: null },
+    // Why the barber asked to move the appointment (shown to the customer).
+    rescheduleReason: { type: String, default: null },
     rescheduleProposedStartTime: { type: String, default: null },
     rescheduleProposedEndTime: { type: String, default: null },
     holdExpiresAt: {
@@ -73,7 +81,11 @@ const bookingSchema = new mongoose.Schema(
           ref: "Service",
         },
         name: String,
+        // The price the customer pays for this service (after a service discount).
         price: Number,
+        // Phase 14: the list price and the discount that was applied.
+        originalPrice: Number,
+        discountPercentage: Number,
         durationMinutes: Number,
       },
     ],
@@ -110,6 +122,30 @@ const bookingSchema = new mongoose.Schema(
       default: null,
       trim: true,
     },
+    // Service discount (phase 14): list price of all services, the discount
+    // taken off, and subtotalAmount = the price after it (before loyalty points).
+    originalSubtotalAmount: { type: Number, default: null },
+    serviceDiscountAmount: { type: Number, default: 0 },
+    // Loyalty redemption (phase 13). totalAmount is the price after the
+    // discount; subtotalAmount is the price before it. The points are taken
+    // from the customer when the deposit is paid.
+    subtotalAmount: { type: Number, default: null },
+    loyaltyDiscountAmount: { type: Number, default: 0 },
+    loyaltyPointsRedeemed: { type: Number, default: 0 },
+    loyaltyQuoteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "LoyaltyQuote",
+      default: null,
+    },
+    // Set when the salon owner moved the booking to another barber. The
+    // customer may then cancel for a full refund until 1 hour before the start.
+    substitutedFromBarberId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    substitutedAt: { type: Date, default: null },
+    substituteReason: { type: String, default: null, trim: true },
     deletedAt: {
       type: Date,
       default: null,

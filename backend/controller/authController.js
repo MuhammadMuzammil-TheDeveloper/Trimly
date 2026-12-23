@@ -230,9 +230,13 @@ export const ResetPassword = async (req, res) => {
 export const updatePassword = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body;
 
-    await passwordService.updateUserPassword(userId, newPassword);
+    await passwordService.updateUserPassword(
+      userId,
+      currentPassword,
+      newPassword,
+    );
 
     return res.status(200).json({
       success: true,
@@ -243,6 +247,25 @@ export const updatePassword = async (req, res) => {
       return res.status(404).json({
         success: false,
         error: { code: "USER_NOT_FOUND", message: "User not found" },
+      });
+    }
+    // 400 (not 401) so the app's token-refresh interceptor is not triggered.
+    if (error.message === "INVALID_CURRENT_PASSWORD") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "INVALID_CURRENT_PASSWORD",
+          message: "Current password is incorrect",
+        },
+      });
+    }
+    if (error.message === "SAME_PASSWORD") {
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: "SAME_PASSWORD",
+          message: "New password must be different from the current password",
+        },
       });
     }
     return res.status(500).json({

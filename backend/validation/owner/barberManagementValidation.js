@@ -1,4 +1,5 @@
 import Joi from "joi";
+import { scheduleDaysRule } from "../schedule/scheduleDaysRule.js";
 
 const branchIdRule = Joi.string()
   .regex(/^[0-9a-fA-F]{24}$/)
@@ -67,6 +68,7 @@ export const barberBookingsQuerySchema = Joi.object({
 });
 
 export const ownerEditScheduleSchema = Joi.object({
+  branchId: branchIdRule,
   schedule: Joi.array()
     .items(
       Joi.object({
@@ -97,10 +99,12 @@ export const ownerEditScheduleSchema = Joi.object({
       }),
     )
     .min(1)
+    .custom(scheduleDaysRule)
     .required(),
 });
 
 export const setBarberUnavailabilitySchema = Joi.object({
+  branchId: branchIdRule,
   isUnavailable: Joi.boolean().required().messages({
     "any.required": "isUnavailable is required",
     "boolean.base": "isUnavailable must be a boolean",
@@ -145,19 +149,47 @@ export const setBarberUnavailabilitySchema = Joi.object({
     }),
 });
 
+const objectId = (label) =>
+  Joi.string()
+    .regex(/^[0-9a-fA-F]{24}$/)
+    .messages({ "string.pattern.base": `Invalid ${label} format` });
+
+const substituteReasonRule = Joi.string().trim().min(3).max(500).required().messages({
+  "any.required": "A reason is required",
+  "string.empty": "A reason is required",
+  "string.min": "Reason must be at least 3 characters long",
+  "string.max": "Reason cannot exceed 500 characters",
+});
+
+// The owner gives a paid booking to another barber of the salon.
 export const substituteBookingSchema = Joi.object({
-  bookingId: Joi.string()
-    .regex(/^[0-9a-fA-F]{24}$/)
+  branchId: branchIdRule,
+  bookingId: objectId("Booking ID").required().messages({
+    "any.required": "Booking ID is required",
+  }),
+  substituteBarberProfileId: objectId("Substitute Barber Profile ID")
     .required()
-    .messages({
-      "string.pattern.base": "Invalid Booking ID format",
-      "any.required": "Booking ID is required",
-    }),
-  substituteBarberProfileId: Joi.string()
-    .regex(/^[0-9a-fA-F]{24}$/)
-    .required()
-    .messages({
-      "string.pattern.base": "Invalid Substitute Barber Profile ID format",
-      "any.required": "Substitute Barber Profile ID is required",
-    }),
+    .messages({ "any.required": "Substitute Barber Profile ID is required" }),
+  reason: substituteReasonRule,
+});
+
+// Bookings that need a substitute; with barberProfileId, every upcoming
+// booking of that barber.
+export const needsSubstituteQuerySchema = Joi.object({
+  branchId: branchIdRule,
+  barberProfileId: objectId("Barber Profile ID").optional(),
+});
+
+export const substituteOptionsQuerySchema = Joi.object({
+  branchId: branchIdRule,
+});
+
+export const bookingIdParamSchema = Joi.object({
+  bookingId: objectId("Booking ID").required(),
+});
+
+// The owner cancels a paid booking nobody can serve; the deposit is refunded.
+export const ownerCancelBookingSchema = Joi.object({
+  branchId: branchIdRule,
+  reason: substituteReasonRule,
 });

@@ -52,3 +52,5 @@ frontend/android/app/debug.keystore
 frontend/google-services.json
 frontend/android/app/google-services.json
 eas-archive/
+
+recent_context.md

@@ -6,6 +6,7 @@ import Status from "../../model/statusModel.js";
 import * as notificationRepository from "../../repository/notificationRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
+import * as branchRepository from "../../repository/branchRepository.js";
 import { getRebookInfo } from "../booking/rebookService.js";
 import { getIO } from "../../config/socket.js";
 import { sendExpoPushNotification } from "./expoPushService.js";
@@ -26,20 +27,30 @@ const getAppointmentDateTime = (booking) => {
   );
 };
 
+// The reminder text for one person: the customer or the barber of the booking.
+const reminderMessage = (booking, userId) =>
+  String(userId) === String(booking.barberId)
+    ? `You have an appointment scheduled for ${booking.startTime}.`
+    : `Your TRIMLY appointment is scheduled for ${booking.startTime}. Please arrive on time.`;
+
 const getRecipients = (booking) => [
   booking.customerId,
   booking.barberId,
 ].filter(Boolean);
 
 const emitNotification = (notification) => {
-  const io = getIO();
-  io.to(`user:${notification.userId}`).emit(
-    "new_notification",
-    {
+  try {
+    // Previously scheduled rows may still have a code. Never send it to either role.
+    const data = { ...notification.data };
+    delete data.appointmentCode;
+    getIO().to("user:" + notification.userId).emit("new_notification", {
       success: true,
-      data: notification,
-    }
-  );
+      data: { ...notification, data },
+    });
+  } catch (error) {
+    // A failed socket must not skip the push, second recipient or reminder.
+    console.error("Notification socket error:", error.name);
+  }
 };
 
 // ======================================
@@ -58,6 +69,7 @@ export const notifyBookingConfirmed = async (booking) => {
 
       if (result) {
         emitNotification(result);
+        emitStatusChange(result.userId, result.bookingId, result.type);
         await sendExpoPushNotification(result);
       }
     }
@@ -89,7 +101,6 @@ const createConfirmationNotification = async (
           : `Your TRIMLY appointment has been confirmed for ${booking.startTime}.`,
       data: {
         bookingId: String(booking._id),
-        appointmentCode: booking.appointmentCode,
         startTime: booking.startTime,
       },
       status: "SENT",
@@ -130,7 +141,8 @@ export const scheduleAppointmentReminder = async (booking) => {
     const scheduledAt =
       reminderAt <= new Date() ? new Date() : reminderAt;
 
-    const recipients = [booking.customerId].filter(Boolean);
+    // The customer and the barber each get one reminder.
+    const recipients = [booking.customerId, booking.barberId].filter(Boolean);
 
     for (const userId of recipients) {
       const existing = await Notification.findOne({
@@ -146,10 +158,9 @@ export const scheduleAppointmentReminder = async (booking) => {
             bookingId: booking._id,
             type: REMINDER_TYPE,
             title: "Appointment Reminder",
-            message: `Your TRIMLY appointment is scheduled for ${booking.startTime}. Please arrive on time.`,
+            message: reminderMessage(booking, userId),
             data: {
               bookingId: String(booking._id),
-              appointmentCode: booking.appointmentCode,
               startTime: booking.startTime,
             },
             scheduledAt,
@@ -182,10 +193,9 @@ export const scheduleAppointmentReminder = async (booking) => {
             isRead: false,
             readAt: null,
             sentAt: null,
-            message: `Your TRIMLY appointment is scheduled for ${booking.startTime}. Please arrive on time.`,
+            message: reminderMessage(booking, userId),
             data: {
               bookingId: String(booking._id),
-              appointmentCode: booking.appointmentCode,
               startTime: booking.startTime,
             },
           },
@@ -221,11 +231,8 @@ const sendNow = async (userId, bookingId, type, title, message, data) => {
     if (!created) return;
 
     const plain = notification.toObject();
-    try {
-      emitNotification(plain);
-    } catch (socketError) {
-      console.error("Notification socket error:", socketError.message);
-    }
+    emitNotification(plain);
+    emitStatusChange(userId, bookingId, type);
     await sendExpoPushNotification(plain);
   } catch (error) {
     console.error(`${type} notification error:`, error.message);
@@ -237,7 +244,6 @@ const bookingDay = (booking) =>
 
 const bookingData = (booking) => ({
   bookingId: String(booking._id),
-  appointmentCode: booking.appointmentCode,
   startTime: booking.startTime,
 });
 
@@ -266,13 +272,13 @@ const queueData = async (entry) => ({
   rebook: await getRebookInfo(entry),
 });
 
-export const notifyOffPeakRejected = async (booking) =>
+export const notifyOffPeakRejected = async (booking, reason) =>
   sendNow(
     booking.customerId,
     booking._id,
     "OFF_PEAK_REJECTED",
     "Booking rejected",
-    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected. Your deposit will be refunded.`,
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected.${reasonText(reason ?? booking.cancelReason)} Your deposit will be refunded.`,
     await rebookData(booking),
   );
 
@@ -306,7 +312,7 @@ export const notifyBookingRejected = async (booking) =>
     booking._id,
     "BOOKING_REJECTED",
     "Booking rejected",
-    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected. Please choose another slot or barber.`,
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was rejected.${reasonText(booking.cancelReason)} Please choose another slot or barber.`,
     await rebookData(booking),
   );
 
@@ -430,11 +436,7 @@ const deliverBreakReminder = async (claimed) => {
   );
 
   if (sent && !running) {
-    try {
-      emitNotification(sent.toObject());
-    } catch (socketError) {
-      console.error("Notification socket error:", socketError.message);
-    }
+    emitNotification(sent.toObject());
     await sendExpoPushNotification(sent.toObject());
   }
 };
@@ -514,8 +516,6 @@ export const processDueNotifications = async () => {
         continue;
       }
 
-      const io = getIO();
-
       const sentNotification = await Notification.findOneAndUpdate(
         {
           _id: claimed._id,
@@ -570,6 +570,25 @@ export const processDueNotifications = async () => {
   }
 };
 
+// The owner gave the booking to another barber: the old barber's reminder is
+// cancelled and the new barber gets one (the customer's stays).
+export const moveAppointmentReminderToBarber = async (booking, previousBarberId) => {
+  try {
+    await Notification.updateMany(
+      {
+        bookingId: booking._id,
+        userId: previousBarberId,
+        type: REMINDER_TYPE,
+        status: "SCHEDULED",
+      },
+      { $set: { status: "CANCELLED" } },
+    );
+    await scheduleAppointmentReminder(booking);
+  } catch (error) {
+    console.error("Reminder move error:", error.message);
+  }
+};
+
 // ======================================
 // CANCEL PENDING REMINDERS
 // ======================================
@@ -594,3 +613,385 @@ export const cancelPendingBookingReminders = async (
     }
   );
 };
+
+// ======================================
+// RESCHEDULE NOTIFICATIONS
+// ======================================
+
+// Like sendNow, but a repeated event for the same booking replaces the old one.
+const sendRepeatable = async (userId, bookingId, type, title, message, data) => {
+  try {
+    const saved = await notificationRepository.upsertNotification({
+      userId,
+      bookingId,
+      type,
+      title,
+      message,
+      data,
+      status: "SENT",
+      sentAt: new Date(),
+    });
+
+    const plain = saved.toObject();
+    emitNotification(plain);
+    emitStatusChange(userId, bookingId, type);
+    await sendExpoPushNotification(plain);
+  } catch (error) {
+    console.error(`${type} notification error:`, error.message);
+  }
+};
+
+const proposedDay = (booking) =>
+  new Date(booking.rescheduleProposedDate).toISOString().slice(0, 10);
+
+const rescheduleData = (booking, extra = {}) => ({
+  ...bookingData(booking),
+  proposed: {
+    date: booking.rescheduleProposedDate ? proposedDay(booking) : null,
+    startTime: booking.rescheduleProposedStartTime,
+    endTime: booking.rescheduleProposedEndTime,
+  },
+  expiresAt: booking.holdExpiresAt,
+  reason: booking.rescheduleReason ?? null,
+  ...extra,
+});
+
+// Off-peak customers have until 1 hour before the appointment to answer.
+const answerBy = (booking) =>
+  booking.isOffPeakBooking
+    ? `Please answer before ${new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Karachi",
+        dateStyle: "medium",
+        timeStyle: "short",
+        hourCycle: "h23",
+      }).format(new Date(booking.holdExpiresAt))}.`
+    : "Please answer within 5 minutes.";
+
+// Call with the booking while its proposal is still stored.
+export const notifyRescheduleRequested = (booking) =>
+  sendRepeatable(
+    booking.customerId,
+    booking._id,
+    "RESCHEDULE_REQUESTED",
+    "New time proposed",
+    `The barber asks to move your appointment from ${bookingDay(booking)} ${booking.startTime} to ${proposedDay(booking)} ${booking.rescheduleProposedStartTime}.${reasonText(booking.rescheduleReason)} ${answerBy(booking)} If you do not answer, your appointment stays as it is.`,
+    rescheduleData(booking),
+  );
+
+// Call with the booking after the move, so startTime is the new time.
+export const notifyRescheduleAccepted = (booking) =>
+  sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "RESCHEDULE_ACCEPTED",
+    "Reschedule accepted",
+    `The customer accepted. The appointment is now ${bookingDay(booking)} at ${booking.startTime}.`,
+    bookingData(booking),
+  );
+
+export const notifyRescheduleRejected = (booking) =>
+  sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "RESCHEDULE_REJECTED",
+    "Reschedule rejected",
+    `The customer rejected the new time, so the appointment of ${bookingDay(booking)} at ${booking.startTime} is cancelled and the deposit is refunded.`,
+    bookingData(booking),
+  );
+
+// Tells both sides that nothing changed: the customer did not answer in time.
+export const notifyRescheduleExpired = async (booking) => {
+  await sendRepeatable(
+    booking.customerId,
+    booking._id,
+    "RESCHEDULE_EXPIRED",
+    "Time change expired",
+    `You did not answer in time, so your appointment stays on ${bookingDay(booking)} at ${booking.startTime}.`,
+    bookingData(booking),
+  );
+  await sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "RESCHEDULE_EXPIRED",
+    "No answer to your proposal",
+    `The customer did not answer, so the appointment stays on ${bookingDay(booking)} at ${booking.startTime}.`,
+    bookingData(booking),
+  );
+};
+
+// The customer accepted but the new time could not be applied any more.
+export const notifyRescheduleFailed = async (booking, reason) => {
+  await sendRepeatable(
+    booking.customerId,
+    booking._id,
+    "RESCHEDULE_FAILED",
+    "Time change not possible",
+    `The new time is no longer available, so your appointment stays on ${bookingDay(booking)} at ${booking.startTime}.`,
+    bookingData(booking),
+  );
+  await sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "RESCHEDULE_FAILED",
+    "Reschedule could not be applied",
+    reason,
+    bookingData(booking),
+  );
+};
+
+// ======================================
+// BOOKING EVENT NOTIFICATIONS AND LIVE STATUS
+// ======================================
+
+// " Reason: ..." for a message, or nothing when there is no reason.
+const reasonText = (reason) => {
+  const text = typeof reason === "string" ? reason.trim() : "";
+  return text ? ` Reason: ${text.replace(/\.+$/, "")}.` : "";
+};
+
+// The booking status a notification type stands for, sent live to the app as
+// "booking:status-changed" so lists and toasts refresh without polling.
+// Reschedule outcomes that return to CONFIRMED are left out on purpose: the
+// barber app shows a "paid" toast for CONFIRMED, and those already arrive as
+// new_notification.
+const STATUS_BY_TYPE = {
+  BOOKING_REQUEST: "PENDING_BARBER",
+  OFF_PEAK_REQUEST: "PENDING_BARBER_APPROVAL",
+  BOOKING_ACCEPTED: "PENDING_CUSTOMER",
+  BOOKING_CONFIRMED: "CONFIRMED",
+  BOOKING_REJECTED: "REJECTED",
+  OFF_PEAK_REJECTED: "REJECTED",
+  BOOKING_TIMEOUT: "EXPIRED",
+  BOOKING_EXPIRED: "EXPIRED",
+  OFF_PEAK_CANCELLED: "CANCELLED",
+  BOOKING_CANCELLED: "CANCELLED",
+  RESCHEDULE_REQUESTED: "PENDING_CUSTOMER_RESCHEDULE",
+  RESCHEDULE_REJECTED: "CANCELLED",
+  BOOKING_NO_SHOW: "NO_SHOW",
+  BOOKING_COMPLETED: "COMPLETED",
+  BOOKING_CANCELLED_BY_SALON: "CANCELLED",
+  BOOKING_AUTO_CANCELLED: "CANCELLED",
+};
+
+const emitStatus = (userId, bookingId, status, type = null) => {
+  try {
+    getIO()
+      .to(`user:${userId}`)
+      .emit("booking:status-changed", {
+        bookingId: String(bookingId),
+        status,
+        ...(type && { type }),
+      });
+  } catch (error) {
+    console.error("Booking status event error:", error.message);
+  }
+};
+
+const emitStatusChange = (userId, bookingId, type) => {
+  const status = STATUS_BY_TYPE[type];
+  if (status) emitStatus(userId, bookingId, status, type);
+};
+
+// For transitions that send no notification (a service starting).
+export const emitBookingStatusChanged = (booking, status) => {
+  for (const userId of getRecipients(booking)) {
+    emitStatus(userId, booking._id, status);
+  }
+};
+
+// The barber accepted: the customer has a few minutes to pay the deposit.
+export const notifyBookingAccepted = (booking) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_ACCEPTED",
+    "Booking accepted",
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was accepted. Please pay the deposit of PKR ${booking.depositAmount} within 3 minutes.`,
+    {
+      ...bookingData(booking),
+      depositAmount: booking.depositAmount,
+      expiresAt: booking.holdExpiresAt,
+    },
+  );
+
+// The customer cancelled. Pass the reason without the LATE_CANCEL prefix.
+export const notifyBookingCancelled = (booking, { reason, isLateCancel }) =>
+  sendNow(
+    booking.barberId,
+    booking._id,
+    "BOOKING_CANCELLED",
+    "Booking cancelled",
+    `The customer cancelled the appointment of ${bookingDay(booking)} at ${booking.startTime}.${reasonText(reason)} The slot is free again.`,
+    { ...bookingData(booking), reason, isLateCancel: Boolean(isLateCancel) },
+  );
+
+export const notifyBookingNoShow = (booking) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_NO_SHOW",
+    "Missed appointment",
+    `You did not show up for your appointment on ${bookingDay(booking)} at ${booking.startTime}, so the deposit of PKR ${booking.depositAmount} is not refunded.`,
+    { ...bookingData(booking), depositForfeited: true },
+  );
+
+export const notifyBookingCompleted = (
+  booking,
+  { pointsAwarded, remainingPaid, remainingAmount },
+) =>
+  sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_COMPLETED",
+    "Visit completed",
+    remainingPaid
+      ? `Thank you for visiting. You earned ${pointsAwarded} loyalty points.`
+      : `Your visit is completed. PKR ${remainingAmount} is still unpaid, so no loyalty points were added.`,
+    { ...bookingData(booking), pointsAwarded, remainingPaid, remainingAmount },
+  );
+
+// ======================================
+// PHASE 11: SUBSTITUTE BARBER AND SALON CANCELLATION
+// ======================================
+
+const karachiClock = (date) =>
+  new Date(date.getTime() + 5 * 60 * 60 * 1000).toISOString().slice(11, 16);
+
+// To the customer: the salon gave the booking to another barber. They may
+// cancel for a full refund until 1 hour before the appointment.
+export const notifyBookingSubstituted = (booking, { barberName, reason }) =>
+  sendRepeatable(
+    booking.customerId,
+    booking._id,
+    "BOOKING_SUBSTITUTED",
+    "Your barber was changed",
+    `The salon changed your barber for ${bookingDay(booking)} at ${booking.startTime} to ${barberName}.${reasonText(reason)} Your appointment stays confirmed. If you prefer not to keep it, you can cancel up to 1 hour before the appointment and get your deposit back.`,
+    { ...bookingData(booking), barberName, reason: reason ?? null },
+  );
+
+// To the new barber.
+export const notifyBookingAssigned = (booking, { customerName, reason }) =>
+  sendRepeatable(
+    booking.barberId,
+    booking._id,
+    "BOOKING_ASSIGNED",
+    "Booking assigned to you",
+    `The salon assigned you a booking for ${bookingDay(booking)} at ${booking.startTime}${customerName ? ` (${customerName})` : ""}.${reasonText(reason)}`,
+    { ...bookingData(booking), reason: reason ?? null },
+  );
+
+// To the barber who had the booking before.
+export const notifyBookingReassigned = (booking, previousBarberId, { reason }) =>
+  sendRepeatable(
+    previousBarberId,
+    booking._id,
+    "BOOKING_REASSIGNED",
+    "Booking moved to another barber",
+    `The salon moved your booking of ${bookingDay(booking)} at ${booking.startTime} to another barber.${reasonText(reason)}`,
+    { ...bookingData(booking), reason: reason ?? null },
+  );
+
+// To the customer (full refund) and the barber the booking was with.
+export const notifyBookingCancelledBySalon = async (booking, { reason }) => {
+  await sendNow(
+    booking.customerId,
+    booking._id,
+    "BOOKING_CANCELLED_BY_SALON",
+    "Booking cancelled by the salon",
+    `The salon had to cancel your appointment of ${bookingDay(booking)} at ${booking.startTime}.${reasonText(reason)} Your deposit of PKR ${booking.depositAmount} will be refunded in full.`,
+    {
+      ...bookingData(booking),
+      reason: reason ?? null,
+      refundedAmount: booking.depositAmount,
+    },
+  );
+  await sendNow(
+    booking.barberId,
+    booking._id,
+    "BOOKING_CANCELLED_BY_SALON",
+    "Booking cancelled by the salon",
+    `The salon cancelled the appointment of ${bookingDay(booking)} at ${booking.startTime}.${reasonText(reason)}`,
+    { ...bookingData(booking), reason: reason ?? null },
+  );
+};
+
+// To the owner: a booking still has no substitute and will be cancelled.
+export const notifySubstituteNeeded = (ownerId, booking, autoCancelAt) =>
+  sendNow(
+    ownerId,
+    booking._id,
+    "SUBSTITUTE_NEEDED",
+    "Booking needs a substitute barber",
+    `The booking of ${bookingDay(booking)} at ${booking.startTime} has no available barber. Assign a substitute, or it is cancelled and refunded automatically at ${karachiClock(autoCancelAt)}.`,
+    {
+      ...bookingData(booking),
+      barberId: String(booking.barberId),
+      branchId: String(booking.branchId),
+      autoCancelAt,
+    },
+  );
+
+// To the owner: the booking was cancelled by the system.
+export const notifyBookingAutoCancelled = (ownerId, booking) =>
+  sendNow(
+    ownerId,
+    booking._id,
+    "BOOKING_AUTO_CANCELLED",
+    "Booking cancelled automatically",
+    `The booking of ${bookingDay(booking)} at ${booking.startTime} had no available barber 2 hours before the start, so it was cancelled and the customer's deposit is refunded.`,
+    bookingData(booking),
+  );
+
+// ======================================
+// OWNER NOTIFICATIONS
+// ======================================
+
+// Sends to the owner of the booking's salon. The text has no customer name,
+// price or appointment code, and the push only says to open the app.
+const toOwner = async (booking, type, title, message, extra = {}) => {
+  try {
+    const branchId = String(booking.branchId?._id ?? booking.branchId);
+    const ownerId = (await branchRepository.findBranchById(branchId))?.ownerId;
+    if (!ownerId) return;
+    await sendNow(ownerId, booking._id, type, title, message, {
+      ...bookingData(booking),
+      branchId,
+      barberId: String(booking.barberId?._id ?? booking.barberId),
+      ...extra,
+    });
+  } catch (error) {
+    console.error(`${type} owner notification error:`, error.message);
+  }
+};
+
+// A customer cancelled a paid booking of the salon.
+export const notifyOwnerBookingCancelled = (booking, { isLateCancel }) =>
+  toOwner(
+    booking,
+    "OWNER_BOOKING_CANCELLED",
+    "Booking cancelled by the customer",
+    `A customer cancelled the booking of ${bookingDay(booking)} at ${booking.startTime}.${isLateCancel ? " It was a late cancellation, so the deposit is kept." : ""}`,
+    { isLateCancel: Boolean(isLateCancel) },
+  );
+
+// A customer did not come to a booking of the salon.
+export const notifyOwnerNoShow = (booking) =>
+  toOwner(
+    booking,
+    "OWNER_BOOKING_NO_SHOW",
+    "Customer did not show up",
+    `A customer did not come to the booking of ${bookingDay(booking)} at ${booking.startTime}.`,
+  );
+
+// A paid off-peak booking was refused by the barber or got no answer in time;
+// the customer's deposit is refunded.
+export const notifyOwnerOffPeakDeclined = (booking, { byTimeout }) =>
+  toOwner(
+    booking,
+    "OWNER_OFF_PEAK_DECLINED",
+    byTimeout ? "Booking cancelled: no answer from the barber" : "Barber declined a booking",
+    byTimeout
+      ? `The barber did not answer the booking of ${bookingDay(booking)} at ${booking.startTime} in time, so it was cancelled and the deposit is refunded.`
+      : `The barber declined the booking of ${bookingDay(booking)} at ${booking.startTime}. The deposit is refunded.`,
+    { byTimeout: Boolean(byTimeout) },
+  );
