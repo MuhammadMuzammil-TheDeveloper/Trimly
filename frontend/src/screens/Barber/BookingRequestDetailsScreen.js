@@ -17,6 +17,7 @@ import { actionError, barberDetail, requestDeadline } from '../../services/appoi
 import useBarberAction from '../../hooks/useBarberAction';
 import formatDuration from '../../utils/formatDuration';
 import { serverNow } from '../../utils/serverClock';
+import { respondByText } from '../../utils/respondBy';
 
 // What a booking that is no longer waiting for an answer means for the barber.
 const OVER = {
@@ -251,16 +252,20 @@ const BookingRequestDetailsScreen = () => {
         {isPending && (
           <View style={styles.timerCard}>
             <Text style={styles.timerLabel}>
-              {isExpired ? 'Request Expired' : 'Time Remaining'}
+              {isExpired ? 'Request Expired' : offPeak ? 'Respond before' : 'Time Remaining'}
             </Text>
 
+            {/* Off-peak: a fixed time, not a countdown that could read hundreds of minutes. */}
             <Text
               style={[
                 styles.timerValue,
+                offPeak && styles.timerValueSmall,
                 isExpired && styles.expiredText,
               ]}
             >
-              {formatCountdown(remainingMs)}
+              {offPeak && hasValidExpiry
+                ? respondByText(expiryTime, currentTime)
+                : formatCountdown(remainingMs)}
             </Text>
 
             <Text style={styles.timerHint}>
@@ -490,6 +495,11 @@ const styles = StyleSheet.create({
     fontSize: 36,
     fontWeight: '700',
     marginVertical: 8,
+  },
+
+  timerValueSmall: {
+    fontSize: 24,
+    textAlign: 'center',
   },
 
   expiredText: {

@@ -93,7 +93,7 @@ function hookRuntime() {
 }
 
 // Expands the hook-free building blocks so their buttons and text are visible.
-const PURE = ['Panel', 'State', 'Button', 'Field'];
+const PURE = ['DepositSheet', 'Panel', 'State', 'Button', 'Field'];
 function expand(node) {
   if (Array.isArray(node)) return node.map(expand);
   if (!node || typeof node !== 'object') return node;
@@ -158,6 +158,10 @@ function app(server = {}, extra = {}) {
   const load = loader({ ...testMocks, react,
     'react-native': { ...panelNative, AppState: { addEventListener: () => ({ remove() {} }) },
       Alert: { alert: (...args) => alerts.push(args) } },
+    // The off-peak deposit sheet has its own tests. Here it is one button: paying sends the request.
+    'components/Customer/DepositSheet': { __esModule: true, default: function DepositSheet(props) {
+      return react.createElement('Pressable', { accessibilityLabel: 'sheet-pay', accessibilityState: { expanded: props.visible }, onPress: props.onPay });
+    } },
     'store/useAuthStore': auth, 'services/api': api, 'navigation/navigationRef': navigation, ...extra });
   const review = (row = slot, flow = 'TIMER') => {
     const view = mount(load(explore + 'BookingReviewScreen').default, { navigation,
@@ -165,7 +169,13 @@ function app(server = {}, extra = {}) {
     // The button is pressed once the price has arrived, as a customer would.
     const submit = async () => {
       await settle(view);
-      return pressables(view.render()).find(node => node.props.onPress?.name === 'handleConfirmBooking')?.props.onPress();
+      const tree = expand(view.render());
+      const sent = (pressables(tree).find(node => node.props.onPress?.name === 'handleConfirmBooking') ||
+        pressables(tree).find(node => node.props.accessibilityLabel === 'sheet-pay'))?.props.onPress();
+      // The off-peak button does not return the request's promise, so let it finish.
+      await sent;
+      await settle(view);
+      return sent;
     };
     return { ...view, submit };
   };
@@ -238,7 +248,7 @@ test('off-peak explains the immediate simulated deposit and never starts another
   assert.match(words(view.render()), /not refunded if you cancel/);
   await view.submit();
   assert.equal(a.alerts.length, 0);
-  assert.match(words(view.render()), /Simulated deposit: Rs 150/);
+  assert.match(words(view.render()), /Deposit paid: Rs 150/);
   assert.doesNotMatch(words(view.render()), /private-code/);
   assert.equal(a.calls.length, 2);
 });
@@ -458,4 +468,51 @@ test('selecting another date ignores late slots and keeps break times disabled',
   button(tree, 'Continue').props.onPress();
   assert.equal(a.routes[0][1].selectedDate, later);
   assert.equal(a.routes[0][1].selectedSlot.canJoinQueue, true);
+});
+
+// ---------- off-peak: the deposit is paid before the request is sent ----------
+test('off-peak: the main button only opens the deposit sheet, paying in it sends the request once', async () => {
+  const a = app({ get: () => ok(times(slot, 'OFF_PEAK')), post: () => ok({ ...confirmed, depositAmount: 150, status: 'PENDING_BARBER_APPROVAL' }) });
+  const { mount } = a;
+  const view = a.review(slot, 'OFF_PEAK');
+  await settle(view);
+  const sheet = () => nodes(expand(view.render())).find(n => n.props?.accessibilityLabel === 'sheet-pay');
+  assert.equal(sheet().props.accessibilityState.expanded, false);
+  const main = pressables(expand(view.render())).find(n => words(n) === 'Pay deposit');
+  assert.ok(main, 'the review button asks for the deposit');
+  main.props.onPress();
+  await settle(view);
+  assert.equal(a.calls.filter(c => c[0] === 'post' && c[1] === '/api/bookings').length, 0, 'nothing is sent yet');
+  assert.equal(sheet().props.accessibilityState.expanded, true);
+  sheet().props.onPress(); sheet().props.onPress();
+  await settle(view);
+  assert.equal(a.calls.filter(c => c[0] === 'post' && c[1] === '/api/bookings').length, 1);
+  void mount;
+});
+
+test('the deposit sheet checks the card, clears it and calls pay once', async () => {
+  const { mount, react } = hookRuntime();
+  const load = loader({ ...testMocks, react, 'react-native': { ...panelNative } });
+  const paid = [];
+  const view = mount(load('components/Customer/DepositSheet').default,
+    { visible: true, amount: 150, busy: false, onClose() {}, onPay: () => paid.push(1) });
+  const tree = () => expand(view.render());
+  const input = label => nodes(tree()).find(n => n.type === 'TextInput' && n.props.accessibilityLabel === label);
+  const payButton = () => pressables(tree()).find(n => /^Pay Rs\. 150/.test(words(n)));
+  assert.match(words(tree()), /Rs\. 150/);
+  assert.match(words(tree()), /refunded/);
+
+  payButton().props.onPress();
+  assert.equal(paid.length, 0);
+  assert.match(words(tree()), /Enter the name as shown on the card/);
+
+  input('Cardholder name').props.onChangeText('Ali Khan');
+  input('Card number').props.onChangeText('4242424242424242');
+  input('Expiry').props.onChangeText('1230');
+  input('CVV').props.onChangeText('123');
+  assert.equal(input('Card number').props.value, '4242 4242 4242 4242');
+  assert.equal(input('Expiry').props.value, '12/30');
+  payButton().props.onPress();
+  assert.equal(paid.length, 1);
+  assert.equal(input('Card number').props.value, '', 'card details are cleared after paying');
 });

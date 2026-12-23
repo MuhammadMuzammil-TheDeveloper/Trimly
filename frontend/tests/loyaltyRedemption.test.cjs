@@ -157,6 +157,10 @@ function app(server = {}, extra = {}) {
   const load = loader({ ...testMocks, react,
     'react-native': { ...panelNative, AppState: { addEventListener: () => ({ remove() {} }) },
       Alert: { alert: (...args) => alerts.push(args) } },
+    // The off-peak deposit sheet has its own tests. Here it is one button: paying sends the request.
+    'components/Customer/DepositSheet': { __esModule: true, default: function DepositSheet(props) {
+      return react.createElement('Pressable', { accessibilityLabel: 'sheet-pay', accessibilityState: { expanded: props.visible }, onPress: props.onPay });
+    } },
     'store/useAuthStore': auth, 'services/api': api, 'navigation/navigationRef': navigation, ...extra });
   const review = (row = slot, flow = 'TIMER') => {
     const view = mount(load(explore + 'BookingReviewScreen').default, { navigation,
@@ -214,7 +218,7 @@ test('the quote request sends the selection and points; the summary passes spend
 });
 
 // The review screen, with the redemption flag on or off.
-const PARTS = ['RedeemPoints', 'Row'];
+const PARTS = ['RedeemPoints', 'Row', 'DepositSheet'];
 const show = node => Array.isArray(node) ? node.map(show) : !node || typeof node !== 'object' ? node
   : typeof node.type === 'function' && PARTS.includes(node.type.name) ? show(node.type(node.props))
     : { ...node, props: { ...node.props, children: show(node.props?.children) } };
@@ -239,7 +243,9 @@ function reviewScreen({ flag = true, row = pricedSlot, flow = 'TIMER', quote = b
       selectedSlot: { ...row, bookingFlow: flow } } } });
   const render = async () => show(await settle(view));
   const press = (tree, match) => pressables(tree).find(n => n.props.accessibilityLabel === match || words(n) === match);
-  const submit = tree => pressables(tree).find(n => n.props.onPress?.name === 'handleConfirmBooking');
+  // Off-peak sends the request from the deposit sheet's pay button, every other flow from the main button.
+  const submit = tree => pressables(tree).find(n => n.props.onPress?.name === 'handleConfirmBooking') ||
+    pressables(tree).find(n => n.props.accessibilityLabel === 'sheet-pay');
   const posts = url => a.calls.filter(c => c[0] === 'post' && c[1] === url).map(c => c[2]);
   // Choose n blocks of points and check the discount.
   const redeem = async (blocks = 1) => {

@@ -11,7 +11,8 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
 import useNotificationStore from '../../store/useNotificationStore';
 
-const BarberHeader = ({ navigation }) => {
+// onMenuPress adds the hamburger button (the dashboard uses it).
+const BarberHeader = ({ navigation, onMenuPress }) => {
   const unreadCount = useNotificationStore(
     (state) => state.unreadCount
   );
@@ -19,6 +20,17 @@ const BarberHeader = ({ navigation }) => {
   return (
     <View style={styles.header}>
       <View style={styles.brandRow}>
+        {onMenuPress && (
+          <TouchableOpacity
+            style={styles.menuButton}
+            onPress={onMenuPress}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel="Open menu"
+          >
+            <Ionicons name="menu" size={26} color={Colors.accent} />
+          </TouchableOpacity>
+        )}
         <MaterialCommunityIcons
           name="content-cut"
           size={21}
@@ -92,6 +104,15 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: Colors.accent,
     marginLeft: 5,
+  },
+
+  menuButton: {
+    width: 44,
+    height: 44,
+    marginLeft: -10,
+    marginRight: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 
   headerRight: {

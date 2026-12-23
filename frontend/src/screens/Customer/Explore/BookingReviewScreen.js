@@ -24,6 +24,7 @@ import formatDuration from '../../../utils/formatDuration';
 import { supports } from '../../../utils/featureFlags';
 import useRedemption from '../../../hooks/useRedemption';
 import RedeemPoints from '../../../components/Customer/RedeemPoints';
+import DepositSheet from '../../../components/Customer/DepositSheet';
 import { confirmsQuote, sameMoney } from '../../../utils/redemption';
 import usePriceQuote from '../../../hooks/usePriceQuote';
 import { PRICE_CHANGED, changedTotal, priceRows } from '../../../utils/pricing';
@@ -101,6 +102,8 @@ const BookingReviewScreen = ({ navigation, route }) => {
   const [successModalVisible, setSuccessModalVisible] = useState(false);
   const [queue, setQueue] = useState(null);
   const [bookingConfirmation, setBookingConfirmation] = useState(null);
+  // Off-peak: the deposit card form opens before the request is sent.
+  const [payOpen, setPayOpen] = useState(false);
 
   const totalAmount = useMemo(
     () =>
@@ -727,7 +730,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
 
           <Text style={styles.noteText}>
             {offPeak
-              ? 'Off-peak booking. Submitting records a simulated 30% deposit immediately, and it is not refunded if you cancel. The barber still needs to approve your visit. Do not pay again.'
+              ? 'Off-peak booking. The barber is not working right now, so you pay the 30% deposit first and the barber confirms later. If the barber declines or does not answer, the deposit is refunded. It is not refunded if you cancel.'
               : joiningQueue
                 ? 'You can join the queue without a deposit. If the slot opens while your request is being processed, it may go directly to the barber.'
                 : 'The barber must accept your request before you can pay the deposit. Check My Bookings for updates.'}
@@ -756,7 +759,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
             confirmDisabled && styles.disabledButton,
           ]}
           disabled={confirmDisabled}
-          onPress={submitted ? navigateToBookings : handleConfirmBooking}
+          onPress={submitted ? navigateToBookings : offPeak ? () => setPayOpen(true) : handleConfirmBooking}
         >
           {isSubmitting ? (
             <ActivityIndicator
@@ -766,7 +769,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
           ) : (
             <>
               <Text style={styles.confirmButtonText}>
-                {submitted ? 'My bookings' : priceChange ? 'Confirm new price' : joiningQueue ? 'Request queue' : offPeak ? 'Submit off-peak' : 'Confirm booking'}
+                {submitted ? 'My bookings' : priceChange ? 'Confirm new price' : joiningQueue ? 'Request queue' : offPeak ? 'Pay deposit' : 'Confirm booking'}
               </Text>
 
               <Ionicons
@@ -778,6 +781,16 @@ const BookingReviewScreen = ({ navigation, route }) => {
           )}
         </Pressable>
       </View>
+
+      {offPeak && !submitted && (
+        <DepositSheet
+          visible={payOpen}
+          amount={display?.depositAmount}
+          busy={isSubmitting}
+          onClose={() => setPayOpen(false)}
+          onPay={() => { setPayOpen(false); handleConfirmBooking(); }}
+        />
+      )}
 
       {queue && <QueueStatus token={token} entry={queue} onRebook={() => setQueue(null)} close={() => {
         setQueue(null);
@@ -854,7 +867,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Text style={styles.acceptanceText}>
                 {bookingConfirmation?.status === 'PENDING_BARBER_APPROVAL'
                   ? (Number.isFinite(bookingConfirmation.depositAmount)
-                    ? 'Simulated deposit: Rs ' + formatAmount(bookingConfirmation.depositAmount) + '. No further deposit is due.'
+                    ? 'Deposit paid: Rs ' + formatAmount(bookingConfirmation.depositAmount) + '. No further payment is due. The barber will confirm your visit.'
                     : 'Do not pay another deposit. Check My Bookings for updates.')
                   : bookingConfirmation?.message || 'Check My Bookings for updates.'}
                 {bookingConfirmation?.points > 0 && (offPeak

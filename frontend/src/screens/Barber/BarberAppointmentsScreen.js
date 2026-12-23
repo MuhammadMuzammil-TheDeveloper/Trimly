@@ -18,6 +18,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
 import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
+import { offPeakDeadlineFromStart, respondByText } from '../../utils/respondBy';
 import RiskBadge from '../../components/Barber/RiskBadge';
 
 /* ------------------------------------------------------------------ */
@@ -361,6 +362,12 @@ export default function BarberAppointmentsScreen({ navigation }) {
           </Text>
         </View>
 
+        {item.status === 'PENDING_BARBER_APPROVAL' && (
+          <Text style={styles.respondByNote}>
+            Off-peak request. Respond before {respondByText(offPeakDeadlineFromStart(new Date(item.startTime).getTime())) || 'the visit (1 hour earlier)'}.
+          </Text>
+        )}
+
         {isOverdue(item) && (
           <Text style={styles.overdueNote}>
             Start it or mark a no-show. It is closed as a no-show after 3 hours.
@@ -529,6 +536,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
 /* ------------------------------------------------------------------ */
 
 const styles = StyleSheet.create({
+  respondByNote: { color: Colors.textSecondary, fontSize: 12, marginTop: 8 },
   overdueNote: { color: '#B33A3A', fontSize: 12, marginTop: 8 },
   safeArea: {
     flex: 1,

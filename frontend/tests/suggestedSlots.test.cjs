@@ -93,7 +93,7 @@ function hookRuntime() {
 }
 
 // Expands the hook-free building blocks so their buttons and text are visible.
-const PURE = ['Panel', 'State', 'Button', 'Field'];
+const PURE = ['DepositSheet', 'Panel', 'State', 'Button', 'Field'];
 function expand(node) {
   if (Array.isArray(node)) return node.map(expand);
   if (!node || typeof node !== 'object') return node;
@@ -157,6 +157,10 @@ function app(server = {}, extra = {}) {
   const load = loader({ ...testMocks, react,
     'react-native': { ...panelNative, AppState: { addEventListener: () => ({ remove() {} }) },
       Alert: { alert: (...args) => alerts.push(args) } },
+    // The off-peak deposit sheet has its own tests. Here it is one button: paying sends the request.
+    'components/Customer/DepositSheet': { __esModule: true, default: function DepositSheet(props) {
+      return react.createElement('Pressable', { accessibilityLabel: 'sheet-pay', accessibilityState: { expanded: props.visible }, onPress: props.onPay });
+    } },
     'store/useAuthStore': auth, 'services/api': api, 'navigation/navigationRef': navigation, ...extra });
   const review = (row = slot, flow = 'TIMER') => {
     const view = mount(load(explore + 'BookingReviewScreen').default, { navigation,

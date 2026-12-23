@@ -257,10 +257,10 @@ const NOW = Date.parse('2026-12-19T20:30:00Z'); // 01:30 on 20 December in Karac
 const awayReply = (from, to, count = 2) => ok({ barberProfile: { _id: profile, unavailableFrom: from + 'T00:00:00.000Z',
   unavailableTo: to + 'T00:00:00.000Z', unavailabilityReason: 'Sick' }, affectedBookingsCount: count, affectedBookings: [] });
 test('leave is sent as dates in Karachi time with the salon and the count is read back', async () => {
-  const { staff, calls } = fixture(() => awayReply('2026-12-22', '2026-12-24'));
-  const result = await staff.setUnavailability(scope, profile, { from: '2026-12-22', to: '2026-12-24', reason: ' Sick ' });
+  const { staff, calls } = fixture(() => awayReply('2099-12-22', '2099-12-24'));
+  const result = await staff.setUnavailability(scope, profile, { from: '2099-12-22', to: '2099-12-24', reason: ' Sick ' });
   assert.deepEqual(calls, [['patch', '/api/owner/barbers/' + profile + '/unavailability',
-    { isUnavailable: true, unavailableFrom: '2026-12-22', unavailableTo: '2026-12-24', reason: 'Sick', branchId: B }]]);
+    { isUnavailable: true, unavailableFrom: '2099-12-22', unavailableTo: '2099-12-24', reason: 'Sick', branchId: B }]]);
   assert.equal(result.affectedBookingsCount, 2);
 });
 test('clearing leave sends only the flag and needs both dates gone in the reply', async () => {
@@ -268,16 +268,16 @@ test('clearing leave sends only the flag and needs both dates gone in the reply'
   const { staff, calls } = fixture(() => cleared);
   await staff.clearUnavailability(scope, profile);
   assert.deepEqual(calls, [['patch', '/api/owner/barbers/' + profile + '/unavailability', { isUnavailable: false, branchId: B }]]);
-  for (const reply of [awayReply('2026-12-22', '2026-12-24'), ok({ barberProfile: { _id: other, unavailableFrom: null, unavailableTo: null } }), ok({})]) {
+  for (const reply of [awayReply('2099-12-22', '2099-12-24'), ok({ barberProfile: { _id: other, unavailableFrom: null, unavailableTo: null } }), ok({})]) {
     await assert.rejects(fixture(() => reply).staff.clearUnavailability(scope, profile), { uncertain: true });
   }
 });
 test('leave replies for other dates, another barber or without a count are not trusted', async () => {
-  for (const reply of [awayReply('2026-12-23', '2026-12-24'), awayReply('2026-12-22', '2026-12-25'),
-    awayReply('2026-12-22', '2026-12-24', null), awayReply('2026-12-22', '2026-12-24', -1),
-    ok({ barberProfile: { _id: other, unavailableFrom: '2026-12-22', unavailableTo: '2026-12-24' }, affectedBookingsCount: 0 })]) {
+  for (const reply of [awayReply('2099-12-23', '2099-12-24'), awayReply('2099-12-22', '2099-12-25'),
+    awayReply('2099-12-22', '2099-12-24', null), awayReply('2099-12-22', '2099-12-24', -1),
+    ok({ barberProfile: { _id: other, unavailableFrom: '2099-12-22', unavailableTo: '2099-12-24' }, affectedBookingsCount: 0 })]) {
     await assert.rejects(fixture(() => reply).staff.setUnavailability(scope, profile,
-      { from: '2026-12-22', to: '2026-12-24', reason: 'Sick' }), { uncertain: true });
+      { from: '2099-12-22', to: '2099-12-24', reason: 'Sick' }), { uncertain: true });
   }
 });
 test('leave dates follow Karachi time: today is allowed, the past and impossible dates are not', () => {
