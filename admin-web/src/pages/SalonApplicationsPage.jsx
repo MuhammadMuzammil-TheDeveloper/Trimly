@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChevronRight, ClipboardList, Search, Store, X } from "lucide-react";
 import salonApplicationService from "../services/salonApplicationService.js";
@@ -49,15 +49,19 @@ export default function SalonApplicationsPage() {
     dashboardService.getStats().then((s) => setCounts(s.applications)).catch(() => {});
   }, []);
 
+  // Only the newest request may update the screen; slower, older answers are dropped.
+  const latestRequest = useRef(0);
   const load = useCallback(async () => {
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setError(null);
     try {
-      setResult(await salonApplicationService.list({ page, limit: PAGE_SIZE, status, search }));
+      const data = await salonApplicationService.list({ page, limit: PAGE_SIZE, status, search });
+      if (requestId === latestRequest.current) setResult(data);
     } catch (e) {
-      setError(getErrorMessage(e));
+      if (requestId === latestRequest.current) setError(getErrorMessage(e));
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   }, [page, status, search]);
 
@@ -94,7 +98,7 @@ export default function SalonApplicationsPage() {
           <div className="relative w-full lg:max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
             <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search salon, area, owner or phone"
+              placeholder="Search salon, area, owner, phone or CNIC"
               className="h-10 w-full rounded-lg border border-sand bg-white pl-9 pr-9 text-sm outline-none placeholder:text-ink-300 focus:border-gold-500 focus:ring-2 focus:ring-gold-100" />
             {searchInput && (
               <button type="button" onClick={() => setSearchInput("")} aria-label="Clear search"

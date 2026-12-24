@@ -8,10 +8,11 @@ const dashboardService = {
     return data.data;
   },
 
-  // Newest first by submission; every status except drafts.
+  // Latest activity first: the decision time when decided, otherwise the submission time.
   async getRecent(limit = 8) {
-    const result = await salonApplicationService.list({ page: 1, limit, status: "ALL" });
-    return result.applications;
+    const result = await salonApplicationService.list({ page: 1, limit: 50, status: "ALL" });
+    const activityAt = (a) => new Date(a.reviewedAt || a.submittedAt).getTime();
+    return [...result.applications].sort((a, b) => activityAt(b) - activityAt(a)).slice(0, limit);
   },
 
   async getOldestPending(limit = 5) {
