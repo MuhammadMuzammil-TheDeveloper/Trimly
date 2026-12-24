@@ -77,10 +77,21 @@ All paths below are relative to `/api/owner`. Load `GET /salons` first. A single
 
 ## P4-28 backend handoff
 
-1. **Full history can cross salon boundaries.** In [getBarberBookings](../backend/services/owner/ownerSalonBarberService.js) the ownership check covers the barber's current salon. [findBookingsByBarberPaginated](../backend/repository/bookingRepository.js) then filters by barber user ID without branchId. The returned rows omit branchId. Scope both the count and the records to the verified salon and omit appointment codes from owner responses. Test a barber who moved from salon A to B. B must never see A's customers or totals. Until fixed, Staff uses only the branch-filtered upcoming endpoint. The frontend cannot secure the older API.
-2. **Schedule and leave writes fail validation.** The [owner controller](../backend/controller/ownerController.js) reads branchId from the body. [Initial schedule](../backend/validation/schedule/ownerScheduleValidation.js) and [schedule edits and leave](../backend/validation/owner/barberManagementValidation.js) reject that field. Require a valid branchId in all three schemas and retain ownership checks. Test POST and PUT on `/barbers/:barberProfileId/schedule` and PATCH on `/barbers/:barberProfileId/unavailability` with own and foreign salons. The booking guide currently labels leave as POST. After the fix, verify initial setup and delayed edits separately before enabling the editor, then wire leave and affected visits.
-3. **Confirm the staff application scope.** Owner notes mention pending applications and approve or decline actions. Current staff routes add an existing barber by phone. A schedule approval route does not establish a staff application workflow. Confirm that requirement before adding controls.
-4. **Concurrent updates need server protection.** The UI rechecks availability before a write. The current update helper matches booking ID and status. Two replacements can both target a CONFIRMED booking. Test competing assignments and consider matching the expected prior barber in the server update. A lost response must be reconciled by refreshing.
+Items 1 and 2 of the earlier handoff were fixed in the backend (history is scoped to the salon; schedule and leave accept `branchId`). Items 3 and 4 still stand: confirm the staff application scope, and protect concurrent substitutions on the server.
+
+The schedule editor is now on. A first schedule is created with `POST`; a change to a saved schedule uses `PUT` and starts on the server's `effectiveDate`. Salon leave uses `PATCH /api/owner/barbers/:id/unavailability` and is separate from the barber's own `POST /api/barber/leaves`. Both are untested against a live server.
+
+## Phase 11 follow-up (after backend `bcc7468`)
+
+| Ticket | Frontend change | Needs a live check |
+| --- | --- | --- |
+| P4-37 | Suggested times are used only when the reply's `serviceIds` match the current selection (any order). | A real selection with several services. |
+| P4-38 | The barber timeline shows the no-show badge on real bookings; unknown risk, free slots, leave and finished visits show none; 0 finished visits reads "New customer". | Real timeline data. |
+| P4-26 | One reschedule rule: 60 minutes, or 65 for an off-peak booking; the new time is always checked at 60. `TOO_LATE_TO_RESCHEDULE` uses `details.cutoffMinutes` and refreshes the booking. | An off-peak booking near the limit. |
+| P4-34/35 | The notice's `branchId` reaches the substitute lookup, which asks that salon first; older notices still search every approved salon; `BRANCH_NOT_APPROVED` is handled. | A push for a second salon. |
+| P4-28 | Schedule editor, delayed start message, owner leave set and clear. | POST, PUT and PATCH against the server. |
+| P4-39 customer | The review asks `POST /api/bookings/quote` always, shows original price, salon discount, points, total, deposit and balance, and sends `expectedTotalAmount`. `PRICE_CHANGED` shows the new price and waits for a new confirmation. Queue requests have no price. | Quote with a live discount, with and without points. |
+| P4-39 owner | Dated discounts can be listed, filtered, created and cancelled; accepting a suggestion can carry a time window. Apply and New discount stay behind `discountApplication`, which is unchanged (off by default). | Create, cancel and a customer quote on the same day. |
 
 ## P4-28 verification and remaining live work
 

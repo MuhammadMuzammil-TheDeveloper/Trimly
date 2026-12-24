@@ -1,5 +1,5 @@
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import navigationRef from './navigationRef';
@@ -16,12 +16,14 @@ import ResetPasswordScreen from '../screens/Auth/ResetPasswordScreen';
 
 import CustomerTabNavigator from './CustomerTabNavigator';
 import BarberTabNavigator from './BarberTabNavigator';
-import OwnerTabNavigator from './OwnerTabNavigator';
+import OwnerArea from './OwnerArea';
 
 import useAuthStore from '../store/useAuthStore';
 import useNotificationStore from '../store/useNotificationStore';
 import useOwnerSalonStore from '../store/useOwnerSalonStore';
 import usePushNotificationHandler from '../hooks/usePushNotificationHandler';
+import { homeFor } from '../utils/roleMode';
+import { readMode } from '../services/roleMode';
 
 import PaymentScreen from '../screens/Customer/Bookings/PaymentScreen';
 import BookingConfirmationScreen from '../screens/Customer/Bookings/BookingConfirmationScreen';
@@ -86,7 +88,23 @@ const RootNavigator = () => {
     };
   }, [isAuthenticated, user?._id, user?.id]);
 
-  if (isInitializing) {
+  // An owner who is also a barber opens on the side they last chose. Read once per account.
+  const account = user?._id || user?.id;
+  const ownerAccount = isAuthenticated && user?.roles?.includes('SALON_OWNER') ? account : null;
+  const [saved, setSaved] = useState({ account: null, mode: null });
+
+  useEffect(() => {
+    if (!ownerAccount) return undefined;
+    let active = true;
+    readMode(ownerAccount).then((mode) => {
+      if (active) setSaved({ account: ownerAccount, mode });
+    });
+    return () => {
+      active = false;
+    };
+  }, [ownerAccount]);
+
+  if (isInitializing || (ownerAccount && saved.account !== ownerAccount)) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#C18D4E" />
@@ -94,15 +112,7 @@ const RootNavigator = () => {
     );
   }
 
-  const roles = user?.roles || [];
-
-  let homeScreen = 'Customer';
-
-  if (roles.includes('SALON_OWNER')) {
-    homeScreen = 'Owner';
-  } else if (roles.includes('BARBER')) {
-    homeScreen = 'Barber';
-  }
+  const homeScreen = homeFor(user?.roles, saved.account === account ? saved.mode : null);
 
   return (
     <NavigationContainer ref={navigationRef} linking={linking}>
@@ -133,7 +143,7 @@ const RootNavigator = () => {
 
             <Stack.Screen name="Barber" component={BarberTabNavigator} />
 
-            <Stack.Screen name="Owner" component={OwnerTabNavigator} />
+            <Stack.Screen name="Owner" component={OwnerArea} />
           </>
         )}
       </Stack.Navigator>

@@ -46,12 +46,21 @@ function inboxRoute(role) {
   return [role === 'BARBER' ? 'Barber' : 'Customer', { screen: 'Notifications', initial: false }];
 }
 
+// An owner who is also a barber: the notice type says which side it is for when the sender did not.
+// Booking changes reach this account as the barber, since it is not a customer account.
+function sideOfType(type, roles) {
+  if (!roles.includes('SALON_OWNER') || !roles.includes('BARBER') || roles.includes('CUSTOMER')) return null;
+  if (ownerActions.includes(type) || String(type).startsWith('OWNER_')) return 'SALON_OWNER';
+  if (barberRequests.includes(type) || barberChanges.includes(type) || bookingEvents.includes(type)) return 'BARBER';
+  return null;
+}
+
 // Inbox rows and Expo data carry the same event in different envelopes.
 export function routeForNotice(data, roles, account, inboxOnly = false) {
   const recipient = checkRecipient(data, roles, account);
   if (!recipient) return null;
   const extra = data.data;
-  const role = recipient.role ?? (roles.length === 1 ? roles[0] : null);
+  const role = recipient.role ?? (roles.length === 1 ? roles[0] : sideOfType(data.type, roles));
   if (!role) return null;
 
   // For BREAK_OVER and queue failures the backend puts a non-booking ID in bookingId.
@@ -68,6 +77,10 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
     }
   }
   const isBooking = validBooking && bookingEvents.includes(data.type);
+  // SUBSTITUTE_NEEDED names the salon. Two different values are not trusted; the owner screens
+  // still check the salon against the signed-in owner's own list before using it.
+  const named = [data.branchId, extra?.branchId].filter(value => value != null).map(readId);
+  const branchId = named.length && named.every(id => id === named[0]) && validId(named[0]) ? named[0] : null;
 
   if (role === 'BARBER') {
     return validBooking && (barberRequests.includes(data.type) || barberChanges.includes(data.type))
@@ -77,7 +90,7 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
   // The notice names the booking but not the salon; the inbox finds the salon before opening it.
   if (role === 'SALON_OWNER') {
     return validBooking && ownerActions.includes(data.type)
-      ? ['Owner', { screen: 'Notifications', initial: false, params: { ownerBooking: { ...target, type: data.type } } }]
+      ? ['Owner', { screen: 'Notifications', initial: false, params: { ownerBooking: { ...target, ...(branchId && { branchId }), type: data.type } } }]
       : inboxRoute(role);
   }
   if (role !== 'CUSTOMER') return null;

@@ -6,12 +6,14 @@ import * as statisticsService from "../services/statistics/statisticsService.js"
 
 export const ReviewScheduleRequest = async (req, res) => {
   try {
-    const { approvedDays, rejectedDays } = req.body;
+    const { approvedDays, rejectedDays, branchId } = req.body;
+    await ownerSalonBarberService.verifyBranchOwnership(req.user.id, branchId);
     const request = await scheduleRequestService.ownerReviewRequest(
       req.user.id,
       req.params.requestId,
       approvedDays,
       rejectedDays,
+      branchId,
     );
     return res.status(200).json({
       success: true,
@@ -27,9 +29,63 @@ export const ReviewScheduleRequest = async (req, res) => {
       return res
         .status(400)
         .json({ success: false, message: "Request is already reviewed" });
+    if (error.message === "BRANCH_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    if (error.message === "UNAUTHORIZED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "UNAUTHORIZED", message: "This request does not belong to your salon" },
+      });
+    if (error.message === "BRANCH_NOT_APPROVED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    if (error.message === "INVALID_DAYS")
+      return res.status(400).json({
+        success: false,
+        error: { code: "INVALID_DAYS", message: "Choose only days of this request, each approved or rejected once" },
+      });
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });
+  }
+};
+
+export const GetScheduleRequests = async (req, res) => {
+  try {
+    const data = await ownerSalonBarberService.listPendingScheduleRequests(
+      req.user.id,
+      res.locals.validatedQuery.branchId,
+    );
+    return res.status(200).json({
+      success: true,
+      message: "Schedule requests fetched successfully",
+      data,
+    });
+  } catch (error) {
+    if (error.message === "BRANCH_NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        error: { code: "BRANCH_NOT_FOUND", message: "No salon found" },
+      });
+    if (error.message === "UNAUTHORIZED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "UNAUTHORIZED", message: "This salon does not belong to you" },
+      });
+    if (error.message === "BRANCH_NOT_APPROVED")
+      return res.status(403).json({
+        success: false,
+        error: { code: "BRANCH_NOT_APPROVED", message: "This salon is not approved yet" },
+      });
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
   }
 };
 
@@ -121,6 +177,36 @@ export const AddBarber = async (req, res) => {
       USER_NOT_FOUND: [404, "No user found with this phone number"],
       USER_NOT_BARBER: [400, "This user is not registered as a Barber"],
       ALREADY_IN_SALON: [409, "This barber is already working at a salon"],
+    };
+    const mapped = errorMap[error.message];
+    if (mapped) {
+      return res.status(mapped[0]).json({
+        success: false,
+        error: { code: error.message, message: mapped[1] },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
+export const EnableBarberMode = async (req, res) => {
+  try {
+    const data = await ownerSalonBarberService.enableOwnerAsBarber(req.user.id, req.body.branchId);
+    return res.status(200).json({
+      success: true,
+      message: "You can now work as a barber in this salon",
+      data,
+    });
+  } catch (error) {
+    const errorMap = {
+      BRANCH_NOT_FOUND: [404, "Salon not found for this owner"],
+      UNAUTHORIZED: [403, "You do not own this salon"],
+      BRANCH_NOT_APPROVED: [403, "This salon is not approved yet"],
+      USER_NOT_FOUND: [404, "User not found"],
+      ALREADY_IN_SALON: [409, "You already work as a barber in another salon"],
     };
     const mapped = errorMap[error.message];
     if (mapped) {
@@ -689,6 +775,40 @@ export const GetServicePriceHistory = async (req, res) => {
     return res.status(500).json({
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
+export const SetBarberAvailability = async (req, res) => {
+  try {
+    const data = await ownerSalonBarberService.setBarberAvailability(
+      req.user.id,
+      req.body.branchId,
+      req.params.barberProfileId,
+      req.body.isAvailable,
+    );
+    return res.status(200).json({
+      success: true,
+      message: data.isAvailable ? "Barber is available for bookings" : "Barber is not taking new bookings",
+      data,
+    });
+  } catch (error) {
+    const errorMap = {
+      BRANCH_NOT_FOUND: [404, "Salon not found for this owner"],
+      UNAUTHORIZED: [403, "This barber is not in your salon"],
+      BRANCH_NOT_APPROVED: [403, "This salon is not approved yet"],
+      BARBER_NOT_FOUND: [404, "Barber not found"],
+    };
+    const mapped = errorMap[error.message];
+    if (mapped) {
+      return res.status(mapped[0]).json({
+        success: false,
+        error: { code: error.message, message: mapped[1] },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Internal server error" },
     });
   }
 };

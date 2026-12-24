@@ -27,6 +27,7 @@ import OwnerReviewsScreen from '../screens/Owner/Hub/OwnerReviewsScreen';
 import OwnerWalkInScreen from '../screens/Owner/Hub/OwnerWalkInScreen';
 import OwnerStoreHoursScreen from '../screens/Owner/Hub/OwnerStoreHoursScreen';
 import OwnerDiscountSuggestionsScreen from '../screens/Owner/Hub/OwnerDiscountSuggestionsScreen';
+import OwnerScheduleRequestsScreen from '../screens/Owner/Hub/OwnerScheduleRequestsScreen';
 
 // Profile screens
 import OwnerServicesScreen from '../screens/Owner/Profile/OwnerServicesScreen';
@@ -92,6 +93,7 @@ const OwnerStack = () => (
     <Stack.Screen name="OwnerWalkIn" component={OwnerWalkInScreen} />
     <Stack.Screen name="OwnerStoreHours" component={OwnerStoreHoursScreen} />
     <Stack.Screen name="OwnerDiscountSuggestions" component={OwnerDiscountSuggestionsScreen} />
+    <Stack.Screen name="OwnerScheduleRequests" component={OwnerScheduleRequestsScreen} />
 
     {/* Profile navigation */}
     <Stack.Screen name="OwnerServices" component={OwnerServicesScreen} />

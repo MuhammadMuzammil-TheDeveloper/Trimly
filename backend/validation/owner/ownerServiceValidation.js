@@ -25,9 +25,10 @@ export const createServiceSchema = Joi.object({
   price: Joi.number().min(50).max(50000).required(),
   durationMinutes: Joi.number().integer().min(5).max(240).required(),
   discountPercentage: Joi.number().min(0).max(70).default(0),
+  // Left out: the service goes into the salon's default "General" category.
   categoryId: Joi.string()
     .regex(/^[0-9a-fA-F]{24}$/)
-    .required(),
+    .optional(),
   isActive: Joi.boolean().default(true),
 });
 

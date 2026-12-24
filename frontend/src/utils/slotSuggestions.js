@@ -12,9 +12,26 @@ const STRATEGIES = ['BOOKING_DENSITY', 'NOT_ENOUGH_HISTORY'];
 export const suggestionKey = (barberId, date, serviceIds) =>
   [barberId || '', date || '', [...(serviceIds || [])].sort().join(',')].join('|');
 
+// A usable service ID: a plain non-empty token, never a list or a padded value.
+const validService = id => typeof id === 'string' && /^[A-Za-z0-9_-]+$/.test(id);
+
+// The service IDs as a sorted list, or null when any of them is malformed or repeated.
+export function cleanServiceIds(ids) {
+  if (!Array.isArray(ids) || !ids.length || !ids.every(validService)) return null;
+  const sorted = [...ids].sort();
+  return sorted.every((id, i) => i === 0 || id !== sorted[i - 1]) ? sorted : null;
+}
+
+// The reply must be for exactly the services asked about, in any order.
+const sameServices = (returned, requested) => {
+  const a = cleanServiceIds(returned);
+  const b = cleanServiceIds(requested);
+  return !!a && !!b && a.length === b.length && a.every((id, i) => id === b[i]);
+};
+
 // null = show nothing (wrong selection, unknown strategy or nothing to suggest).
-export function suggestionView(data, slots, { barberId, date }) {
-  if (!data || data.barberId !== barberId || data.date !== date ||
+export function suggestionView(data, slots, { barberId, date, serviceIds }) {
+  if (!data || data.barberId !== barberId || data.date !== date || !sameServices(data.serviceIds, serviceIds) ||
       !STRATEGIES.includes(data.strategy) || !Array.isArray(data.suggestedSlots)) return null;
   const history = data.strategy === 'BOOKING_DENSITY';
   const free = new Map((slots || []).filter(slot => slot?.isAvailable === true)

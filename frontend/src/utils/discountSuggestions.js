@@ -33,6 +33,27 @@ export function readDiscount(text) {
   return { value: number };
 }
 
+// Optional window inside the day, in Karachi time. Both boxes empty means the whole day.
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function readWindow(start, end) {
+  const from = String(start ?? '').trim(), to = String(end ?? '').trim();
+  if (!from && !to) return { value: {} };
+  if (!CLOCK.test(from) || !CLOCK.test(to)) return { error: 'Enter both times as 24-hour HH:MM, or leave both empty for the whole day.' };
+  if (from >= to) return { error: 'The end time must be after the start time.' };
+  return { value: { startTime: from, endTime: to } };
+}
+
+// A calendar day typed as YYYY-MM-DD. Today in Karachi is allowed; earlier days are not.
+export function readDay(text, today) {
+  const value = String(text ?? '').trim();
+  const real = /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
+  if (!real) return { error: 'Enter a real date as YYYY-MM-DD.' };
+  if (value < today) return { error: 'The date cannot be in the past.' };
+  return { value };
+}
+
+export const DISCOUNT_STATUS_TEXT = { UPCOMING: 'Upcoming', ACTIVE: 'Active now', EXPIRED: 'Ended', CANCELLED: 'Cancelled' };
+
 const CONFLICT = ['SUGGESTION_ALREADY_DECIDED', 'SUGGESTION_EXPIRED', 'SUGGESTION_NOT_FOUND'];
 
 // What to tell the owner after a failed decision, and whether the list must be read again.
@@ -45,6 +66,12 @@ export function decisionFailure(error) {
   }
   if (CONFLICT.includes(code) || status === 409) {
     return { reload: true, text: message || 'This suggestion was already decided. Showing the latest state.' };
+  }
+  if (['DISCOUNT_INVALID_DATE', 'DISCOUNT_IN_PAST', 'INVALID_TIME_WINDOW'].includes(code)) {
+    return { reload: false, text: message || 'Check the date and times.' };
+  }
+  if (['DISCOUNT_NOT_FOUND', 'DISCOUNT_ALREADY_CANCELLED', 'DISCOUNT_EXPIRED'].includes(code)) {
+    return { reload: true, text: message || 'This discount has already changed. Showing the latest state.' };
   }
   if (code === 'INVALID_SERVICE') return { reload: false, text: message || 'One or more services do not belong to this salon.' };
   if (status === 403) return { reload: false, text: message || 'You do not own this salon.' };

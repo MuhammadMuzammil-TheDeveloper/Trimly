@@ -193,12 +193,18 @@ test('catalog reads all pages and category failures disable only creation', asyn
   assert.ok(ui.button('View price history'));
 });
 
-test('empty categories explain the setup requirement and keep price editing active', async () => {
+test('a salon with no categories can still add a service, sent without a category', async () => {
   const ui = screen({ get: url => url.endsWith('/categories') ? response([]) : catalog() });
   await tick();
-  assert.ok(ui.button('Reload categories'));
-  assert.equal(ui.button('Add service').disabled, true);
+  assert.equal(ui.button('Add service').disabled, false);
   assert.equal(ui.button('Edit price').disabled, false);
+  const sent = [];
+  const api = pricing({ post: (_, data) => { sent.push(data); return response({ ...data, _id: id, category: { _id: categoryId, name: 'General' } }); } });
+  await api.createService({ name: 'Haircut', price: 500, durationMinutes: 30 }, 't', A);
+  assert.equal('categoryId' in sent[0], false);
+  // An explicit but malformed category is still refused before any request.
+  await assert.rejects(api.createService({ name: 'Haircut', price: 500, durationMinutes: 30, categoryId: 'x' }, 't', A));
+  assert.equal(sent.length, 1);
 });
 
 test('unchanged and invalid prices send nothing, a rapid double save makes one request', async () => {

@@ -24,6 +24,7 @@ import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import BreakPolicyPanel from './BreakPolicyPanel';
 import SalonSwitcher from '../../components/Owner/SalonSwitcher';
+import BarberModeCard from '../../components/Owner/BarberModeCard';
 import useOwnerSalonInfo from '../../hooks/useOwnerSalonInfo';
 import { useReviewSalon } from '../../hooks/useReviewPage';
 import { supports } from '../../utils/featureFlags';
@@ -477,6 +478,8 @@ const OwnerProfileScreen = () => {
             </View>
           </TouchableOpacity>
         )}
+
+        <BarberModeCard branchId={store.branchId} salonName={salonName} />
 
         {/* Logout */}
         <TouchableOpacity

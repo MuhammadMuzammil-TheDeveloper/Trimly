@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import * as requestRepo from "../../repository/scheduleUpdateRequestRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
+import * as branchRepository from "../../repository/branchRepository.js";
 import Status from "../../model/statusModel.js";
 
 
@@ -26,13 +27,19 @@ export const createScheduleRequest = async (userId, scheduleData) => {
     throw new Error("PENDING_REQUEST_EXISTS");
   }
 
+  // An owner who works as a barber in their own salon does not approve their own hours.
+  const branch = await branchRepository.findBranchById(
+    profile.currentBranchId._id ?? profile.currentBranchId,
+  );
+  const ownSalon = !!branch && String(branch.ownerId?._id ?? branch.ownerId) === String(userId);
+
   const dayStatus = await Status.findOne({
-    name: "PENDING",
+    name: ownSalon ? "APPROVED" : "PENDING",
     type: "SCHEDULE_DAY",
   });
 
   const overallStatus = await Status.findOne({
-    name: "PENDING_OWNER_APPROVAL",
+    name: ownSalon ? "FULLY_APPROVED" : "PENDING_OWNER_APPROVAL",
     type: "SCHEDULE_REQUEST",
   });
 
@@ -58,6 +65,7 @@ export const createScheduleRequest = async (userId, scheduleData) => {
     requestedChanges,
     overallStatusId: overallStatus._id,
     effectiveDate,
+    ...(ownSalon && { reviewedBy: userId, reviewedAt: new Date() }),
   });
 
   return request;
@@ -67,13 +75,27 @@ export const createScheduleRequest = async (userId, scheduleData) => {
 export const ownerReviewRequest = async (
   ownerUserId,
   requestId,
-  approvedDays,
-  rejectedDays,
+  approvedDays = [],
+  rejectedDays = [],
+  branchId,
 ) => {
   const request = await requestRepo.findRequestById(requestId);
   if (!request) throw new Error("REQUEST_NOT_FOUND");
+  // The owner was verified for this salon; the request must belong to it.
+  if (!branchId || String(request.branchId) !== String(branchId))
+    throw new Error("UNAUTHORIZED");
   if (request.overallStatusId.name !== "PENDING_OWNER_APPROVAL")
     throw new Error("ALREADY_REVIEWED");
+
+  // Only days of this request, and no day both approved and rejected.
+  const requested = new Set(request.requestedChanges.map((day) => day.dayOfWeek));
+  const chosen = [...approvedDays, ...rejectedDays];
+  if (
+    chosen.some((day) => !requested.has(day)) ||
+    approvedDays.some((day) => rejectedDays.includes(day))
+  ) {
+    throw new Error("INVALID_DAYS");
+  }
 
   const approvedDayStatus = await Status.findOne({
     name: "APPROVED",

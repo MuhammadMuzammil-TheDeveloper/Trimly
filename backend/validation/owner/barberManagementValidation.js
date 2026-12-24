@@ -20,6 +20,10 @@ export const addBarberSchema = Joi.object({
     }),
 });
 
+export const ownerBarberModeSchema = Joi.object({
+  branchId: branchIdRule,
+});
+
 export const removeBarberSchema = Joi.object({
   branchId: branchIdRule,
   reason: Joi.string().min(3).required().messages({
@@ -101,6 +105,11 @@ export const ownerEditScheduleSchema = Joi.object({
     .min(1)
     .custom(scheduleDaysRule)
     .required(),
+});
+
+export const setBarberAvailabilitySchema = Joi.object({
+  branchId: branchIdRule,
+  isAvailable: Joi.boolean().required(),
 });
 
 export const setBarberUnavailabilitySchema = Joi.object({

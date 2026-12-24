@@ -1,6 +1,9 @@
 import express from "express";
 import {
   ReviewScheduleRequest,
+  EnableBarberMode,
+  SetBarberAvailability,
+  GetScheduleRequests,
   SetBarberSchedule,
   GetBarberSchedule,
   AddBarber,
@@ -75,7 +78,7 @@ import {
 } from "../validation/owner/serviceDiscountValidation.js";
 
 // Validations
-import { reviewScheduleSchema } from "../validation/schedule/scheduleRequestValidation.js";
+import { reviewScheduleSchema, listScheduleRequestsQuerySchema } from "../validation/schedule/scheduleRequestValidation.js";
 import { ownerSetScheduleSchema } from "../validation/schedule/ownerScheduleValidation.js";
 import { barberProfileIdParamSchema } from "../validation/schedule/paramValidation.js";
 import {
@@ -85,11 +88,13 @@ import {
 import { paginationQuerySchema } from "../validation/barber/queryValidation.js"; 
 import {
   addBarberSchema,
+  ownerBarberModeSchema,
   removeBarberSchema,
   listBarbersQuerySchema,
   barberBookingsQuerySchema,
   ownerEditScheduleSchema,
   setBarberUnavailabilitySchema,
+  setBarberAvailabilitySchema,
   substituteBookingSchema,
   needsSubstituteQuerySchema,
   substituteOptionsQuerySchema,
@@ -153,11 +158,14 @@ router.get("/reviews", validateQuery(ownerReviewsQuerySchema), GetOwnerReviews);
 // Barber Management
 // ==========================================
 router.post("/barbers/add", validateBody(addBarberSchema), AddBarber);
+// The owner also works as a barber (same account, both roles)
+router.post("/barber-mode", validateBody(ownerBarberModeSchema), EnableBarberMode);
 router.patch("/barbers/:barberProfileId/remove", validateParams(barberProfileIdParamSchema), validateBody(removeBarberSchema), RemoveBarber);
 
 // ==========================================
 // Schedule Approval
 // ==========================================
+router.get("/schedule/requests", validateQuery(listScheduleRequestsQuerySchema), GetScheduleRequests);
 router.patch("/schedule/approve-request/:requestId", validateBody(reviewScheduleSchema), ReviewScheduleRequest);
 
 // ==========================================
@@ -199,6 +207,14 @@ router.delete("/services/:serviceId", validateParams(serviceIdParamSchema), Dele
 router.get("/services/:serviceId/history", validateParams(serviceIdParamSchema), validateQuery(paginationQuerySchema), GetServicePriceHistory);
 
 // Toggle for barber
+// Owner switches a barber on or off for bookings
+router.patch(
+  "/barbers/:barberProfileId/availability",
+  validateParams(barberProfileIdParamSchema),
+  validateBody(setBarberAvailabilitySchema),
+  SetBarberAvailability,
+);
+
 router.patch(
   "/barbers/:barberProfileId/unavailability",
   validateParams(barberProfileIdParamSchema),

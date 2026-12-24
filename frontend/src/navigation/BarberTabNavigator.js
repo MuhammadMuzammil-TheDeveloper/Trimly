@@ -26,10 +26,13 @@ import IncomingRequestBanner from '../components/Barber/IncomingRequestBanner';
 import BookingStatusToast from '../components/Barber/BookingStatusToast';
 import LeaveModal from '../components/Barber/LeaveModal';
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
+import BarberEditAboutScreen from '../screens/Barber/BarberEditAboutScreen';
 import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import ServiceInProgressScreen from '../screens/Barber/ServiceInProgressScreen';
 import { SalonGateContext, withSalonGate } from '../components/Barber/SalonGate';
 import useBarberStore from '../store/useBarberStore';
+import { getLanguage, onLanguageChange, t } from '../utils/barberText';
+import { loadLanguage } from '../services/language';
 
 // Screens that need a salon show a "waiting for salon" message instead.
 const GatedDashboard = withSalonGate(BarberDashboardScreen);
@@ -57,6 +60,7 @@ const BarberProfileStackNavigator = () => (
   <ProfileStack.Navigator screenOptions={{ headerShown: false }}>
     <ProfileStack.Screen name="BarberProfile" component={BarberProfileScreen} />
     <ProfileStack.Screen name="EditCustomerProfile" component={EditCustomerProfileScreen} />
+    <ProfileStack.Screen name="BarberEditAbout" component={BarberEditAboutScreen} />
     <ProfileStack.Screen name="UpdatePassword" component={UpdatePasswordScreen} />
   </ProfileStack.Navigator>
 );
@@ -100,7 +104,7 @@ const BarberTabNavigator = () => {
             paddingBottom: insets.bottom + 6,
           },
 
-          tabBarLabel: TABS[route.name].label,
+          tabBarLabel: t(TABS[route.name].label),
           tabBarLabelPosition: 'below-icon',
           tabBarAllowFontScaling: false,
           tabBarLabelStyle: {
@@ -169,10 +173,18 @@ const BarberNavigator = () => {
     checkSalon();
   }, [checkSalon]);
 
+  // Screens are rebuilt when the language changes, so every text is read again.
+  const [language, setShownLanguage] = useState(getLanguage());
+  useEffect(() => {
+    const stop = onLanguageChange(setShownLanguage);
+    loadLanguage();
+    return stop;
+  }, []);
+
 
   return (
     <SalonGateContext.Provider value={{ gate, checking, recheck: checkSalon }}>
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} key={language}>
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
         <RootStack.Screen name="BarberTabs" component={BarberTabNavigator} />
         <RootStack.Screen name="Notifications" component={NotificationsScreen} />

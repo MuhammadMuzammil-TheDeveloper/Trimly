@@ -22,7 +22,7 @@ function screen(name, mocks, props = {}) {
   });
   const view = mount(load(name).default, props);
   // Small presentational components of the screens are read in place.
-  const pure = ['SectionHeader', 'LoadingState', 'EmptyState', 'ErrorState', 'InfoRow', 'Stat', 'ErrorText'];
+  const pure = ['AppointmentCard', 'StatusPill', 'StatusChip', 'SectionHeader', 'LoadingState', 'EmptyState', 'ErrorState', 'InfoRow', 'Stat', 'ErrorText'];
   return { view, alerts, load, tree: async () => expand(await settle(view), pure), close: () => view.unmount() };
 }
 
@@ -371,6 +371,7 @@ const profileScreen = (over = {}) => {
     'hooks/useReviewPage': { useReviewSalon: () => ({ salons, branchId: id(1), loading: false, error: '', select() {}, load() {} }) },
     'screens/Owner/BreakPolicyPanel': { __esModule: true, default: noop },
     'components/Owner/SalonSwitcher': { __esModule: true, default: function SalonSwitcher() { return null; } },
+    'components/Owner/BarberModeCard': { __esModule: true, default: function BarberModeCard() { return null; } },
     'utils/featureFlags': { supports: () => false },
   }, { navigation: { navigate() {} } });
   return { ...h, calls };
@@ -560,4 +561,84 @@ test('a lost verification session sends the person back to request a new code', 
   alerts.at(-1)[2][0].onPress();
   assert.deepEqual(back, ['back']);
   view.unmount();
+});
+
+test('a confirmed visit past its start time is labelled Overdue, a future one is not', async () => {
+  const row = (_id, minutes, over = {}) => ({ _id, status: 'CONFIRMED', startTime: new Date(Date.now() + minutes * 60000).toISOString(),
+    durationMinutes: 30, customer: { name: 'Ali' }, service: { name: 'Cut' }, services: [{ name: 'Cut' }], price: 500, ...over });
+  const h = listScreen({ loaded: true, appointments: [row('late', -90), row('soon', 90), row('going', -90, { status: 'IN_PROGRESS' })] });
+  const words = text(await h.tree());
+  assert.equal((words.match(/Overdue/g) || []).length, 1);
+  assert.match(words, /closed as a no-show after 3 hours/);
+  const { isOverdue } = h.load('screens/Barber/BarberAppointmentsScreen');
+  assert.equal(isOverdue({ status: 'CONFIRMED', startTime: new Date(Date.now() - 1000).toISOString() }), true);
+  assert.equal(isOverdue({ status: 'CONFIRMED', startTime: 'not a date' }), false);
+  h.close();
+});
+
+test('the dashboard says where the barber stands: working, on a break or off', async () => {
+  const timeline = (over = {}) => ({ date: '2099-01-05', isWorkingDay: true, workingHours: { start: '09:00', end: '17:00' },
+    totalBookings: 0, timeline: [{ time: '09:00', status: 'AVAILABLE' }], ...over });
+  let h = dashboardScreen({ dashboardLoaded: true, dailyTimeline: timeline() });
+  let words = text(await h.tree());
+  assert.match(words, /Working 09:00 to 17:00/);
+  assert.match(words, /Take a break/);
+  h.close();
+
+  h = dashboardScreen({ dashboardLoaded: true, dailyTimeline: timeline({ isWorkingDay: false, timeline: [] }) });
+  words = text(await h.tree());
+  assert.match(words, /Off today/);
+  assert.doesNotMatch(words, /Take a break/);
+  h.close();
+
+  h = dashboardScreen({ dashboardLoaded: true, dailyTimeline: timeline({ isWorkingDay: false, isUnavailable: true,
+    unavailabilityReason: 'Marked unavailable by salon owner', timeline: [] }) });
+  assert.match(text(await h.tree()), /Unavailable: Marked unavailable by salon owner/);
+  h.close();
+
+  h = dashboardScreen({ dashboardLoaded: true, dailyTimeline: timeline(), activeBreak: { startTime: '00:00', endTime: '23:59', reason: 'Lunch' } });
+  words = text(await h.tree());
+  assert.match(words, /On break until 23:59/);
+  assert.match(words, /Manage break/);
+  h.close();
+});
+
+test('the dashboard keeps only today: no stat tiles, weekly chart or quick buttons', async () => {
+  const h = dashboardScreen({ dashboardLoaded: true, stats: { total: 3, completed: 1, earnings: 900, weekly: [{ day: 'Mon', count: 2 }] } });
+  const words = text(await h.tree());
+  assert.doesNotMatch(words, /Earnings|This week|View stats|Completed/);
+  h.close();
+});
+
+test('the menu lists the screens that left the dashboard and opens them', async () => {
+  const go = [];
+  const closed = [];
+  const h = screen('components/Barber/BarberMenu', { '@expo/vector-icons': { Ionicons: 'Icon' } },
+    { visible: true, onClose: () => closed.push(1), navigation: { navigate: route => go.push(route) } });
+  const tree = await h.tree();
+  const words = text(tree);
+  for (const label of ['All appointments', 'Weekly hours', 'Statistics', 'Reviews', 'Inbox', 'Notifications']) {
+    assert.match(words, new RegExp(label));
+  }
+  labelled(tree, /^Statistics\./).props.onPress();
+  assert.deepEqual(go, ['BarberStatistics']);
+  assert.equal(closed.length, 1);
+  h.close();
+});
+
+test('the barber sees the availability switch but cannot change it', async () => {
+  for (const [isAvailable, words] of [[true, /Available for bookings/], [false, /Not taking bookings/]]) {
+    const h = dashboardScreen({ dashboardLoaded: true, barberProfile: { isAvailable }, fetchMyProfile: () => Promise.resolve() });
+    const tree = await h.tree();
+    assert.match(text(tree), words);
+    assert.match(text(tree), /Only your salon owner can change this/);
+    const toggle = all(tree, 'Switch')[0];
+    assert.equal(toggle.props.disabled, true);
+    assert.equal(toggle.props.value, isAvailable);
+    assert.equal(toggle.props.onValueChange, undefined);
+    h.close();
+  }
+  const unknown = dashboardScreen({ dashboardLoaded: true, barberProfile: null });
+  assert.equal(all(await unknown.tree(), 'Switch').length, 0, 'no switch before the profile is known');
+  unknown.close();
 });

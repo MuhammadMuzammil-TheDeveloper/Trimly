@@ -7,6 +7,7 @@ import Colors from '../../constants/Colors';
 import useBarberStore from '../../store/useBarberStore';
 import useActiveIncomingRequest from '../../hooks/useActiveIncomingRequest';
 import navigationRef from '../../navigation/navigationRef';
+import { t } from '../../utils/barberText';
 
 // Screens where the request is already visible, so no banner is needed
 const HIDDEN_ON = ['Dashboard', 'BookingRequestDetails'];
@@ -67,12 +68,12 @@ export default function IncomingRequestBanner() {
 
         <View style={styles.texts}>
           <Text style={styles.title} numberOfLines={1}>
-            New booking request
+            {t('New booking request')}
             {secondsLeft != null ? ` · ${formatTimer(secondsLeft)}` : ''}
           </Text>
 
           <Text style={styles.subtitle} numberOfLines={1}>
-            {request.customer?.name || 'Customer'}
+            {request.customer?.name || t('Customer')}
             {services ? ` · ${services}` : ''}
           </Text>
 

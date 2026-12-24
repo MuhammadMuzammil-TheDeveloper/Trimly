@@ -12,16 +12,16 @@ import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonS
 import { accountOf, idOf } from '../../../utils/bookingUtils';
 import { supports } from '../../../utils/featureFlags';
 import {
-  STATUS_TEXT, barPercent, dayLabel, decisionFailure, hours, readDiscount,
+  DISCOUNT_STATUS_TEXT, STATUS_TEXT, barPercent, dayLabel, decisionFailure, hours, readDay, readDiscount, readWindow,
 } from '../../../utils/discountSuggestions';
+import { karachiDate } from '../../../utils/bookingUtils';
 
-const LIMITS = 'Applying sets this discount on the chosen services in Services. Booking totals do not use ' +
-  'service discounts yet, so customers are not charged less. The discount stays on until you change it in Services.';
+const LIMITS = 'The discount applies to the chosen services on this day only, in Karachi time. Customers see the ' +
+  'lower price when they book. Leave the times empty for the whole day. The start time is included and the end time is not.';
 
-// Off until booking prices use service discounts. Suggestions, Ignore and removal in Services stay available.
+// Off until the rollout is switched on. Suggestions and Ignore stay available.
 const canApply = () => supports('discountApplication');
-const PAUSED = 'Applying discounts is temporarily unavailable until booking prices support them. ' +
-  'You can still review quiet days, ignore suggestions and remove existing discounts in Services.';
+const PAUSED = 'Applying discounts is switched off for now. You can still review quiet days and ignore suggestions.';
 
 // The salon and account a decision was started for must still be current when it returns.
 const scopeNow = () => ({
@@ -56,6 +56,8 @@ export default function OwnerDiscountSuggestionsScreen({ navigation }) {
   const [notice, setNotice] = useState('');
   const [applying, setApplying] = useState(null);
   const ignore = useAction();
+  const [creating, setCreating] = useState(null);
+  const [listVersion, setListVersion] = useState(0);
 
   const data = result.data?.branchId === branchId ? result.data : null;
   const rows = (data?.suggestions || []).map(row =>
@@ -139,9 +141,29 @@ export default function OwnerDiscountSuggestionsScreen({ navigation }) {
                   onIgnore={() => confirmIgnore(row)} />
               ))}
             </State>
+            {canApply() && (
+              <DiscountList token={token} branchId={branchId} account={account} version={listVersion}
+                onNew={() => { setNotice(''); setCreating({ branchId, account }); }} onNotice={setNotice} />
+            )}
           </>
         )}
       </ScrollView>
+
+      {creating && canApply() && (
+        <ApplyDiscount
+          create
+          suggestion={{ date: '', suggestedDiscountPercent: 10, reason: '' }}
+          scope={creating}
+          token={token}
+          onClose={() => setCreating(null)}
+          onApplied={(scope, saved) => {
+            setCreating(null);
+            setListVersion(n => n + 1);
+            setNotice(`Discount of ${saved.discountPercentage}% set for ${dayLabel(saved.date)}.`);
+          }}
+          onFailed={error => { setCreating(null); afterFailure(error); }}
+        />
+      )}
 
       {applying && canApply() && (
         <ApplyDiscount
@@ -152,8 +174,9 @@ export default function OwnerDiscountSuggestionsScreen({ navigation }) {
           onApplied={(scope, decision) => {
             setApplying(null);
             keep(scope, decision);
+            setListVersion(n => n + 1);
             setNotice(`Discount of ${decision.appliedServices?.[0]?.discountPercent ?? ''}% set on ` +
-              `${decision.appliedServices?.length ?? 0} services. Booking totals do not use it yet.`);
+              `${decision.appliedServices?.length ?? 0} services.`);
           }}
           onFailed={error => { setApplying(null); afterFailure(error); }}
         />
@@ -194,24 +217,116 @@ export function SuggestionCard({ row, threshold, busy, applyEnabled, onApply, on
   );
 }
 
-export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, onFailed }) {
+// Dated discounts of this salon, newest first, with Cancel on the ones that have not ended.
+export function DiscountList({ token, branchId, account, version, onNew, onNotice }) {
+  const [filter, setFilter] = useState('');
+  const load = useCallback(
+    () => ownerService.listDiscounts(token, branchId, { status: filter || undefined }),
+    [token, branchId, account, filter, version],
+  );
+  const result = useResource(load);
+  const cancel = useAction();
+  const data = result.data?.branchId === branchId ? result.data : null;
+
+  const confirmCancel = row => Alert.alert('Cancel this discount?', `${dayLabel(row.date)} goes back to normal prices.`, [
+    { text: 'Keep it', style: 'cancel' },
+    {
+      text: 'Cancel discount',
+      style: 'destructive',
+      onPress: () => cancel.run(async () => {
+        const scope = scopeNow();
+        if (!sameScope(scope, { branchId, account })) { onNotice('The salon changed. Please check the list again.'); return; }
+        try {
+          await ownerService.cancelDiscount(token, scope.branchId, row.discountId);
+          if (sameScope(scope, scopeNow())) onNotice(`${dayLabel(row.date)} discount cancelled.`);
+        } catch (error) {
+          if (sameScope(scope, scopeNow())) onNotice(decisionFailure(error).text);
+        }
+        if (sameScope(scope, scopeNow())) result.reload();
+      }),
+    },
+  ]);
+
+  return (
+    <View style={styles.list}>
+      <View style={styles.cardTop}>
+        <Text style={ui.heading}>Dated discounts</Text>
+        <Pressable accessibilityRole="button" onPress={onNew} hitSlop={8}><Text style={ui.gold}>New discount</Text></Pressable>
+      </View>
+      <View style={styles.filters}>
+        {['', 'UPCOMING', 'ACTIVE', 'EXPIRED', 'CANCELLED'].map(value => (
+          <Pressable key={value || 'all'} accessibilityRole="button" accessibilityState={{ selected: filter === value }}
+            onPress={() => setFilter(value)} style={[styles.chip, filter === value && styles.chipOn]}>
+            <Text style={filter === value ? ui.gold : ui.muted}>{value ? DISCOUNT_STATUS_TEXT[value] : 'All'}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {!!cancel.error && <Text style={ui.error}>{cancel.error}</Text>}
+      <State result={result}>
+        {(data?.discounts || []).length === 0 ? (
+          <Text style={ui.muted}>No dated discounts.</Text>
+        ) : data.discounts.map(row => (
+          <View key={row.discountId} style={[ui.card, row.status === 'CANCELLED' && styles.decided]}>
+            <View style={styles.cardTop}>
+              <Text style={ui.label}>{dayLabel(row.date)}</Text>
+              <Text style={[styles.status, ['UPCOMING', 'ACTIVE'].includes(row.status) && styles.statusPending]}>
+                {DISCOUNT_STATUS_TEXT[row.status]}
+              </Text>
+            </View>
+            <Text style={ui.text}>
+              <Text style={ui.gold}>{row.discountPercentage}%</Text> off{row.startTime ? ` · ${row.startTime}–${row.endTime}` : ' · whole day'}
+            </Text>
+            <Text style={ui.muted}>
+              {row.appliesToAllServices ? 'All services' : row.services.map(service => service.name).filter(Boolean).join(', ') ||
+                `${row.services.length} service${row.services.length === 1 ? '' : 's'}`}
+              {row.source === 'SUGGESTION' ? ' · from a quiet-day suggestion' : ''}
+            </Text>
+            {['UPCOMING', 'ACTIVE'].includes(row.status) && (
+              <Button title="Cancel discount" onPress={() => confirmCancel(row)} disabled={cancel.busy} danger />
+            )}
+          </View>
+        ))}
+      </State>
+    </View>
+  );
+}
+
+export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, onFailed, create = false }) {
   const load = useCallback(() => allServices(token, scope.branchId), [token, scope.branchId]);
   const services = useResource(load);
   const [chosen, setChosen] = useState(null);
   const [percent, setPercent] = useState(String(suggestion.suggestedDiscountPercent));
+  const [day, setDay] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const save = useAction();
-  const ids = chosen ?? (services.data || []).map(row => row._id);
+  // A new discount starts with no service chosen: the owner picks some, or picks all on purpose.
+  const [everything, setEverything] = useState(false);
+  const all = (services.data || []).map(row => row._id);
+  const ids = create ? (everything ? all : chosen ?? []) : chosen ?? all;
   const discount = readDiscount(percent);
+  const window = readWindow(from, to);
+  const dayRead = create ? readDay(day, karachiDate()) : { value: suggestion.date };
 
   const toggle = id => setChosen(ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]);
 
   const confirm = () => save.run(async () => {
     if (!canApply()) throw new Error(PAUSED);
     if (!sameScope(scope, scopeNow())) { onFailed({ response: { status: 409, data: { error: { message: 'The salon changed. Nothing was applied.' } } } }); return; }
-    if (discount.error || !ids.length) throw new Error(discount.error || 'Choose at least one service.');
+    if (discount.error || window.error || dayRead.error || !ids.length) {
+      throw new Error(discount.error || dayRead.error || window.error || 'Choose at least one service.');
+    }
     try {
+      if (create) {
+        const saved = await ownerService.createDiscount(token, scope.branchId, {
+          ...(everything ? { allServices: true } : { serviceIds: ids }),
+          date: dayRead.value, discountPercentage: discount.value, ...window.value,
+        });
+        if (sameScope(scope, scopeNow())) onApplied(scope, saved);
+        return;
+      }
       const decision = await ownerService.acceptDiscountSuggestion(token, scope.branchId, suggestion.suggestionId,
-        { serviceIds: ids, discountPercentage: discount.value });
+        { serviceIds: ids, discountPercentage: discount.value, ...window.value });
       if (sameScope(scope, scopeNow())) onApplied(scope, decision);
     } catch (error) {
       if (!sameScope(scope, scopeNow())) return;
@@ -222,8 +337,8 @@ export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, on
   });
 
   return (
-    <Panel title={`Discount for ${dayLabel(suggestion.date)}`} onClose={onClose} busy={save.busy}>
-      <Text style={ui.muted}>{suggestion.reason}</Text>
+    <Panel title={create ? 'New dated discount' : `Discount for ${dayLabel(suggestion.date)}`} onClose={onClose} busy={save.busy}>
+      {!!suggestion.reason && <Text style={ui.muted}>{suggestion.reason}</Text>}
       <View style={[ui.card, styles.warning]}>
         <Text style={ui.text}>{canApply() ? LIMITS : PAUSED}</Text>
       </View>
@@ -231,7 +346,25 @@ export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, on
       <Field value={percent} onChangeText={setPercent} keyboardType="number-pad" maxLength={2}
         placeholder="Discount percentage" editable={!save.busy} />
       {!!discount.error && <Text style={ui.error}>{discount.error}</Text>}
+      {create && (
+        <>
+          <Text style={ui.label}>Day (Karachi time)</Text>
+          <Field value={day} onChangeText={setDay} maxLength={10} placeholder="YYYY-MM-DD" editable={!save.busy} />
+          {!!day && !!dayRead.error && <Text style={ui.error}>{dayRead.error}</Text>}
+        </>
+      )}
+      <Text style={ui.label}>Times (optional)</Text>
+      <Field value={from} onChangeText={setFrom} maxLength={5} placeholder="From, e.g. 14:00" editable={!save.busy} />
+      <Field value={to} onChangeText={setTo} maxLength={5} placeholder="Until, e.g. 18:00" editable={!save.busy} />
+      {!!window.error && <Text style={ui.error}>{window.error}</Text>}
       <Text style={ui.label}>Services</Text>
+      {create && (
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: everything, disabled: save.busy }}
+          disabled={save.busy} onPress={() => setEverything(!everything)} style={styles.serviceRow}>
+          <Ionicons name={everything ? 'checkbox' : 'square-outline'} size={22} color={everything ? Colors.accent : Colors.textMuted} />
+          <View style={styles.serviceText}><Text style={ui.text}>All services of this salon</Text></View>
+        </Pressable>
+      )}
       <State result={services}>
         {(services.data || []).length === 0 ? (
           <Text style={ui.muted}>This salon has no active services.</Text>
@@ -239,7 +372,7 @@ export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, on
           const on = ids.includes(row._id);
           return (
             <Pressable key={row._id} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: save.busy }}
-              disabled={save.busy} onPress={() => toggle(row._id)} style={styles.serviceRow}>
+              disabled={save.busy || (create && everything)} onPress={() => toggle(row._id)} style={styles.serviceRow}>
               <Ionicons name={on ? 'checkbox' : 'square-outline'} size={22} color={on ? Colors.accent : Colors.textMuted} />
               <View style={styles.serviceText}>
                 <Text style={ui.text} numberOfLines={2}>{row.name}</Text>
@@ -255,7 +388,7 @@ export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, on
       <Button
         title={save.busy ? 'Applying…' : `Apply ${discount.value ?? '–'}% to ${ids.length} service${ids.length === 1 ? '' : 's'}`}
         onPress={confirm}
-        disabled={!canApply() || save.busy || !!discount.error || !ids.length || !services.data}
+        disabled={!canApply() || save.busy || !!discount.error || !!window.error || !!dayRead.error || !ids.length || !services.data}
       />
     </Panel>
   );
@@ -277,4 +410,8 @@ const styles = StyleSheet.create({
   warning: { borderWidth: 1, borderColor: Colors.warning },
   serviceRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingVertical: 6 },
   serviceText: { flex: 1 },
+  list: { gap: 10, marginTop: 8 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: Colors.surfaceDarkSecondary },
+  chipOn: { borderColor: Colors.accent },
 });

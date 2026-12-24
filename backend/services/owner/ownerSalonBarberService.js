@@ -28,6 +28,68 @@ export const verifyBranchOwnership = async (ownerId, branchId) => {
   return branch;
 };
 
+// Schedule change requests of this salon that wait for the owner.
+export const listPendingScheduleRequests = async (ownerId, branchId) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
+  const rows = await scheduleUpdateRequestRepository.findPendingRequestsByBranch(branch._id);
+  return {
+    branchId: String(branch._id),
+    requests: rows.map((row) => ({
+      requestId: String(row._id),
+      barberProfileId: String(row.barberProfileId?._id ?? row.barberProfileId),
+      barberName: row.barberProfileId?.userId?.name ?? "Barber",
+      effectiveDate: row.effectiveDate,
+      createdAt: row.createdAt,
+      days: row.requestedChanges.map((day) => ({
+        dayOfWeek: day.dayOfWeek,
+        isWorkingDay: day.isWorkingDay,
+        startTime: day.startTime,
+        endTime: day.endTime,
+        breakStart: day.breakStart ?? null,
+        breakEnd: day.breakEnd ?? null,
+        status: day.statusId?.name ?? "PENDING",
+      })),
+    })),
+  };
+};
+
+// The owner works as a barber in one of their own salons, on the same account.
+// Safe to repeat: the same salon again changes nothing.
+export const enableOwnerAsBarber = async (ownerId, branchId) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
+
+  const profile = await barberProfileRepository.findProfileByUserId(ownerId);
+  const currentId = profile?.currentBranchId?._id ?? profile?.currentBranchId;
+  // A barber profile is in one salon at a time.
+  if (currentId && String(currentId) !== String(branch._id)) {
+    throw new Error("ALREADY_IN_SALON");
+  }
+
+  let saved = profile;
+  if (!currentId) {
+    const historyEntry = { branchId: branch._id, joinedAt: new Date(), leftAt: null, reason: null };
+    saved = profile
+      ? await barberProfileRepository.updateBarberBranchAndHistory(profile._id, branch._id, historyEntry)
+      : await barberProfileRepository.createBarberProfileRecord({
+          userId: ownerId,
+          currentBranchId: branch._id,
+          bio: "",
+          specialties: [],
+          isAvailable: true,
+          employmentHistory: [historyEntry],
+        });
+  }
+
+  const user = await userRepository.addRole(ownerId, ROLES.BARBER);
+  if (!user) throw new Error("USER_NOT_FOUND");
+
+  return {
+    barberProfileId: String(saved._id),
+    branchId: String(branch._id),
+    roles: [...user.roles],
+  };
+};
+
 export const addBarberToSalon = async (ownerId, branchId, phoneNumber) => {
   const branch = await verifyBranchOwnership(ownerId, branchId);
 
@@ -484,11 +546,10 @@ export const createService = async (ownerId, branchId, payload) => {
   // 1. Verify owner's branch
   const branch = await verifyBranchOwnership(ownerId, branchId);
 
-  // 2. Verify category exists and belongs to this branch (Using Repository)
-  const category = await categoryRepository.findCategoryByIdAndBranch(
-    payload.categoryId,
-    branch._id,
-  );
+  // 2. A chosen category must belong to this branch; with none chosen, use the default one.
+  const category = payload.categoryId
+    ? await categoryRepository.findCategoryByIdAndBranch(payload.categoryId, branch._id)
+    : await categoryRepository.findOrCreateDefaultCategory(branch._id);
   if (!category) throw new Error("INVALID_CATEGORY");
 
   // 3. Check for duplicate service name in this branch
@@ -501,7 +562,7 @@ export const createService = async (ownerId, branchId, payload) => {
   // 4. Create the service
   const newService = await serviceRepository.createServiceRecord({
     branchId: branch._id,
-    categoryId: payload.categoryId,
+    categoryId: category._id,
     name: payload.name,
     description: payload.description || "",
     price: payload.price,
@@ -666,6 +727,21 @@ export const getServicePriceHistory = async (
       changedAt: h.createdAt,
     })),
   };
+};
+
+// Only the salon owner switches a barber's availability; barbers can only see it.
+// Bookings already made are not touched.
+export const setBarberAvailability = async (ownerId, branchId, barberProfileId, isAvailable) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
+
+  const barber = await barberProfileRepository.findBarberProfileById(barberProfileId);
+  if (!barber) throw new Error("BARBER_NOT_FOUND");
+  if (!barber.currentBranchId || String(barber.currentBranchId) !== String(branch._id)) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  const updated = await barberProfileRepository.setBarberAvailable(barberProfileId, isAvailable);
+  return { barberProfileId: String(updated._id), isAvailable: updated.isAvailable };
 };
 
 export const setBarberUnavailability = async (

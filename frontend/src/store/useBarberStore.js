@@ -320,6 +320,26 @@ const useBarberStore = create((set, get) => ({
       bookingRequestLoading: false,
     });
   },
+  // PUT /api/barber/profile, then read the profile again so the screen shows what the server saved.
+  updateMyProfile: async (body) => {
+    const token = useAuthStore.getState().token;
+    if (!token) return { success: false, error: 'Authentication token not found.' };
+    try {
+      const res = await barberService.updateMyProfile(body, token);
+      if (res?.success !== true) throw new Error('Could not confirm the change.');
+    } catch (error) {
+      // A lost reply may follow a saved change, so the caller is told to check before retrying.
+      const unsure = !error.response || error.response.status >= 500;
+      return {
+        success: false,
+        uncertain: unsure,
+        error: unsure ? 'We could not confirm the change. Check your profile before saving again.'
+          : getError(error, 'Unable to save your profile.'),
+      };
+    }
+    const reloaded = await get().fetchMyProfile();
+    return { success: true, refreshed: reloaded.success === true };
+  },
   fetchMyProfile: async () => {
     const token = useAuthStore.getState().token;
 

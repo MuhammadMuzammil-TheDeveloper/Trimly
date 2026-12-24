@@ -9,7 +9,11 @@ import {
   ensureDepositPayment,
   ensureRemainingPayment,
 } from "../booking/depositPaymentService.js";
-import { NO_SHOW_GRACE_MINUTES } from "../../config/bookingRules.js";
+import {
+  AUTO_NO_SHOW_AFTER_MINUTES,
+  NO_SHOW_GRACE_MINUTES,
+} from "../../config/bookingRules.js";
+import { karachiDateString, karachiMinutes } from "../../utils/karachiTime.js";
 import {
   emitBookingStatusChanged,
   notifyBookingNoShow,
@@ -186,6 +190,39 @@ const finishService = async (barberUserId, bookingId, { customerPaid } = {}) => 
       ? `Service completed. Customer earned ${pointsEarned} loyalty points.`
       : `Service completed. PKR ${remainingAmount} is unpaid, so no loyalty points were awarded.`,
   };
+};
+
+const clockOf = (minutes) =>
+  `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
+// Run by the cron job. A visit that stayed confirmed long after its start time
+// (the barber never started it or marked a no-show) is closed as a no-show.
+export const autoMarkNoShows = async (now = new Date()) => {
+  const cutoff = new Date(now.getTime() - AUTO_NO_SHOW_AFTER_MINUTES * 60 * 1000);
+  const overdue = await bookingRepository.findConfirmedStartedBefore(
+    karachiDateString(cutoff),
+    clockOf(karachiMinutes(cutoff)),
+  );
+
+  let closed = 0;
+  for (const booking of overdue) {
+    try {
+      // The visit may have been started a moment ago: the update only applies while CONFIRMED.
+      const updated = await bookingRepository.markConfirmedBookingAsNoShow(booking._id);
+      if (!updated) continue;
+      const payment = await ensureDepositPayment(booking);
+      await paymentRepository.markPaymentForfeited(
+        payment._id,
+        "Visit was never started; closed automatically as a no-show",
+      );
+      await notifyBookingNoShow(booking);
+      await notifyOwnerNoShow(booking);
+      closed += 1;
+    } catch (error) {
+      console.error("Auto no-show error:", error.message);
+    }
+  }
+  return closed;
 };
 
 export const markNoShow = async (barberUserId, bookingId) => {

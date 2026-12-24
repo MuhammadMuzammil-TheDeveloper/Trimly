@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   StatusBar,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,6 +19,7 @@ import AppointmentOptions from '../../components/Barber/AppointmentOptions';
 import useBarberStore from '../../store/useBarberStore';
 import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
 import formatDuration from '../../utils/formatDuration';
+import { serverNow } from '../../utils/serverClock';
 
 /* Helpers */
 
@@ -135,14 +138,14 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
     ? new Date(base.holdExpiresAt).getTime()
     : null;
 
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(serverNow());
 
   useEffect(() => {
     if (!isWaitingPayment || !holdExpiresAt) return undefined;
 
-    setNow(Date.now());
+    setNow(serverNow());
 
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => setNow(serverNow()), 1000);
 
     return () => clearInterval(timer);
   }, [isWaitingPayment, holdExpiresAt]);
@@ -439,9 +442,16 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
         <View style={{ width: 24 }} />
       </View>
 
+      {/* The keyboard pushes the form up instead of covering the reschedule fields. */}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 160 }]}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
         {/* Status */}
 
@@ -564,6 +574,7 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
           {renderActions()}
         </View>
       )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
