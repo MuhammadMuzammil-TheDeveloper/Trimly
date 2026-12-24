@@ -10,6 +10,7 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
 import useNotificationStore from '../../store/useNotificationStore';
+import { t } from '../../utils/barberText';
 
 // onMenuPress adds the hamburger button (the dashboard uses it).
 const BarberHeader = ({ navigation, onMenuPress }) => {
@@ -43,7 +44,7 @@ const BarberHeader = ({ navigation, onMenuPress }) => {
 
       <View style={styles.headerRight}>
         <View style={styles.roleBadge}>
-          <Text style={styles.roleBadgeText}>BARBER PORTAL</Text>
+          <Text style={styles.roleBadgeText}>{t('BARBER PORTAL')}</Text>
         </View>
 
         {/* Notifications */}

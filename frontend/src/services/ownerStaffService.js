@@ -217,6 +217,13 @@ const ownerStaffService = {
           rows.every(row => result.some(saved => saved?.dayOfWeek === row.dayOfWeek)));
   },
 
+  // Only the owner switches a barber on or off for bookings.
+  setAvailability(scope, profileId, isAvailable) {
+    check(typeof isAvailable === 'boolean', 'Choose on or off.');
+    return request(scope, 'patch', 'barbers/' + pathId(profileId) + '/availability', { isAvailable },
+      result => result.barberProfileId === profileId && result.isAvailable === isAvailable);
+  },
+
   // The owner marks a barber away for a date range. The answer says how many bookings that affects.
   setUnavailability(scope, profileId, input) {
     const body = unavailabilityInput(input);

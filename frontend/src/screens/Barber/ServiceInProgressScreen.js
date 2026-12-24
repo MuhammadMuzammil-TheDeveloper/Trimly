@@ -20,6 +20,7 @@ import useBarberAction from '../../hooks/useBarberAction';
 import { actionError, atSalon, barberDetail } from '../../services/appointmentActions';
 import formatDuration from '../../utils/formatDuration';
 import { serverNow } from '../../utils/serverClock';
+import { t } from '../../utils/barberText';
 
 export default function ServiceInProgressScreen({ route, navigation }) {
     const { booking } = route.params;
@@ -54,7 +55,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
         if (locked) return;
         run('START', customerPresent, result => {
             setDetail({ ...detail, ...result });
-            Alert.alert('Service started', result.message);
+            Alert.alert(t('Service started'), result.message);
         });
     };
 
@@ -65,15 +66,15 @@ export default function ServiceInProgressScreen({ route, navigation }) {
             if (!current()) return;
             run('COMPLETE', { paid, amount }, result => {
                 setDetail(result);
-                Alert.alert('Service completed', result.message);
+                Alert.alert(t('Service completed'), result.message);
                 navigation.goBack();
             });
         };
-        Alert.alert('Did the customer pay PKR ' + amount + '?',
-            'Confirm the remaining balance paid at the salon. Unpaid visits earn no loyalty points.', [
-                { text: 'Back', style: 'cancel' },
-                { text: 'No, unpaid', onPress: () => finish(false) },
-                { text: 'Yes, paid', onPress: () => finish(true) },
+        Alert.alert(t('Did the customer pay PKR {amount}?', { amount }),
+            t('Confirm the remaining balance paid at the salon. Unpaid visits earn no loyalty points.'), [
+                { text: t('Back'), style: 'cancel' },
+                { text: t('No, unpaid'), onPress: () => finish(false) },
+                { text: t('Yes, paid'), onPress: () => finish(true) },
             ]);
     };
 
@@ -126,7 +127,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                     />
                 </TouchableOpacity>
 
-                <Text style={styles.headerTitle}>Service Details</Text>
+                <Text style={styles.headerTitle}>{t('Service Details')}</Text>
 
                 <View style={{ width: 24 }} />
             </View>
@@ -141,22 +142,22 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                     />
 
                     <Text style={styles.statusTitle}>
-                        {!detail ? 'Checking service' : detail.status !== 'CONFIRMED' && !serviceStarted
+                        {!detail ? t('Checking service') : detail.status !== 'CONFIRMED' && !serviceStarted
                             ? detail.status.replace(/_/g, ' ') : serviceStarted
-                            ? 'Service in Progress'
-                            : 'Ready to Start?'}
+                            ? t('Service in Progress')
+                            : t('Ready to Start?')}
                     </Text>
 
                     <Text style={styles.statusSubtitle}>
-                        {!detail || (detail.status !== 'CONFIRMED' && !serviceStarted) ? 'Check the current appointment status below.' : serviceStarted
-                            ? 'Complete the service when you are finished.'
-                            : 'Confirm that the customer is physically present before starting.'}
+                        {!detail || (detail.status !== 'CONFIRMED' && !serviceStarted) ? t('Check the current appointment status below.') : serviceStarted
+                            ? t('Complete the service when you are finished.')
+                            : t('Confirm that the customer is physically present before starting.')}
                     </Text>
                 </View>
 
                 {/* Customer and Booking Details */}
                 <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>Customer Details</Text>
+                    <Text style={styles.sectionTitle}>{t('Customer Details')}</Text>
 
                     <View style={styles.customerRow}>
                         {customer.profilePhoto ? (
@@ -184,13 +185,13 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                                 {customer.name || 'Customer'}
                             </Text>
 
-                            <Text style={styles.muted}>Customer</Text>
+                            <Text style={styles.muted}>{t('Customer')}</Text>
                         </View>
                     </View>
 
                     <View style={styles.divider} />
 
-                    <Text style={styles.sectionTitle}>Booking Details</Text>
+                    <Text style={styles.sectionTitle}>{t('Booking Details')}</Text>
 
                     <DetailRow label="Service" value={services} />
 
@@ -217,12 +218,12 @@ export default function ServiceInProgressScreen({ route, navigation }) {
 
                 <TouchableOpacity disabled={isBusy} onPress={() => setReload(r => r + 1)}>
                     <Text style={{ marginVertical: 12 }}>
-                        {problem || (!detail ? 'Checking appointment...' : serviceStarted
-                            ? Number.isFinite(detail.remainingAmount) ? 'Balance: PKR ' + detail.remainingAmount : 'Balance unavailable'
-                            : detail.status !== 'CONFIRMED' ? 'Status: ' + detail.status
-                            : tooEarly ? 'Start available at ' + detail.date + ' ' + detail.startTime + ' PKT'
-                            : customerPresent ? 'Ready to start' : 'Tick the box below to confirm the customer is here.')}
-                        {'  -  Refresh'}
+                        {problem || (!detail ? t('Checking appointment...') : serviceStarted
+                            ? Number.isFinite(detail.remainingAmount) ? t('Balance: PKR {amount}', { amount: detail.remainingAmount }) : t('Balance unavailable')
+                            : detail.status !== 'CONFIRMED' ? t('Status: {status}', { status: detail.status })
+                            : tooEarly ? t('Start available at {time}', { time: detail.date + ' ' + detail.startTime + ' PKT' })
+                            : customerPresent ? t('Ready to start') : t('Tick the box below to confirm the customer is here.'))}
+                        {'  -  ' + t('Refresh')}
                     </Text>
                 </TouchableOpacity>
                 {detail?.status === 'CONFIRMED' && (
@@ -249,7 +250,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                         />
 
                         <Text style={styles.confirmationText}>
-                            I confirm that the customer is present.
+                            {t('I confirm that the customer is present.')}
                         </Text>
                     </TouchableOpacity>
                 )}
@@ -284,8 +285,8 @@ export default function ServiceInProgressScreen({ route, navigation }) {
 
                             <Text style={styles.completeButtonText}>
                                 {serviceStarted
-                                    ? 'Complete Booking'
-                                    : 'Start Service'}
+                                    ? t('Complete Booking')
+                                    : t('Start Service')}
                             </Text>
                         </>
                     )}
@@ -298,7 +299,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
 function DetailRow({ label, value }) {
     return (
         <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>{label}</Text>
+            <Text style={styles.detailLabel}>{t(label)}</Text>
             <Text style={styles.detailValue}>{String(value)}</Text>
         </View>
     );

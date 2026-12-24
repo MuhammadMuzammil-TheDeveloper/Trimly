@@ -20,6 +20,7 @@ import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
 import { offPeakDeadlineFromStart, respondByText } from '../../utils/respondBy';
 import RiskBadge from '../../components/Barber/RiskBadge';
+import { t } from '../../utils/barberText';
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -246,7 +247,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
         ]}
       >
         <Text style={[styles.pillText, { color: s.color }]}>
-          {s.label}
+          {t(s.label)}
         </Text>
       </View>
     );
@@ -300,7 +301,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
               color={Colors.primary}
             />
             <Text style={styles.primaryButtonText}>
-              {config.label}
+              {t(config.label)}
             </Text>
           </>
         )}
@@ -364,13 +365,13 @@ export default function BarberAppointmentsScreen({ navigation }) {
 
         {item.status === 'PENDING_BARBER_APPROVAL' && (
           <Text style={styles.respondByNote}>
-            Off-peak request. Respond before {respondByText(offPeakDeadlineFromStart(new Date(item.startTime).getTime())) || 'the visit (1 hour earlier)'}.
+            {t('Off-peak request. Respond before {time}.', { time: respondByText(offPeakDeadlineFromStart(new Date(item.startTime).getTime())) || t('the visit (1 hour earlier)') })}
           </Text>
         )}
 
         {isOverdue(item) && (
           <Text style={styles.overdueNote}>
-            Start it or mark a no-show. It is closed as a no-show after 3 hours.
+            {t('Start it or mark a no-show. It is closed as a no-show after 3 hours.')}
           </Text>
         )}
 
@@ -391,7 +392,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
             activeOpacity={0.8}
           >
             <Text style={styles.secondaryButtonText}>
-              Details
+              {t('Details')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -425,10 +426,10 @@ export default function BarberAppointmentsScreen({ navigation }) {
         }
       >
         {/* Title */}
-        <Text style={styles.title}>Appointments</Text>
+        <Text style={styles.title}>{t('Appointments')}</Text>
 
         <Text style={styles.subtitle}>
-          Manage your client bookings
+          {t('Manage your client bookings')}
         </Text>
 
         {/* Tabs */}
@@ -447,7 +448,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
                 tab === 'upcoming' && styles.tabTextActive,
               ]}
             >
-              Upcoming{unknown ? '' : ` (${upcoming.length})`}
+              {t('Upcoming')}{unknown ? '' : ` (${upcoming.length})`}
             </Text>
           </TouchableOpacity>
 
@@ -465,7 +466,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
                 tab === 'completed' && styles.tabTextActive,
               ]}
             >
-              Completed{unknown ? '' : ` (${completed.length})`}
+              {t('Completed')}{unknown ? '' : ` (${completed.length})`}
             </Text>
           </TouchableOpacity>
         </View>
@@ -479,11 +480,11 @@ export default function BarberAppointmentsScreen({ navigation }) {
         ) : unknown ? (
           <View style={styles.emptyCard}>
             <MaterialCommunityIcons name="cloud-alert" size={30} color={Colors.error} />
-            <Text style={styles.emptyTitle}>Appointments could not be loaded</Text>
+            <Text style={styles.emptyTitle}>{t('Appointments could not be loaded')}</Text>
             <Text style={styles.emptySub}>{error}</Text>
             <TouchableOpacity style={styles.retryButton} activeOpacity={0.85} onPress={() => fetchAppointments()}
               accessibilityRole="button">
-              <Text style={styles.retryText}>Try again</Text>
+              <Text style={styles.retryText}>{t('Try again')}</Text>
             </TouchableOpacity>
           </View>
         ) : list.length === 0 ? (
@@ -500,14 +501,14 @@ export default function BarberAppointmentsScreen({ navigation }) {
 
             <Text style={styles.emptyTitle}>
               {tab === 'upcoming'
-                ? 'No upcoming appointments'
-                : 'No completed appointments yet'}
+                ? t('No upcoming appointments')
+                : t('No completed appointments yet')}
             </Text>
 
             <Text style={styles.emptySub}>
               {tab === 'upcoming'
-                ? 'New bookings from your clients will appear here.'
-                : 'Finished services will be listed here.'}
+                ? t('New bookings from your clients will appear here.')
+                : t('Finished services will be listed here.')}
             </Text>
           </View>
         ) : (
@@ -515,7 +516,7 @@ export default function BarberAppointmentsScreen({ navigation }) {
           {!!error && (
             <TouchableOpacity style={styles.staleNotice} onPress={() => fetchAppointments()} accessibilityRole="button"
               accessibilityLabel={`Not refreshed: ${error}. Try again`}>
-              <Text style={styles.staleText}>Not refreshed: {error}. Try again</Text>
+              <Text style={styles.staleText}>{t('Not refreshed: {error}. Try again', { error })}</Text>
             </TouchableOpacity>
           )}
           {list.map((item) => (

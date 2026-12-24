@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import formatDuration from '../../utils/formatDuration';
 import RiskBadge from './RiskBadge';
+import { t } from '../../utils/barberText';
 
 const TodayAppointmentCard = ({ appointment, onPress }) => {
   if (!appointment) return null;
@@ -100,7 +101,7 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
 
         <View style={[styles.statusBadge, getStatusStyle(appointment.status)]}>
           <Text style={styles.statusText}>
-            {formatStatus(appointment.status)}
+            {t(formatStatus(appointment.status))}
           </Text>
         </View>
       </View>
@@ -111,14 +112,14 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
 
       <View style={styles.detailsRow}>
         <View style={styles.detailItem}>
-          <Text style={styles.detailLabel}>SERVICE</Text>
+          <Text style={styles.detailLabel}>{t('SERVICE')}</Text>
           <Text style={styles.detailValue} numberOfLines={1}>
             {serviceName}
           </Text>
         </View>
 
         <View style={styles.detailItem}>
-          <Text style={styles.detailLabel}>TIME</Text>
+          <Text style={styles.detailLabel}>{t('TIME')}</Text>
           <Text style={styles.detailValue}>
             {getTime(appointment.startTime)}
           </Text>

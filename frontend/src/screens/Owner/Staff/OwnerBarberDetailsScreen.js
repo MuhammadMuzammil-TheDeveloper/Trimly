@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   View,
+  Switch,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -55,12 +56,17 @@ const OwnerBarberDetailsScreen = () => {
   const [leaveFrom, setLeaveFrom] = useState('');
   const [leaveTo, setLeaveTo] = useState('');
   const [leaveReason, setLeaveReason] = useState('');
+  const toggle = useStaffWrite(scope);
   const away = useStaffWrite(scope);
   const back = useStaffWrite(scope);
   const { name = 'Barber', phone, email, stats = {}, schedule = [], branch, employmentHistory: history = [] } = barber || {};
   const openBookings = () => navigation.navigate('OwnerBarberBookings', {
     scope, barberProfileId, barberName: name, barberUserId: barber.userId,
   });
+  const setAvailable = value => toggle.prepare(
+    () => ownerStaffService.setAvailability(scope, barberProfileId, value),
+    () => reload(),
+  )();
   // prepare() binds to the screen as it is when the button is pressed, so it is called then.
   const saveLeave = () => away.prepare(
     () => ownerStaffService.setUnavailability(scope, barberProfileId,
@@ -187,6 +193,20 @@ const OwnerBarberDetailsScreen = () => {
       <View style={styles.infoCard}>
         <InfoRow icon="call-outline" label="Phone" value={phone} />
         <InfoRow icon="mail-outline" label="Email" value={email} />
+      </View>
+
+      {renderSectionTitle('Availability')}
+
+      <View style={styles.infoCard}>
+        <View style={styles.switchRow}>
+          <View style={styles.switchText}>
+            <Text style={styles.switchTitle}>{barber?.isAvailable ? 'Available for bookings' : 'Not taking bookings'}</Text>
+            <Text style={styles.emptyText}>Customers cannot book while this is off. Existing bookings stay.</Text>
+          </View>
+          <Switch value={!!barber?.isAvailable} onValueChange={setAvailable}
+            disabled={!barber || toggle.busy || toggle.uncertain} accessibilityLabel="Available for bookings" />
+        </View>
+        {!!toggle.error && <Text style={styles.errorText}>{toggle.error}</Text>}
       </View>
 
       {renderSectionTitle('Work Schedule', 'View schedule', () =>
@@ -406,6 +426,9 @@ const InfoRow = ({ icon, label, value }) => (
 const styles = StyleSheet.create({
   removal: { marginTop: 20, gap: 8 },
   danger: { color: Colors.error, fontWeight: '700' },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  switchText: { flex: 1 },
+  switchTitle: { fontSize: 15, fontWeight: '700', color: Colors.text, marginBottom: 2 },
   leaveNote: { fontSize: 12, color: Colors.textSecondary, marginTop: -15, marginBottom: 22 },
   removeAction: { minHeight: 46, alignItems: 'center', justifyContent: 'center' },
   reason: { padding: 12, borderRadius: 10, backgroundColor: Colors.surface, minHeight: 56, color: Colors.text },

@@ -19,6 +19,8 @@ import useAuthStore from '../../store/useAuthStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
 import { switchMode } from '../../services/roleMode';
 import { accountOf } from '../../utils/bookingUtils';
+import { getLanguage } from '../../utils/barberText';
+import { chooseLanguage } from '../../services/language';
 
 // ---------------------------------------------------------------------------
 // Small building blocks
@@ -31,7 +33,7 @@ const SectionHeading = ({ title }) => (
   </View>
 );
 
-const InfoCard = ({ icon, title, subtitle, children }) => (
+const InfoCard = ({ icon, title, subtitle, action, children }) => (
   <View style={styles.card}>
     <View style={styles.cardHeader}>
       <View style={styles.iconTile}>
@@ -42,6 +44,8 @@ const InfoCard = ({ icon, title, subtitle, children }) => (
         <Text style={styles.cardTitle}>{title}</Text>
         <Text style={styles.cardSubtitle}>{subtitle}</Text>
       </View>
+
+      {action}
     </View>
 
     {children}
@@ -261,15 +265,21 @@ export default function BarberProfileScreen({ navigation }) {
             icon="content-cut"
             title="About & Specialties"
             subtitle="Your professional experience and craft"
+            action={(
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Edit bio and specialties"
+                disabled={!barberProfile}
+                onPress={() => navigation.navigate('BarberEditAbout')}
+                hitSlop={8}
+                activeOpacity={0.8}
+                style={[styles.aboutEdit, !barberProfile && styles.aboutEditOff]}
+              >
+                <Ionicons name="pencil" size={13} color={Colors.textGold} />
+                <Text style={styles.aboutEditText}>Edit</Text>
+              </TouchableOpacity>
+            )}
           >
-            <TouchableOpacity
-              accessibilityRole="button"
-              disabled={!barberProfile}
-              onPress={() => navigation.navigate('BarberEditAbout')}
-              style={{ alignSelf: 'flex-end', paddingVertical: 4, opacity: barberProfile ? 1 : 0.4 }}
-            >
-              <Text style={styles.emptyText}>Edit bio and specialties</Text>
-            </TouchableOpacity>
 
             <Text style={styles.bioText}>
               {bio ||
@@ -325,6 +335,22 @@ export default function BarberProfileScreen({ navigation }) {
               />
             </ContactRow>
           </InfoCard>
+
+          {/* Language of the barber's daily screens */}
+          <View style={[styles.card, styles.languageRow]}>
+            <Text style={[styles.cardTitle, { flex: 1 }]}>Language / زبان</Text>
+            {[['en', 'English'], ['ur', 'اردو']].map(([code, name]) => (
+              <TouchableOpacity
+                key={code}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: getLanguage() === code }}
+                onPress={() => chooseLanguage(code)}
+                style={[styles.languageChoice, getLanguage() === code && styles.languageChosen]}
+              >
+                <Text style={[styles.languageText, getLanguage() === code && styles.languageChosenText]}>{name}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
 
           {/* Barber Management */}
           <SectionHeading title="CLIENT & PERFORMANCE" />
@@ -710,6 +736,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
+
+  languageRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16 },
+  languageChoice: { minHeight: 40, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 20, borderWidth: 1, borderColor: Colors.border },
+  languageChosen: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  languageText: { color: Colors.text, fontSize: 14, fontWeight: '700' },
+  languageChosenText: { color: Colors.accent },
+
+  aboutEdit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 14,
+    marginLeft: 8,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: Colors.secondary,
+  },
+  aboutEditOff: { opacity: 0.4 },
+  aboutEditText: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
 
   bioText: {
     color: Colors.textSecondary,

@@ -625,3 +625,20 @@ test('the menu lists the screens that left the dashboard and opens them', async 
   assert.equal(closed.length, 1);
   h.close();
 });
+
+test('the barber sees the availability switch but cannot change it', async () => {
+  for (const [isAvailable, words] of [[true, /Available for bookings/], [false, /Not taking bookings/]]) {
+    const h = dashboardScreen({ dashboardLoaded: true, barberProfile: { isAvailable }, fetchMyProfile: () => Promise.resolve() });
+    const tree = await h.tree();
+    assert.match(text(tree), words);
+    assert.match(text(tree), /Only your salon owner can change this/);
+    const toggle = all(tree, 'Switch')[0];
+    assert.equal(toggle.props.disabled, true);
+    assert.equal(toggle.props.value, isAvailable);
+    assert.equal(toggle.props.onValueChange, undefined);
+    h.close();
+  }
+  const unknown = dashboardScreen({ dashboardLoaded: true, barberProfile: null });
+  assert.equal(all(await unknown.tree(), 'Switch').length, 0, 'no switch before the profile is known');
+  unknown.close();
+});

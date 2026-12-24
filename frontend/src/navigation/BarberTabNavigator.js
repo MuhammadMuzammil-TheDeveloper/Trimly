@@ -31,6 +31,8 @@ import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import ServiceInProgressScreen from '../screens/Barber/ServiceInProgressScreen';
 import { SalonGateContext, withSalonGate } from '../components/Barber/SalonGate';
 import useBarberStore from '../store/useBarberStore';
+import { getLanguage, onLanguageChange, t } from '../utils/barberText';
+import { loadLanguage } from '../services/language';
 
 // Screens that need a salon show a "waiting for salon" message instead.
 const GatedDashboard = withSalonGate(BarberDashboardScreen);
@@ -102,7 +104,7 @@ const BarberTabNavigator = () => {
             paddingBottom: insets.bottom + 6,
           },
 
-          tabBarLabel: TABS[route.name].label,
+          tabBarLabel: t(TABS[route.name].label),
           tabBarLabelPosition: 'below-icon',
           tabBarAllowFontScaling: false,
           tabBarLabelStyle: {
@@ -171,10 +173,18 @@ const BarberNavigator = () => {
     checkSalon();
   }, [checkSalon]);
 
+  // Screens are rebuilt when the language changes, so every text is read again.
+  const [language, setShownLanguage] = useState(getLanguage());
+  useEffect(() => {
+    const stop = onLanguageChange(setShownLanguage);
+    loadLanguage();
+    return stop;
+  }, []);
+
 
   return (
     <SalonGateContext.Provider value={{ gate, checking, recheck: checkSalon }}>
-    <View style={{ flex: 1 }}>
+    <View style={{ flex: 1 }} key={language}>
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
         <RootStack.Screen name="BarberTabs" component={BarberTabNavigator} />
         <RootStack.Screen name="Notifications" component={NotificationsScreen} />

@@ -2,6 +2,7 @@ import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
+import { t } from '../../utils/barberText';
 
 // Everything that is not today's schedule lives here, so the dashboard stays simple.
 const ITEMS = [
@@ -24,7 +25,7 @@ export default function BarberMenu({ visible, onClose, navigation }) {
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close menu">
         <Pressable style={styles.sheet} onPress={() => {}}>
           <View style={styles.handle} />
-          <Text style={styles.title}>Menu</Text>
+          <Text style={styles.title}>{t('Menu')}</Text>
           {ITEMS.map((item) => (
             <Pressable
               key={item.go}
@@ -37,8 +38,8 @@ export default function BarberMenu({ visible, onClose, navigation }) {
                 <Ionicons name={item.icon} size={20} color={Colors.secondary} />
               </View>
               <View style={styles.rowText}>
-                <Text style={styles.label}>{item.label}</Text>
-                <Text style={styles.hint}>{item.hint}</Text>
+                <Text style={styles.label}>{t(item.label)}</Text>
+                <Text style={styles.hint}>{t(item.hint)}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
             </Pressable>

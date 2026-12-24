@@ -18,6 +18,7 @@ import useBarberAction from '../../hooks/useBarberAction';
 import formatDuration from '../../utils/formatDuration';
 import { serverNow } from '../../utils/serverClock';
 import { respondByText } from '../../utils/respondBy';
+import { t } from '../../utils/barberText';
 
 // What a booking that is no longer waiting for an answer means for the barber.
 const OVER = {
@@ -199,7 +200,7 @@ const BookingRequestDetailsScreen = () => {
       <View style={styles.centerContainer}>
         <ActivityIndicator size="large" color="#262522" />
         <Text style={styles.loadingText}>
-          Loading booking details...
+          {t('Loading booking details...')}
         </Text>
       </View>
     );
@@ -215,10 +216,10 @@ const BookingRequestDetailsScreen = () => {
           style={styles.retryButton}
           onPress={() => setReload(value => value + 1)}
         >
-          <Text style={styles.retryButtonText}>Try Again</Text>
+          <Text style={styles.retryButtonText}>{t('Try Again')}</Text>
         </Pressable>
         <Pressable style={styles.retryButton} onPress={() => navigation.goBack()}>
-          <Text style={styles.retryButtonText}>Back</Text>
+          <Text style={styles.retryButtonText}>{t('Back')}</Text>
         </Pressable>
       </View>
     );
@@ -228,7 +229,7 @@ const BookingRequestDetailsScreen = () => {
     return (
       <View style={styles.centerContainer}>
         <Text style={styles.errorText}>
-          Booking details not available.
+          {t('Booking details not available.')}
         </Text>
       </View>
     );
@@ -242,9 +243,9 @@ const BookingRequestDetailsScreen = () => {
       >
         {/* Header */}
         <View style={styles.header}>
-          <Text style={styles.heading}>Booking Request</Text>
+          <Text style={styles.heading}>{t('Booking Request')}</Text>
           <Text style={styles.subtitle}>
-            Review the customer's booking details
+            {t("Review the customer's booking details")}
           </Text>
         </View>
 
@@ -252,7 +253,7 @@ const BookingRequestDetailsScreen = () => {
         {isPending && (
           <View style={styles.timerCard}>
             <Text style={styles.timerLabel}>
-              {isExpired ? 'Request Expired' : offPeak ? 'Respond before' : 'Time Remaining'}
+              {isExpired ? t('Request Expired') : offPeak ? t('Respond before') : t('Time Remaining')}
             </Text>
 
             {/* Off-peak: a fixed time, not a countdown that could read hundreds of minutes. */}
@@ -269,14 +270,14 @@ const BookingRequestDetailsScreen = () => {
             </Text>
 
             <Text style={styles.timerHint}>
-              {offPeak ? 'Off-peak deposit received. Respond at least one hour before the visit.' : 'Please review this request before the timer expires.'}
+              {offPeak ? t('Off-peak deposit received. Respond at least one hour before the visit.') : t('Please review this request before the timer expires.')}
             </Text>
           </View>
         )}
 
         {/* Booking Information */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Booking Information</Text>
+          <Text style={styles.sectionTitle}>{t('Booking Information')}</Text>
 
           <InfoRow
             label="Status"
@@ -306,7 +307,7 @@ const BookingRequestDetailsScreen = () => {
 
         {/* Customer Information */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Customer Information</Text>
+          <Text style={styles.sectionTitle}>{t('Customer Information')}</Text>
 
           <InfoRow
             label="Customer Name"
@@ -321,7 +322,7 @@ const BookingRequestDetailsScreen = () => {
 
         {/* Branch Information */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Salon Information</Text>
+          <Text style={styles.sectionTitle}>{t('Salon Information')}</Text>
 
           <InfoRow
             label="Branch"
@@ -336,7 +337,7 @@ const BookingRequestDetailsScreen = () => {
 
         {/* Services */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Selected Services</Text>
+          <Text style={styles.sectionTitle}>{t('Selected Services')}</Text>
 
           {booking.services?.length > 0 ? (
             booking.services.map((service, index) => (
@@ -361,14 +362,14 @@ const BookingRequestDetailsScreen = () => {
             ))
           ) : (
             <Text style={styles.emptyText}>
-              No services found.
+              {t('No services found.')}
             </Text>
           )}
         </View>
 
         {/* Payment Information */}
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Payment Summary</Text>
+          <Text style={styles.sectionTitle}>{t('Payment Summary')}</Text>
 
           <InfoRow
             label="Total Amount"
@@ -386,7 +387,7 @@ const BookingRequestDetailsScreen = () => {
           <View style={styles.actionContainer}>
             <TextInput style={{ backgroundColor: '#fff', padding: 12, borderRadius: 10 }}
               value={reason} onChangeText={setReason} maxLength={500} multiline
-              editable={!actionLoading} placeholder="Reason if rejecting (shown to customer)"
+              editable={!actionLoading} placeholder={t('Reason if rejecting (shown to customer)')}
               accessibilityLabel="Rejection reason" />
             <Pressable
               style={[
@@ -400,7 +401,7 @@ const BookingRequestDetailsScreen = () => {
                 <ActivityIndicator color="#FFFFFF" />
               ) : (
                 <Text style={styles.acceptButtonText}>
-                  Accept Request
+                  {t('Accept Request')}
                 </Text>
               )}
             </Pressable>
@@ -414,7 +415,7 @@ const BookingRequestDetailsScreen = () => {
               disabled={!canAnswer}
             >
               <Text style={styles.rejectButtonText}>
-                Reject Request
+                {t('Reject Request')}
               </Text>
             </Pressable>
           </View>
@@ -423,7 +424,7 @@ const BookingRequestDetailsScreen = () => {
         {!isPending && (
           <View style={styles.statusMessage}>
             <Text style={styles.statusMessageText}>
-              {OVER[booking?.status] || 'This booking request is no longer pending.'}
+              {t(OVER[booking?.status] || 'This booking request is no longer pending.')}
             </Text>
           </View>
         )}
@@ -435,7 +436,7 @@ const BookingRequestDetailsScreen = () => {
 // Reusable information row
 const InfoRow = ({ label, value }) => (
   <View style={styles.infoRow}>
-    <Text style={styles.infoLabel}>{label}</Text>
+    <Text style={styles.infoLabel}>{t(label)}</Text>
     <Text style={styles.infoValue}>{value || 'N/A'}</Text>
   </View>
 );

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, StatusBar, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, StatusBar, RefreshControl, ActivityIndicator, Switch } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import TodayAppointmentCard from '../../components/Barber/TodayAppointmentCard';
@@ -14,6 +14,7 @@ import { riskView } from '../../utils/noShowRisk';
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import useBarberStore from '../../store/useBarberStore';
+import { t } from '../../utils/barberText';
 
 const SLOT = {
   AVAILABLE: { bg: '#1F4D36', label: 'Free' },
@@ -32,9 +33,9 @@ const getSlotStyle = (slot) => {
 
 const getGreeting = () => {
   const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 17) return 'Good afternoon';
-  return 'Good evening';
+  if (h < 12) return t('Good morning');
+  if (h < 17) return t('Good afternoon');
+  return t('Good evening');
 };
 
 const formatMoney = (n) => `Rs ${Number(n || 0).toLocaleString('en-PK')}`;
@@ -51,7 +52,7 @@ export default function BarberDashboardScreen({ navigation }) {
   const {
     appointments, dashboardLoading, dashboardError, dashboardLoaded, fetchDashboard, setAvailable,
     dailyTimeline, timelineLoading, timelineError, fetchDailyTimeline, activeBreak, fetchActiveBreak,
-    incomingBookingRequest: request, clearIncomingBookingRequest,
+    incomingBookingRequest: request, clearIncomingBookingRequest, barberProfile, fetchMyProfile,
   } = useBarberStore();
 
   const [refreshing, setRefreshing] = useState(false);
@@ -76,10 +77,15 @@ export default function BarberDashboardScreen({ navigation }) {
   // New requests are received globally (useBarberIncomingRequests)
   // so they also reach the barber on other screens.
 
+  // The availability switch shows what the owner set; it is read with the barber's own profile.
+  useEffect(() => {
+    fetchMyProfile?.();
+  }, [fetchMyProfile]);
+
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([fetchDashboard(), fetchDailyTimeline(), fetchActiveBreak()]);
+      await Promise.all([fetchDashboard(), fetchDailyTimeline(), fetchActiveBreak(), fetchMyProfile?.()]);
     } finally {
       setRefreshing(false);
     }
@@ -98,14 +104,14 @@ export default function BarberDashboardScreen({ navigation }) {
 
   // Where the barber stands right now, from existing data only: the break and today's timeline.
   const status = (() => {
-    if (onBreak) return { kind: 'break', text: `On break until ${activeBreak.endTime}` };
+    if (onBreak) return { kind: 'break', text: t('On break until {time}', { time: activeBreak.endTime }) };
     if (!dailyTimeline) return null;
     if (dailyTimeline.isUnavailable) {
-      return { kind: 'off', text: `Unavailable${dailyTimeline.unavailabilityReason ? `: ${dailyTimeline.unavailabilityReason}` : ''}` };
+      return { kind: 'off', text: `${t('Unavailable')}${dailyTimeline.unavailabilityReason ? `: ${dailyTimeline.unavailabilityReason}` : ''}` };
     }
-    if (!dailyTimeline.isWorkingDay) return { kind: 'off', text: 'Off today' };
+    if (!dailyTimeline.isWorkingDay) return { kind: 'off', text: t('Off today') };
     const hours = dailyTimeline.workingHours;
-    return { kind: 'working', text: `Working ${hours?.start || '--:--'} to ${hours?.end || '--:--'}` };
+    return { kind: 'working', text: t('Working {from} to {to}', { from: hours?.start || '--:--', to: hours?.end || '--:--' }) };
   })();
   const canBreak = !!dailyTimeline?.isWorkingDay || onBreak;
 
@@ -125,17 +131,17 @@ export default function BarberDashboardScreen({ navigation }) {
     return (
       <View style={styles.request}>
         <View style={styles.requestTop}>
-          <Text style={styles.requestName} numberOfLines={1}>{request.customer?.name || 'Customer'}</Text>
-          <Text style={styles.requestTimer}>{left ? time : 'Expired'}</Text>
+          <Text style={styles.requestName} numberOfLines={1}>{request.customer?.name || t('Customer')}</Text>
+          <Text style={styles.requestTimer}>{left ? time : t('Expired')}</Text>
         </View>
-        <Text style={styles.requestText}>{services || 'Service not available'}</Text>
+        <Text style={styles.requestText}>{services || t('Service not available')}</Text>
         <Text style={styles.requestText}>
           {request.date}, {request.startTime} to {request.endTime}
         </Text>
         <View style={styles.requestBottom}>
           <Text style={styles.requestAmount}>{formatMoney(request.totalAmount)}</Text>
           <TouchableOpacity style={styles.requestButton} onPress={reviewRequest} accessibilityRole="button">
-            <Text style={styles.requestButtonText}>Review request</Text>
+            <Text style={styles.requestButtonText}>{t('Review request')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -153,14 +159,14 @@ export default function BarberDashboardScreen({ navigation }) {
         body = (
           <TouchableOpacity onPress={() => fetchDailyTimeline()} accessibilityRole="button">
             <Text style={styles.error}>{timelineError}</Text>
-            <Text style={styles.link}>Try again</Text>
+            <Text style={styles.link}>{t('Try again')}</Text>
           </TouchableOpacity>
         );
       } else return null;
     } else if (!dailyTimeline.isWorkingDay) {
-      body = <Text style={styles.muted}>You are off today.</Text>;
+      body = <Text style={styles.muted}>{t('You are off today.')}</Text>;
     } else if (!slots.length) {
-      body = <Text style={styles.muted}>No time slots for today.</Text>;
+      body = <Text style={styles.muted}>{t('No time slots for today.')}</Text>;
     } else {
       body = (
         <>
@@ -175,7 +181,7 @@ export default function BarberDashboardScreen({ navigation }) {
                   <View style={[styles.slot, { backgroundColor: s.bg }, risky && styles.slotWide]}>
                     <View style={risky ? styles.slotWideText : undefined}>
                       <Text style={styles.slotTime}>{slot.time}</Text>
-                      <Text style={styles.slotLabel}>{s.label}</Text>
+                      <Text style={styles.slotLabel}>{t(s.label)}</Text>
                     </View>
                     {risky && <RiskBadge booking={slot} status={slot.status} />}
                   </View>
@@ -187,7 +193,7 @@ export default function BarberDashboardScreen({ navigation }) {
             {Object.values(SLOT).map((item) => (
               <View key={item.label} style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: item.bg }]} />
-                <Text style={styles.muted}>{item.label}</Text>
+                <Text style={styles.muted}>{t(item.label)}</Text>
               </View>
             ))}
           </View>
@@ -198,14 +204,14 @@ export default function BarberDashboardScreen({ navigation }) {
     return (
       <View style={styles.card}>
         <View style={styles.rowBetween}>
-          <Text style={styles.cardTitle}>Today's hours</Text>
+          <Text style={styles.cardTitle}>{t("Today's hours")}</Text>
           {dailyTimeline?.isWorkingDay ? (
-            <Text style={styles.muted}>{dailyTimeline.totalBookings ?? 0} booked</Text>
+            <Text style={styles.muted}>{t('{n} booked', { n: dailyTimeline.totalBookings ?? 0 })}</Text>
           ) : null}
         </View>
         <View style={styles.cardBody}>{body}</View>
         {dailyTimeline && timelineError ? (
-          <Text style={styles.error}>Could not refresh: {timelineError}</Text>
+          <Text style={styles.error}>{t('Could not refresh: {error}', { error: timelineError })}</Text>
         ) : null}
       </View>
     );
@@ -232,7 +238,7 @@ export default function BarberDashboardScreen({ navigation }) {
         </Text>
         {!unknown && (
           <Text style={styles.count}>
-            {appointments.length} {appointments.length === 1 ? 'appointment' : 'appointments'} today
+            {t(appointments.length === 1 ? '{n} appointment today' : '{n} appointments today', { n: appointments.length })}
           </Text>
         )}
 
@@ -242,10 +248,23 @@ export default function BarberDashboardScreen({ navigation }) {
             <TouchableOpacity style={styles.breakButton} activeOpacity={0.85} onPress={() => setBreakVisible(true)}
               accessibilityRole="button">
               <Ionicons name="cafe-outline" size={17} color={Colors.accent} />
-              <Text style={styles.breakButtonText}>{onBreak ? 'Manage break' : 'Take a break'}</Text>
+              <Text style={styles.breakButtonText}>{onBreak ? t('Manage break') : t('Take a break')}</Text>
             </TouchableOpacity>
           )}
         </View>
+
+        {/* Shown, not editable: only the salon owner switches availability. */}
+        {typeof barberProfile?.isAvailable === 'boolean' && (
+          <View style={styles.availability}>
+            <View style={styles.availabilityText}>
+              <Text style={styles.availabilityTitle}>
+                {barberProfile.isAvailable ? t('Available for bookings') : t('Not taking bookings')}
+              </Text>
+              <Text style={styles.muted}>{t('Only your salon owner can change this.')}</Text>
+            </View>
+            <Switch value={barberProfile.isAvailable} disabled accessibilityLabel="Available for bookings, set by your salon owner" />
+          </View>
+        )}
 
         {renderRequest()}
 
@@ -254,11 +273,11 @@ export default function BarberDashboardScreen({ navigation }) {
         ) : unknown ? (
           <View style={[styles.card, styles.center, styles.spaced]}>
             <MaterialCommunityIcons name="cloud-alert" size={28} color={Colors.error} />
-            <Text style={styles.cardTitle}>Today's appointments could not be loaded</Text>
+            <Text style={styles.cardTitle}>{t("Today's appointments could not be loaded")}</Text>
             <Text style={[styles.muted, styles.centerText]}>{dashboardError}</Text>
             <TouchableOpacity style={styles.retry} activeOpacity={0.85} onPress={() => fetchDashboard()}
               accessibilityRole="button">
-              <Text style={styles.retryText}>Try again</Text>
+              <Text style={styles.retryText}>{t('Try again')}</Text>
             </TouchableOpacity>
           </View>
         ) : (
@@ -266,12 +285,12 @@ export default function BarberDashboardScreen({ navigation }) {
             {!!dashboardError && (
               <TouchableOpacity style={styles.stale} onPress={() => fetchDashboard()} accessibilityRole="button"
                 accessibilityLabel={`Not refreshed: ${dashboardError}. Try again`}>
-                <Text style={styles.error}>Not refreshed: {dashboardError}</Text>
-                <Text style={styles.link}>Try again</Text>
+                <Text style={styles.error}>{t('Not refreshed: {error}', { error: dashboardError })}</Text>
+                <Text style={styles.link}>{t('Try again')}</Text>
               </TouchableOpacity>
             )}
 
-            <SectionHeader title="Today's schedule" action={sorted.length ? `${sorted.length} total` : null} />
+            <SectionHeader title={t("Today's schedule")} action={sorted.length ? t('{n} total', { n: sorted.length }) : null} />
             {sorted.length ? (
               sorted.map((a) => (
                 <TodayAppointmentCard
@@ -285,8 +304,8 @@ export default function BarberDashboardScreen({ navigation }) {
             ) : (
               <View style={[styles.card, styles.center]}>
                 <MaterialCommunityIcons name="calendar-blank-outline" size={28} color={Colors.textMuted} />
-                <Text style={styles.cardTitle}>No appointments today</Text>
-                <Text style={styles.muted}>Your schedule is currently empty.</Text>
+                <Text style={styles.cardTitle}>{t('No appointments today')}</Text>
+                <Text style={styles.muted}>{t('Your schedule is currently empty.')}</Text>
               </View>
             )}
 
@@ -316,6 +335,13 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   spaced: { marginTop: 22 },
+
+  availability: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, padding: 14, borderRadius: 16,
+    backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border,
+  },
+  availabilityText: { flex: 1 },
+  availabilityTitle: { color: Colors.text, fontSize: 15, fontWeight: '700', marginBottom: 2 },
 
   statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 16 },
   breakButton: {
