@@ -46,12 +46,21 @@ function inboxRoute(role) {
   return [role === 'BARBER' ? 'Barber' : 'Customer', { screen: 'Notifications', initial: false }];
 }
 
+// An owner who is also a barber: the notice type says which side it is for when the sender did not.
+// Booking changes reach this account as the barber, since it is not a customer account.
+function sideOfType(type, roles) {
+  if (!roles.includes('SALON_OWNER') || !roles.includes('BARBER') || roles.includes('CUSTOMER')) return null;
+  if (ownerActions.includes(type) || String(type).startsWith('OWNER_')) return 'SALON_OWNER';
+  if (barberRequests.includes(type) || barberChanges.includes(type) || bookingEvents.includes(type)) return 'BARBER';
+  return null;
+}
+
 // Inbox rows and Expo data carry the same event in different envelopes.
 export function routeForNotice(data, roles, account, inboxOnly = false) {
   const recipient = checkRecipient(data, roles, account);
   if (!recipient) return null;
   const extra = data.data;
-  const role = recipient.role ?? (roles.length === 1 ? roles[0] : null);
+  const role = recipient.role ?? (roles.length === 1 ? roles[0] : sideOfType(data.type, roles));
   if (!role) return null;
 
   // For BREAK_OVER and queue failures the backend puts a non-booking ID in bookingId.

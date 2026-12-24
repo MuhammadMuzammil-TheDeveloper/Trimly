@@ -186,6 +186,17 @@ const ownerService = {
     return decided(response, suggestionId, 'IGNORED');
   },
 
+  // The owner also works as a barber in this salon, on the same account.
+  async enableBarberMode(token, branchId) {
+    const response = await api.post('/api/owner/barber-mode', { branchId }, pricingConfig(token, branchId));
+    const data = response.data?.data;
+    if (response.data?.success !== true || data?.branchId !== branchId || !Array.isArray(data.roles) ||
+        !data.roles.includes('BARBER') || !data.roles.includes('SALON_OWNER')) {
+      throw new Error('Could not confirm the change. Please refresh.');
+    }
+    return data;
+  },
+
   // Schedule change requests that barbers sent to this salon's owner.
   async getScheduleRequests(token, branchId) {
     const response = await api.get('/api/owner/schedule/requests', {

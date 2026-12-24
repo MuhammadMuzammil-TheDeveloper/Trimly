@@ -371,6 +371,7 @@ const profileScreen = (over = {}) => {
     'hooks/useReviewPage': { useReviewSalon: () => ({ salons, branchId: id(1), loading: false, error: '', select() {}, load() {} }) },
     'screens/Owner/BreakPolicyPanel': { __esModule: true, default: noop },
     'components/Owner/SalonSwitcher': { __esModule: true, default: function SalonSwitcher() { return null; } },
+    'components/Owner/BarberModeCard': { __esModule: true, default: function BarberModeCard() { return null; } },
     'utils/featureFlags': { supports: () => false },
   }, { navigation: { navigate() {} } });
   return { ...h, calls };

@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import useNotificationStore from '../../../store/useNotificationStore';
 import { accountId, routeOrInbox, validId } from '../../../utils/noticeRoute';
+import navigationRef from '../../../navigation/navigationRef';
 import { serverNow } from '../../../utils/serverClock';
 import { request } from '../../../services/apiRequest';
 import useAuthStore from '../../../store/useAuthStore';
@@ -280,7 +281,9 @@ const NotificationsScreen = ({ navigation, route }) => {
       return;
     }
     if (root === 'Barber' && params.screen === 'BookingRequestDetails') {
-      navigation.navigate('BookingRequestDetails', params.params);
+      // An owner-barber may be reading this on the owner side, where the barber screens are not.
+      if (user?.roles?.includes('SALON_OWNER')) navigationRef.navigate(root, params);
+      else navigation.navigate('BookingRequestDetails', params.params);
       return;
     }
     if (!item.isRead) markAsRead(item._id);

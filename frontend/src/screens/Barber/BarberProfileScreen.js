@@ -17,6 +17,8 @@ import useBarberStore from '../../store/useBarberStore';
 import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
+import { switchMode } from '../../services/roleMode';
+import { accountOf } from '../../utils/bookingUtils';
 
 // ---------------------------------------------------------------------------
 // Small building blocks
@@ -328,6 +330,19 @@ export default function BarberProfileScreen({ navigation }) {
           <SectionHeading title="CLIENT & PERFORMANCE" />
 
           <View style={styles.card}>
+            {user?.roles?.includes('SALON_OWNER') && (
+              <>
+                <MenuItem
+                  icon="swap-horizontal-outline"
+                  title="Switch to Owner"
+                  description="Manage your salon, staff and services"
+                  onPress={() => switchMode(accountOf({ user }), 'Owner')}
+                />
+
+                <View style={styles.divider} />
+              </>
+            )}
+
             <MenuItem
               icon="star-outline"
               title="Customer Reviews"
