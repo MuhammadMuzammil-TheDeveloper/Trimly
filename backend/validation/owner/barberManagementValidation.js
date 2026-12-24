@@ -20,6 +20,10 @@ export const addBarberSchema = Joi.object({
     }),
 });
 
+export const ownerBarberModeSchema = Joi.object({
+  branchId: branchIdRule,
+});
+
 export const removeBarberSchema = Joi.object({
   branchId: branchIdRule,
   reason: Joi.string().min(3).required().messages({

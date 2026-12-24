@@ -53,6 +53,43 @@ export const listPendingScheduleRequests = async (ownerId, branchId) => {
   };
 };
 
+// The owner works as a barber in one of their own salons, on the same account.
+// Safe to repeat: the same salon again changes nothing.
+export const enableOwnerAsBarber = async (ownerId, branchId) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
+
+  const profile = await barberProfileRepository.findProfileByUserId(ownerId);
+  const currentId = profile?.currentBranchId?._id ?? profile?.currentBranchId;
+  // A barber profile is in one salon at a time.
+  if (currentId && String(currentId) !== String(branch._id)) {
+    throw new Error("ALREADY_IN_SALON");
+  }
+
+  let saved = profile;
+  if (!currentId) {
+    const historyEntry = { branchId: branch._id, joinedAt: new Date(), leftAt: null, reason: null };
+    saved = profile
+      ? await barberProfileRepository.updateBarberBranchAndHistory(profile._id, branch._id, historyEntry)
+      : await barberProfileRepository.createBarberProfileRecord({
+          userId: ownerId,
+          currentBranchId: branch._id,
+          bio: "",
+          specialties: [],
+          isAvailable: true,
+          employmentHistory: [historyEntry],
+        });
+  }
+
+  const user = await userRepository.addRole(ownerId, ROLES.BARBER);
+  if (!user) throw new Error("USER_NOT_FOUND");
+
+  return {
+    barberProfileId: String(saved._id),
+    branchId: String(branch._id),
+    roles: [...user.roles],
+  };
+};
+
 export const addBarberToSalon = async (ownerId, branchId, phoneNumber) => {
   const branch = await verifyBranchOwnership(ownerId, branchId);
 

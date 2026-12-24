@@ -192,6 +192,36 @@ export const AddBarber = async (req, res) => {
   }
 };
 
+export const EnableBarberMode = async (req, res) => {
+  try {
+    const data = await ownerSalonBarberService.enableOwnerAsBarber(req.user.id, req.body.branchId);
+    return res.status(200).json({
+      success: true,
+      message: "You can now work as a barber in this salon",
+      data,
+    });
+  } catch (error) {
+    const errorMap = {
+      BRANCH_NOT_FOUND: [404, "Salon not found for this owner"],
+      UNAUTHORIZED: [403, "You do not own this salon"],
+      BRANCH_NOT_APPROVED: [403, "This salon is not approved yet"],
+      USER_NOT_FOUND: [404, "User not found"],
+      ALREADY_IN_SALON: [409, "You already work as a barber in another salon"],
+    };
+    const mapped = errorMap[error.message];
+    if (mapped) {
+      return res.status(mapped[0]).json({
+        success: false,
+        error: { code: error.message, message: mapped[1] },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
 export const RemoveBarber = async (req, res) => {
   try {
     const ownerId = req.user.id;

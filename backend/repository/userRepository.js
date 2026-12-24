@@ -41,6 +41,15 @@ export const findByResetToken = async (token) => {
   return await User.findOne({ resetToken: token, deletedAt: null });
 };
 
+// Adds one role and leaves the others (and the rest of the user) untouched.
+export const addRole = async (userId, role) => {
+  return await User.findByIdAndUpdate(
+    userId,
+    { $addToSet: { roles: role } },
+    { returnDocument: "after" },
+  );
+};
+
 export const createUser = async (userData) => {
   return await User.create(userData);
 };

@@ -1,6 +1,7 @@
 import express from "express";
 import {
   ReviewScheduleRequest,
+  EnableBarberMode,
   GetScheduleRequests,
   SetBarberSchedule,
   GetBarberSchedule,
@@ -86,6 +87,7 @@ import {
 import { paginationQuerySchema } from "../validation/barber/queryValidation.js"; 
 import {
   addBarberSchema,
+  ownerBarberModeSchema,
   removeBarberSchema,
   listBarbersQuerySchema,
   barberBookingsQuerySchema,
@@ -154,6 +156,8 @@ router.get("/reviews", validateQuery(ownerReviewsQuerySchema), GetOwnerReviews);
 // Barber Management
 // ==========================================
 router.post("/barbers/add", validateBody(addBarberSchema), AddBarber);
+// The owner also works as a barber (same account, both roles)
+router.post("/barber-mode", validateBody(ownerBarberModeSchema), EnableBarberMode);
 router.patch("/barbers/:barberProfileId/remove", validateParams(barberProfileIdParamSchema), validateBody(removeBarberSchema), RemoveBarber);
 
 // ==========================================
