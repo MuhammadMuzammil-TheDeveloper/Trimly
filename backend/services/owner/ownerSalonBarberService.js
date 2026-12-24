@@ -729,6 +729,21 @@ export const getServicePriceHistory = async (
   };
 };
 
+// Only the salon owner switches a barber's availability; barbers can only see it.
+// Bookings already made are not touched.
+export const setBarberAvailability = async (ownerId, branchId, barberProfileId, isAvailable) => {
+  const branch = await verifyBranchOwnership(ownerId, branchId);
+
+  const barber = await barberProfileRepository.findBarberProfileById(barberProfileId);
+  if (!barber) throw new Error("BARBER_NOT_FOUND");
+  if (!barber.currentBranchId || String(barber.currentBranchId) !== String(branch._id)) {
+    throw new Error("UNAUTHORIZED");
+  }
+
+  const updated = await barberProfileRepository.setBarberAvailable(barberProfileId, isAvailable);
+  return { barberProfileId: String(updated._id), isAvailable: updated.isAvailable };
+};
+
 export const setBarberUnavailability = async (
   ownerId,
   branchId,

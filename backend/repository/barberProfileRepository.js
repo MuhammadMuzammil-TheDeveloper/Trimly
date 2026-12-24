@@ -66,6 +66,15 @@ export const findBarberProfile = async (barberProfileId) => {
   }).lean();
 };
 
+// The owner's on/off switch: while off, customers cannot book this barber.
+export const setBarberAvailable = async (barberProfileId, isAvailable) => {
+  return await BarberProfile.findByIdAndUpdate(
+    barberProfileId,
+    { $set: { isAvailable } },
+    { returnDocument: "after" },
+  ).select("_id userId currentBranchId isAvailable");
+};
+
 export const updateBarberUnavailability = async (
   barberProfileId,
   { unavailableFrom, unavailableTo, unavailabilityReason },

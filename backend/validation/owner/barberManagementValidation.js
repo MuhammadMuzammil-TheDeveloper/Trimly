@@ -107,6 +107,11 @@ export const ownerEditScheduleSchema = Joi.object({
     .required(),
 });
 
+export const setBarberAvailabilitySchema = Joi.object({
+  branchId: branchIdRule,
+  isAvailable: Joi.boolean().required(),
+});
+
 export const setBarberUnavailabilitySchema = Joi.object({
   branchId: branchIdRule,
   isUnavailable: Joi.boolean().required().messages({

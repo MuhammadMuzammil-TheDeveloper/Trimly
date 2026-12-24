@@ -2,6 +2,7 @@ import express from "express";
 import {
   ReviewScheduleRequest,
   EnableBarberMode,
+  SetBarberAvailability,
   GetScheduleRequests,
   SetBarberSchedule,
   GetBarberSchedule,
@@ -93,6 +94,7 @@ import {
   barberBookingsQuerySchema,
   ownerEditScheduleSchema,
   setBarberUnavailabilitySchema,
+  setBarberAvailabilitySchema,
   substituteBookingSchema,
   needsSubstituteQuerySchema,
   substituteOptionsQuerySchema,
@@ -205,6 +207,14 @@ router.delete("/services/:serviceId", validateParams(serviceIdParamSchema), Dele
 router.get("/services/:serviceId/history", validateParams(serviceIdParamSchema), validateQuery(paginationQuerySchema), GetServicePriceHistory);
 
 // Toggle for barber
+// Owner switches a barber on or off for bookings
+router.patch(
+  "/barbers/:barberProfileId/availability",
+  validateParams(barberProfileIdParamSchema),
+  validateBody(setBarberAvailabilitySchema),
+  SetBarberAvailability,
+);
+
 router.patch(
   "/barbers/:barberProfileId/unavailability",
   validateParams(barberProfileIdParamSchema),

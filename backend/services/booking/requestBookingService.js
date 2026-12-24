@@ -248,11 +248,13 @@ const createRequest = async (customerId, payload) => {
     throw new Error("BARBER_ON_LEAVE");
   }
 
+  // The owner switched this barber off: no new bookings of either kind.
+  if (barber.isAvailable === false) {
+    throw new Error("BARBER_UNAVAILABLE_ON_DATE");
+  }
+
   const isOffPeak = flow === "OFF_PEAK";
   if (isOffPeak) {
-    if (barber.isAvailable === false) {
-      throw new Error("BARBER_UNAVAILABLE_ON_DATE");
-    }
     if (date !== offPeakDate) {
       const error = new Error("OFF_PEAK_DATE_NOT_ALLOWED");
       error.details = { date: offPeakDate };

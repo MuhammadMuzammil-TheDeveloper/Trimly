@@ -779,6 +779,40 @@ export const GetServicePriceHistory = async (req, res) => {
   }
 };
 
+export const SetBarberAvailability = async (req, res) => {
+  try {
+    const data = await ownerSalonBarberService.setBarberAvailability(
+      req.user.id,
+      req.body.branchId,
+      req.params.barberProfileId,
+      req.body.isAvailable,
+    );
+    return res.status(200).json({
+      success: true,
+      message: data.isAvailable ? "Barber is available for bookings" : "Barber is not taking new bookings",
+      data,
+    });
+  } catch (error) {
+    const errorMap = {
+      BRANCH_NOT_FOUND: [404, "Salon not found for this owner"],
+      UNAUTHORIZED: [403, "This barber is not in your salon"],
+      BRANCH_NOT_APPROVED: [403, "This salon is not approved yet"],
+      BARBER_NOT_FOUND: [404, "Barber not found"],
+    };
+    const mapped = errorMap[error.message];
+    if (mapped) {
+      return res.status(mapped[0]).json({
+        success: false,
+        error: { code: error.message, message: mapped[1] },
+      });
+    }
+    return res.status(500).json({
+      success: false,
+      error: { code: "INTERNAL_SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
 export const SetBarberUnavailability = async (req, res) => {
   try {
     const ownerId = req.user.id;
