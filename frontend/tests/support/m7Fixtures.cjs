@@ -1,6 +1,6 @@
 // Trimly M7 shared fixtures. TEST DATA ONLY.
-// The statistics part (P4-45) follows the rc3 contract. The notification, review, loyalty and n8n parts are still
-// the rc2 text: their rc3 corrections belong to their own tickets.
+// The statistics part (P4-45) and the loyalty notices (P4-44) follow the rc3 contract. The review and n8n parts
+// are still the rc2 text: their rc3 corrections belong to their own tickets.
 // This is the one canonical copy. The folder is outside src/, so Metro never bundles it,
 // and `node --test` only picks up *.test.cjs, so this file is not run as a test by itself.
 // Self-check from the repo root:  node frontend/tests/support/m7Fixtures.cjs
@@ -152,6 +152,12 @@ const completedLegacy = notice({ n: 0x14, type: 'BOOKING_COMPLETED', account: id
 const completedGeneric = notice({ n: 0x15, type: 'BOOKING_COMPLETED', account: ids.customer, role: 'CUSTOMER',
   title: 'Visit completed', message: 'Thank you for visiting.',
   data: { startTime: '15:00', remainingPaid: true, remainingAmount: 1050 } });
+// Balance not collected: no award, so no LOYALTY_EARNED exists for this visit in either mode.
+const completedUnpaid = notice({ n: 0x17, type: 'BOOKING_COMPLETED', account: ids.customer, role: 'CUSTOMER',
+  title: 'Visit completed', message: 'Your visit is completed. PKR 1050 is still unpaid, so no loyalty points were added.',
+  data: { startTime: '15:00', pointsAwarded: 0, remainingPaid: false, remainingAmount: 1050 } });
+// What one visit delivers. One award is described once: by the legacy completion, or by LOYALTY_EARNED.
+const visit = { legacy: [completedLegacy], confirmed: [completedGeneric, points], unpaid: [completedUnpaid] };
 // Negative cases.
 const wrongRecipient = { ...negative.push, recipientId: ids.otherAccount };
 const conflictingBranch = { row: { ...negative.row, data: { ...negative.row.data, branchId: ids.otherBranch } },
@@ -221,7 +227,7 @@ const dispatchReply = {
 
 module.exports = {
   ids, NOW, ok, fail, errors, stats, notice, negative, request, points, bonusPoints, completedLegacy,
-  completedGeneric, wrongRecipient, conflictingBranch, unknownType, inbox, unreadCount, markedRead, review,
+  completedGeneric, completedUnpaid, visit, wrongRecipient, conflictingBranch, unknownType, inbox, unreadCount, markedRead, review,
   ownerReviews, bookingDetail, rewards, rewardsHistory, TEST_SECRET, sign, verify, nowSeconds, outbound,
   dispatchRequest, dispatchReply,
 };
@@ -249,7 +255,7 @@ if (require.main === module) {
   assert.deepEqual([gap.summary.completedAppointments, sum(gap.revenueTrend, 'appointments')], [4, 3]);
 
   const pushKeys = new Set(['type', 'recipientId', 'notificationId', 'sentAt', 'bookingId', 'recipientRole', 'branchId', 'reviewId']);
-  for (const e of [negative, request, points, bonusPoints, completedLegacy, completedGeneric]) {
+  for (const e of [negative, request, points, bonusPoints, completedLegacy, completedGeneric, completedUnpaid]) {
     assert.equal(e.row._id, e.push.notificationId);
     assert.equal(e.row.userId, e.push.recipientId);
     assert.equal(e.socket.data.userId, e.push.recipientId);
@@ -265,6 +271,11 @@ if (require.main === module) {
   assert.ok(Number.isInteger(points.row.data.pointsAwarded) && points.row.data.pointsAwarded > 0);
   assert.ok(!('pointsAwarded' in points.push) && !('balance' in points.push));
   assert.ok(!('pointsAwarded' in completedGeneric.row.data));
+  for (const events of Object.values(visit)) {
+    assert.equal(new Set(events.map(e => e.row.bookingId)).size, 1, 'one visit, one booking');
+    assert.equal(new Set(events.map(e => e.row._id)).size, events.length, 'every notice has its own id');
+    assert.ok(events.filter(e => e.row.data.pointsAwarded > 0).length <= 1, 'one award is described once');
+  }
   assert.equal(inbox(request, points).data.pagination.total, 2);
   assert.equal(inbox().data.pagination.totalPages, 0);
   assert.equal(inbox(negative).data.notifications[0].userId, ids.owner);

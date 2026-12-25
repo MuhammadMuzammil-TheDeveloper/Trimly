@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import {
   View,
@@ -21,8 +21,11 @@ import useLoyalty from '../../../hooks/useLoyalty';
 import ReviewList from '../../../components/shared/ReviewList';
 import { accountOf } from '../../../utils/bookingUtils';
 import useAuthStore from '../../../store/useAuthStore';
+import useNotificationStore from '../../../store/useNotificationStore';
 import Colors from '../../../constants/Colors';
 
+// Loyalty notices already opened. A remounted profile must not open one again.
+const openedNotices = new WeakSet();
 
 // Reusable menu row
 const MenuRow = ({
@@ -109,7 +112,7 @@ const ProfileModal = ({ visible, title, message, onClose, icon }) => (
   </Modal>
 );
 
-const CustomerProfileScreen = () => {
+const CustomerProfileScreen = ({ route } = {}) => {
   const navigation = useNavigation();
   const { user, logout, token } = useAuthStore();
   const account = accountOf({ user });
@@ -124,6 +127,21 @@ const CustomerProfileScreen = () => {
     });
   };
   const [activeModal, setActiveModal] = useState(null);
+  const [noticeOrder, setNoticeOrder] = useState(0);
+
+  // A LOYALTY_EARNED notice opens Rewards once, for the account and role it was addressed to.
+  // It only says that points were added; the balance and history are read from the server.
+  const loyaltyNotice = route?.params?.openRewards ? route.params.loyaltyNotice : null;
+  useEffect(() => {
+    if (!loyaltyNotice || openedNotices.has(loyaltyNotice)) return;
+    openedNotices.add(loyaltyNotice);
+    navigation.setParams({ openRewards: undefined, loyaltyNotice: undefined });
+    if (!token || loyaltyNotice.account !== account || !user?.roles?.includes('CUSTOMER')) return;
+    summary.refreshAfter(loyaltyNotice.order);
+    setNoticeOrder(loyaltyNotice.order);
+    setActiveModal(rewardsKey);
+    useNotificationStore.getState().markOpened(loyaltyNotice);
+  }, [loyaltyNotice]);
 
   const name = user?.name || 'Customer';
   const phone = user?.phone || 'Phone number unavailable';
@@ -493,7 +511,7 @@ const CustomerProfileScreen = () => {
       </ScrollView>
 
       {activeModal === rewardsKey && !!account && !!token && (
-        <Rewards key={account} account={account} summary={summary} close={closeModal} />
+        <Rewards key={account} account={account} summary={summary} close={closeModal} noticeOrder={noticeOrder} />
       )}
 
       {activeModal === 'reviews' && !!account && !!token && (

@@ -228,6 +228,21 @@ const useNotificationStore = create((set, get) => ({
     }
   },
 
+  // For a notice opened outside the inbox, whose row may not be loaded yet. Only the exact
+  // notice that was opened is marked, never a later delivery that reused its id.
+  markOpened: async (notice) => {
+    const find = () => get().notifications.find((item) => item._id === notice.notificationId);
+    if (!find()) await get().fetchNotifications(1, false);
+    const row = find();
+    if (!row || row.userId !== notice.account || notice.account !== account(useAuthStore.getState()) ||
+        row.type !== notice.type || (row.bookingId?._id || row.bookingId) !== notice.bookingId ||
+        // A missing or unreadable time is NaN, which equals nothing.
+        Date.parse(row.sentAt) !== Date.parse(notice.sentAt)) {
+      return { success: false };
+    }
+    return get().markAsRead(row._id);
+  },
+
   // PATCH /api/notifications/read-all
   markAllAsRead: async () => {
     const token = useAuthStore.getState().token;

@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 
-import { accountId, roleRoots, routeOrInbox } from '../utils/noticeRoute';
+import { accountId, opensRewards, roleRoots, routeOrInbox } from '../utils/noticeRoute';
+import { askToLeave } from '../utils/unsavedEdits';
 import navigationRef from '../navigation/navigationRef';
 import pushNotificationService from '../services/pushNotificationService';
 import useAuthStore from '../store/useAuthStore';
@@ -91,6 +92,17 @@ const usePushNotificationHandler = (ownerDenied = false) => {
           // Otherwise the gate is still deciding. Its stack emits 'state' when it mounts.
           return;
         }
+      }
+      // Asked once per tap. It waits for a yes, so logout or another account still drops it.
+      if (opensRewards(route) && !tap.mayLeave) {
+        if (tap.asked) return;
+        tap.asked = true;
+        askToLeave(() => {
+          if (pending.current !== tap) return;
+          tap.mayLeave = true;
+          flush();
+        });
+        return;
       }
       pending.current = null;
       navigationRef.navigate(...route);

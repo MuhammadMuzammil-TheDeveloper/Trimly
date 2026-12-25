@@ -1,3 +1,6 @@
+import { supports } from './featureFlags';
+import { nextOrder } from './order';
+
 const bookingEvents = [
   'RESCHEDULE_REQUESTED', 'RESCHEDULE_EXPIRED', 'RESCHEDULE_FAILED',
   'BOOKING_ACCEPTED', 'BOOKING_NO_SHOW', 'BOOKING_COMPLETED',
@@ -55,6 +58,31 @@ function sideOfType(type, roles) {
   return null;
 }
 
+export const isLoyaltyNotice = data => supports('m7Notices') && data?.type === 'LOYALTY_EARNED';
+export const opensRewards = route => route?.[1]?.screen === 'CustomerTabs';
+
+// The full form the server sends. Date.parse alone also accepts values such as "1".
+const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
+  /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(value);
+
+// Rewards belongs to the customer side only, so the sender must name that role and the account.
+// A stored row does it in userId and data.recipientRole and carries the award. A push does it in
+// recipientId and recipientRole and never has the award. checkRecipient has refused contradictions.
+function loyaltyTarget(data, account, bookingId) {
+  if (!isLoyaltyNotice(data)) return null;
+  const extra = data.data;
+  const isRow = data._id != null;
+  const role = isRow ? extra?.recipientRole : data.recipientRole;
+  const recipient = isRow ? data.userId : data.recipientId;
+  if (role !== 'CUSTOMER' || recipient == null || !isoTime(data.sentAt)) return null;
+  const named = [data._id, data.notificationId, extra?.notificationId].filter(value => value != null);
+  if (!validId(named[0]) || named.some(value => value !== named[0]) ||
+      (extra?.type != null && extra.type !== data.type)) return null;
+  if (isRow && !(Number.isSafeInteger(extra?.pointsAwarded) && extra.pointsAwarded > 0)) return null;
+  return { type: data.type, account, bookingId, notificationId: named[0],
+    sentAt: new Date(data.sentAt).toISOString(), order: nextOrder() };
+}
+
 // Inbox rows and Expo data carry the same event in different envelopes.
 export function routeForNotice(data, roles, account, inboxOnly = false) {
   const recipient = checkRecipient(data, roles, account);
@@ -94,6 +122,12 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
       : inboxRoute(role);
   }
   if (role !== 'CUSTOMER') return null;
+  const loyaltyNotice = validBooking ? loyaltyTarget(data, account, bookingId) : null;
+  if (loyaltyNotice) {
+    // pop returns to the screens already open instead of stacking a second set.
+    return ['Customer', { screen: 'CustomerTabs', pop: true, params: { screen: 'Profile',
+      params: { screen: 'CustomerProfile', pop: true, params: { openRewards: true, loyaltyNotice } } } }];
+  }
   return isBooking
     ? ['Customer', { screen: 'Notifications', initial: false, params: { appointment: target } }]
     : inboxRoute(role);

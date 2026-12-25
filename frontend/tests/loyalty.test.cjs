@@ -78,6 +78,7 @@ function harness(api, mocks = {}) {
     },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     'components/shared/ReviewList': 'ReviewList',
+    'store/useNotificationStore': {},
     ...mocks,
   });
   const render = fn => {
