@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import useNotificationStore from '../../../store/useNotificationStore';
-import { accountId, closesForms, isLoyaltyNotice, isReviewRequest, routeOrInbox, validId } from '../../../utils/noticeRoute';
+import { accountId, closesForms, isFeedbackAlert, isLoyaltyNotice, isReviewRequest, routeOrInbox, validId } from '../../../utils/noticeRoute';
 import { askToLeave } from '../../../utils/unsavedEdits';
 import navigationRef from '../../../navigation/navigationRef';
 import { serverNow } from '../../../utils/serverClock';
@@ -109,6 +109,7 @@ const iconOf = (item) => {
   if (item.type === 'BOOKING_CONFIRMED') return 'checkmark-circle-outline';
   if (isLoyaltyNotice(item)) return 'gift-outline';
   if (isReviewRequest(item)) return 'star-outline';
+  if (isFeedbackAlert(item)) return 'chatbubble-ellipses-outline';
   return 'notifications-outline';
 };
 
@@ -285,7 +286,7 @@ const NotificationsScreen = ({ navigation, route }) => {
     stopOwnerSearch();
     const opening = closesForms(destination);
     if (opening) {
-      // Rewards and Bookings mark the notice once it has opened. This inbox may be on the owner or barber side.
+      // The screen that opens marks the notice itself. This inbox may be on another role's side.
       askToLeave(() => {
         // The session may have changed while a question was open.
         const now = useAuthStore.getState().user;
@@ -305,8 +306,8 @@ const NotificationsScreen = ({ navigation, route }) => {
       else navigation.navigate('BookingRequestDetails', params.params);
       return;
     }
-    // A loyalty notice or review request that could not be verified stays unread.
-    if (!item.isRead && !isLoyaltyNotice(item) && !isReviewRequest(item)) markAsRead(item._id);
+    // A loyalty notice, review request or feedback alert that could not be verified stays unread.
+    if (!item.isRead && !isLoyaltyNotice(item) && !isReviewRequest(item) && !isFeedbackAlert(item)) markAsRead(item._id);
   };
 
   const renderNotification = ({ item }) => (

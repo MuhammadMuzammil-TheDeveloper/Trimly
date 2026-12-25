@@ -84,7 +84,9 @@ const reviewService = {
     const pagination = data?.pagination ?? data;
     if (body?.success !== true || !Array.isArray(data?.reviews) ||
         Number(pagination?.page) !== page || !Number.isSafeInteger(pagination.totalPages) ||
-        pagination.totalPages < 0 || (kind === 'salon' && data.salonId !== id)) {
+        pagination.totalPages < 0 ||
+        // Rows on no page, or after the last one. An empty page there is fine: its last review may just have gone.
+        (data.reviews.length > 0 && page > pagination.totalPages) || (kind === 'salon' && data.salonId !== id)) {
       throw new Error('Could not verify the review list.');
     }
 

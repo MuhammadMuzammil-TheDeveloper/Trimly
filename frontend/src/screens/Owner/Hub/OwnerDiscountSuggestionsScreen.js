@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../../../constants/Colors';
 import { Button, Field, Panel, State, ui, useAction, useResource } from '../../../components/shared/Panel';
+import useSalonForm from '../../../hooks/useSalonForm';
 import SalonPicker from '../SalonPicker';
 import ownerService from '../../../services/ownerService';
 import useAuthStore from '../../../store/useAuthStore';
@@ -58,6 +59,7 @@ export default function OwnerDiscountSuggestionsScreen({ navigation }) {
   const ignore = useAction();
   const [creating, setCreating] = useState(null);
   const [listVersion, setListVersion] = useState(0);
+  useSalonForm({ open: false, busy: ignore.busy });
 
   const data = result.data?.branchId === branchId ? result.data : null;
   const rows = (data?.suggestions || []).map(row =>
@@ -226,6 +228,7 @@ export function DiscountList({ token, branchId, account, version, onNew, onNotic
   );
   const result = useResource(load);
   const cancel = useAction();
+  useSalonForm({ open: false, busy: cancel.busy });
   const data = result.data?.branchId === branchId ? result.data : null;
 
   const confirmCancel = row => Alert.alert('Cancel this discount?', `${dayLabel(row.date)} goes back to normal prices.`, [
@@ -304,6 +307,10 @@ export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, on
   const [everything, setEverything] = useState(false);
   const all = (services.data || []).map(row => row._id);
   const ids = create ? (everything ? all : chosen ?? []) : chosen ?? all;
+  useSalonForm({
+    dirty: !!(chosen || everything || day || from || to) || percent !== String(suggestion.suggestedDiscountPercent),
+    busy: save.busy, close: onClose,
+  });
   const discount = readDiscount(percent);
   const window = readWindow(from, to);
   const dayRead = create ? readDay(day, karachiDate()) : { value: suggestion.date };

@@ -171,7 +171,7 @@ function harness(api, mocks = {}) {
       }
     },
   };
-  const auth = { token: 'token', user: { id: A } };
+  const auth = { token: 'token', user: { id: A, roles: ['SALON_OWNER'] } };
   const branch = { selectedId: A, loaded: true };
   const store = state => Object.assign(selector => selector ? selector(state) : state, { getState: () => state });
   const load = loader({
@@ -405,4 +405,27 @@ test('an empty list after a deleted last page returns the reader to page one', a
   assert.equal(run().page, 1);
   await tick();
   assert.deepEqual(run().reviews, []);
+});
+test('rows on no page or beyond the last page are refused for every list, an empty list is not', async () => {
+  for (const kind of ['mine', 'salon', 'barber', 'owner']) {
+    const list = async (p, totalPages, reviews) => services({ get: () => response({ salonId: A, page: p, totalPages, stats, reviews }) }).default.list(kind, A, 't', p);
+    const row = { ...review, branchId: A };
+    for (const [p, total] of [[1, 0], [2, 1], [3, 2]]) await assert.rejects(list(p, total, [row]), /Could not verify/, kind + ' ' + p + ' of ' + total);
+    assert.equal((await list(2, 2, [row])).reviews.length, 1);
+    // The last page may have emptied since it was counted. The screen then steps back.
+    for (const [p, total] of [[1, 0], [2, 1]]) assert.deepEqual((await list(p, total, [])).reviews, []);
+  }
+});
+test('customer, salon and barber lists do not need the owner role, the owner list does', async () => {
+  for (const [kind, roles, rows] of [['mine', ['CUSTOMER'], 1], ['salon', ['CUSTOMER'], 1], ['barber', ['BARBER'], 1], ['owner', ['CUSTOMER'], 0], ['owner', undefined, 0]]) {
+    let calls = 0;
+    const h = harness({ get: () => { calls++; return response({ ...page, salonId: A, reviews: [{ ...review, branchId: A }] }); } });
+    h.auth.user.roles = roles;
+    const hook = h.load('hooks/useReviewPage').default;
+    const run = () => h.render(() => hook(kind, A));
+    run();
+    await tick();
+    const { reviews, loading } = run();
+    assert.deepEqual([reviews.length, calls, loading], [rows, rows, false], kind + ' as ' + roles);
+  }
 });

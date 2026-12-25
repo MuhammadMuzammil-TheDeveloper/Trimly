@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -18,18 +18,39 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
 
-import useReviewPage, { useReviewSalon } from '../../../hooks/useReviewPage';
+import useFeedbackAlert from '../../../hooks/useFeedbackAlert';
 import { ReviewPager } from '../../../components/shared/ReviewList';
 import { reviewDate } from '../../../services/reviewService';
 
 const FILTERS = ['All', 'Replied', 'Unreplied'];
 
-function OwnerReviewsScreen({ navigation }) {
-  const salon = useReviewSalon();
-  const { reviews, stats, page, pages, change, reload, loading, error } = useReviewPage('owner', salon.branchId);
+// Why reviews cannot be shown: the salon a feedback alert named, where no other salon is offered in its place, or
+// an account that is not an owner any more.
+const PENDING = {
+  unavailable: { title: 'Feedback not available', action: 'Check again',
+    text: "This salon's feedback is not available on your account right now." },
+  noAccess: { title: 'Reviews not available', action: 'Go back',
+    text: 'Your account cannot open salon reviews right now.' },
+  failed: { title: "Couldn't open this feedback", action: 'Try again',
+    text: 'We could not check your salons. Check your connection and try again.' },
+};
+
+const LOOKUP = {
+  looking: () => 'Looking for the related review...',
+  here: () => 'A related review is highlighted in the list.',
+  found: page => 'A related review is on page ' + page + '.',
+  missing: () => 'We could not locate the related review in the recent reviews we checked.',
+  failed: () => 'We could not finish looking for the related review.',
+};
+
+function OwnerReviewsScreen({ navigation, route }) {
+  const { salon, page: list, alert, pending } = useFeedbackAlert(navigation, route);
+  const { reviews, stats, page, pages, change, reload, loading, error } = list;
+  const checking = pending?.phase === 'checking';
   return (
     <ReviewContent key={salon.branchId} salon={salon} stats={stats} reviews={reviews} page={page}
-      loading={salon.loading || loading} error={salon.error || error}
+      loading={checking || (!pending && (salon.loading || loading))} error={salon.error || error}
+      alert={alert} notice={checking ? null : PENDING[pending?.phase]} onNotice={pending?.retry ?? (() => navigation.goBack())}
       onBack={() => navigation.goBack()} onRetry={salon.error ? salon.load : reload}
       onRefresh={reload} pager={<ReviewPager page={page} pages={pages} change={change} />} />
   );
@@ -45,7 +66,11 @@ const ReviewContent = ({
   onRefresh,
   onReply,
   replying = false,
+  alert = null,
+  notice = null,
+  onNotice,
 }) => {
+  const list = useRef(null);
   const [activeFilter, setActiveFilter] = useState('All');
   const [selectedReview, setSelectedReview] = useState(null);
   const [replyText, setReplyText] = useState('');
@@ -105,14 +130,53 @@ const ReviewContent = ({
     </View>
   );
 
+  // Plain elements, so the alert scrolls with the list and never crowds a small screen or large text.
+  const renderAlert = () => {
+    const marked = filteredReviews.findIndex((review) => review._id === alert.reviewId);
+    return (
+      <View style={styles.alertCard}>
+        <View style={styles.alertTop}>
+          <Ionicons name="chatbubble-ellipses-outline" size={22} color={Colors.warning} style={styles.alertIcon} />
+          <View style={styles.alertText}>
+            {!!alert.salonName && <Text style={styles.alertSalon}>{alert.salonName}</Text>}
+            <Text style={styles.alertTitle} accessibilityRole="header">Recent feedback needs attention</Text>
+          </View>
+          <TouchableOpacity style={styles.alertClose} onPress={alert.dismiss}
+            accessibilityRole="button" accessibilityLabel="Dismiss this alert">
+            <Ionicons name="close" size={20} color={Colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.alertBody}>
+          We've noticed a change in recent customer feedback for this salon. Review the latest feedback to see where you can improve.
+        </Text>
+        {!!alert.status && (
+          <Text style={styles.alertBody} accessibilityLiveRegion="polite">{LOOKUP[alert.status](alert.page)}</Text>
+        )}
+        {alert.status === 'here' && marked >= 0 && (
+          <TouchableOpacity style={styles.alertAction} accessibilityRole="button"
+            onPress={() => list.current?.scrollToIndex({ index: marked, viewPosition: 0.2 })}>
+            <Text style={styles.alertActionText}>Go to the review</Text>
+          </TouchableOpacity>
+        )}
+        {alert.status === 'failed' && (
+          <TouchableOpacity style={styles.alertAction} accessibilityRole="button" onPress={alert.retry}>
+            <Text style={styles.alertActionText}>Try again</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    );
+  };
+
   const renderReview = ({ item }) => {
+    const marked = !!alert?.reviewId && item._id === alert.reviewId;
     const customerName =
       item.customerName || item.customer?.name || 'Customer';
 
     const ownerReply = item.ownerReply;
 
     return (
-      <View style={styles.reviewCard}>
+      <View style={[styles.reviewCard, marked && styles.markedCard]}>
+        {marked && <Text style={styles.markedText}>One of the recent reviews</Text>}
         <View style={styles.reviewHeader}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
@@ -198,7 +262,16 @@ const ReviewContent = ({
           </ScrollView>
         </View>
       )}
-      {!salon.branchId && !loading && !error ? (
+      {notice ? (
+        <View style={styles.stateContainer} accessibilityLiveRegion="polite">
+          <Ionicons name="chatbubble-ellipses-outline" size={36} color={Colors.textMuted} />
+          <Text style={styles.stateTitle}>{notice.title}</Text>
+          <Text style={styles.stateText}>{notice.text}</Text>
+          <TouchableOpacity style={styles.retryButton} accessibilityRole="button" onPress={onNotice}>
+            <Text style={styles.retryText}>{notice.action}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : !salon.branchId && !loading && !error ? (
         <View style={styles.stateContainer}>
           <Text style={styles.stateText}>{salon.salons.length
             ? 'Select a salon to read its feedback.' : 'No approved salon available.'}</Text>
@@ -228,6 +301,8 @@ const ReviewContent = ({
         <>
           <FlatList
             key={page}
+            ref={list}
+            onScrollToIndexFailed={() => list.current?.scrollToEnd()}
             data={filteredReviews}
             ListFooterComponent={pager}
             keyExtractor={(item, index) =>
@@ -240,6 +315,7 @@ const ReviewContent = ({
             onRefresh={onRefresh}
             ListHeaderComponent={
               <>
+                {!!alert && renderAlert()}
                 <View style={styles.ratingCard}>
                   <View style={styles.ratingMain}>
                     <Text style={styles.averageRating}>
@@ -483,6 +559,73 @@ const styles = StyleSheet.create({
     padding: 4,
     borderRadius: 11,
     marginBottom: 22,
+  },
+  alertCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Colors.warning,
+    padding: 16,
+    marginBottom: 20,
+  },
+  alertTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  alertIcon: {
+    marginTop: 2,
+  },
+  alertText: {
+    flex: 1,
+    marginHorizontal: 11,
+  },
+  alertSalon: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: Colors.textSecondary,
+    marginBottom: 2,
+  },
+  alertTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
+    color: Colors.text,
+  },
+  alertClose: {
+    minWidth: 48,
+    minHeight: 48,
+    marginTop: -12,
+    marginRight: -12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alertBody: {
+    fontSize: 14,
+    lineHeight: 21,
+    color: Colors.textSecondary,
+    marginTop: 8,
+  },
+  alertAction: {
+    alignSelf: 'flex-start',
+    minHeight: 48,
+    justifyContent: 'center',
+    paddingRight: 16,
+  },
+  alertActionText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Colors.primary,
+    textDecorationLine: 'underline',
+  },
+  markedCard: {
+    borderWidth: 2,
+    borderColor: Colors.secondary,
+  },
+  markedText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.textSecondary,
+    marginBottom: 10,
   },
   salonChip: {
     paddingVertical: 12,

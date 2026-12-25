@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../../../constants/Colors';
 import { Button, State, ui, useResource } from '../../../components/shared/Panel';
+import useSalonForm from '../../../hooks/useSalonForm';
 import SalonPicker from '../SalonPicker';
 import ownerService from '../../../services/ownerService';
 import { staffDate } from '../../../services/ownerStaffService';
@@ -48,6 +49,7 @@ export default function OwnerScheduleRequestsScreen({ navigation }) {
   const [sending, setSending] = useState('');
   const [notice, setNotice] = useState('');
   const lock = useRef(false);
+  useSalonForm({ open: Object.keys(choices).length > 0, dirty: true, busy: !!sending, close: () => setChoices({}) });
 
   const choose = (requestId, dayOfWeek, value) =>
     setChoices(prev => ({ ...prev, [requestId]: { ...prev[requestId], [dayOfWeek]: value } }));

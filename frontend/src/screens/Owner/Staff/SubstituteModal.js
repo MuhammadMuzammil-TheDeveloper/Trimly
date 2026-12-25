@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressa
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
 import staff, { staffDate } from '../../../services/ownerStaffService';
+import useSalonForm from '../../../hooks/useSalonForm';
 import { useStaffRead, useStaffWrite } from './useOwnerStaff';
 
 export default function SubstituteModal({ scope, booking, close, refresh }) {
@@ -18,6 +19,7 @@ export default function SubstituteModal({ scope, booking, close, refresh }) {
   const dismiss = () => {
     if (!action.busy) (action.uncertain || error ? refresh : close)();
   };
+  useSalonForm({ dirty: !!(selectedId || reason), busy: action.busy, close: dismiss });
   const confirm = choice => {
     if (!ready || choice === undefined) return;
     const label = choice ? 'Assign to ' + choice.name : 'Cancel booking';

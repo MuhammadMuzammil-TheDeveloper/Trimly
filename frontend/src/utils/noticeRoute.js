@@ -61,33 +61,42 @@ function sideOfType(type, roles) {
 export const isLoyaltyNotice = data => supports('m7Notices') && data?.type === 'LOYALTY_EARNED';
 export const isReviewRequest = data => supports('m7Notices') && data?.type === 'REVIEW_REQUESTED';
 
+// A trend in one salon's reviews, for its owner. Classification, thresholds and cooldown belong to the server.
+export const isFeedbackAlert = data => supports('m7Notices') && data?.type === 'REVIEW_NEGATIVE';
+
 // Both open a customer tab, so the tab and the action in its params tell them apart.
 const tabParams = (route, tab) => (route?.[0] === 'Customer' && route[1]?.screen === 'CustomerTabs' &&
   route[1].params?.screen === tab ? route[1].params.params : undefined);
 export const opensRewards = route => tabParams(route, 'Profile')?.params?.openRewards === true;
 export const opensReview = route => tabParams(route, 'Bookings')?.openReview === true;
+export const opensOwnerReviews = route => route?.[0] === 'Owner' && route[1]?.screen === 'OwnerReviews' &&
+  !!route[1].params?.feedbackAlert;
 // Which unsaved forms the route would close, if any.
-export const closesForms = route => (opensRewards(route) ? 'rewards' : opensReview(route) ? 'review' : null);
+export const closesForms = route => (opensRewards(route) ? 'rewards' : opensReview(route) ? 'review'
+  : opensOwnerReviews(route) ? 'ownerReviews' : null);
 
 // The full form the server sends. Date.parse alone also accepts values such as "1".
 const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(value);
 
-// Loyalty and review notices belong to the customer side only, so the sender must name that role and the
-// account. A stored row does it in userId and data.recipientRole. A push does it in recipientId and
-// recipientRole. checkRecipient has refused contradictions.
-function customerTarget(data, account, bookingId) {
+// Loyalty and review notices belong to the customer side only and feedback alerts to the owner side, so the sender
+// must name that role and the account. A stored row does it in userId and data.recipientRole. A push does it in
+// recipientId and recipientRole. checkRecipient has refused contradictions.
+function roleTarget(data, account, expected) {
   const extra = data.data;
   const isRow = data._id != null;
   const role = isRow ? extra?.recipientRole : data.recipientRole;
   const recipient = isRow ? data.userId : data.recipientId;
-  if (role !== 'CUSTOMER' || recipient == null || !isoTime(data.sentAt)) return null;
+  if (role !== expected || recipient == null || !isoTime(data.sentAt)) return null;
   const named = [data._id, data.notificationId, extra?.notificationId].filter(value => value != null);
   if (!validId(named[0]) || named.some(value => value !== named[0]) ||
       (extra?.type != null && extra.type !== data.type)) return null;
-  return { type: data.type, account, bookingId, notificationId: named[0],
-    sentAt: new Date(data.sentAt).toISOString() };
+  return { type: data.type, account, notificationId: named[0], sentAt: new Date(data.sentAt).toISOString() };
 }
+const customerTarget = (data, account, bookingId) => {
+  const target = roleTarget(data, account, 'CUSTOMER');
+  return target && { ...target, bookingId };
+};
 
 // A stored row carries the award, a push never does.
 function loyaltyTarget(data, account, bookingId) {
@@ -105,6 +114,30 @@ function reviewTarget(data, account, bookingId, branchId) {
   if ((data._id != null ? data.data?.branchId : data.branchId) == null) return null;
   const target = customerTarget(data, account, bookingId);
   return target && { ...target, branchId };
+}
+
+// The server chooses the format of an alert ID, so only its shape as one printable token is checked.
+const validAlertId = value => typeof value === 'string' && /^\S{1,200}$/.test(value);
+
+// The salon and the alert are required and never guessed. The booking is only an anchor and may be absent, but a
+// value that is there must be a real one. An unreadable review ID just means there is no review to look for.
+function feedbackTarget(data, account, branchId) {
+  if (!isFeedbackAlert(data) || !branchId) return null;
+  const extra = data.data;
+  const from = data._id != null ? extra : data;
+  // undefined: not given. null: given twice with different values.
+  const agreed = key => {
+    const named = [data[key], extra?.[key]].filter(value => value != null).map(readId);
+    return named.length ? (named.every(value => value === named[0]) ? named[0] : null) : undefined;
+  };
+  const alertId = agreed('alertId'), bookingId = agreed('bookingId'), reviewId = agreed('reviewId');
+  if (from?.branchId == null || from.alertId == null || !validAlertId(alertId) || reviewId === null ||
+      (bookingId !== undefined && !validId(bookingId))) return null;
+  const target = roleTarget(data, account, 'SALON_OWNER');
+  if (!target) return null;
+  const { notificationId, ...context } = target;
+  return { branchId, alertId, notificationId, ...(validId(reviewId) && { reviewId }),
+    feedbackAlert: { ...context, ...(bookingId && { bookingId }) } };
 }
 
 // Inbox rows and Expo data carry the same event in different envelopes.
@@ -129,8 +162,8 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
     }
   }
   const isBooking = validBooking && bookingEvents.includes(data.type);
-  // SUBSTITUTE_NEEDED and REVIEW_REQUESTED name the salon. Two different values are not trusted; the owner screens
-  // still check the salon against the signed-in owner's own list before using it.
+  // SUBSTITUTE_NEEDED, REVIEW_REQUESTED and REVIEW_NEGATIVE name the salon. Two different values are not trusted;
+  // the owner screens still check the salon against the signed-in owner's own list before using it.
   const named = [data.branchId, extra?.branchId].filter(value => value != null).map(readId);
   const branchId = named.length && named.every(id => id === named[0]) && validId(named[0]) ? named[0] : null;
 
@@ -139,8 +172,11 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
       ? ['Barber', { screen: 'BookingRequestDetails', initial: false, params: target }]
       : ['Barber', { screen: 'Notifications', initial: false }];
   }
-  // The notice names the booking but not the salon; the inbox finds the salon before opening it.
   if (role === 'SALON_OWNER') {
+    // Routed by salon, never by booking. pop returns to a reviews screen that is already open.
+    const params = inboxOnly ? null : feedbackTarget(data, account, branchId);
+    if (params) return ['Owner', { screen: 'OwnerReviews', pop: true, initial: false, params }];
+    // The notice names the booking but not the salon; the inbox finds the salon before opening it.
     return validBooking && ownerActions.includes(data.type)
       ? ['Owner', { screen: 'Notifications', initial: false, params: { ownerBooking: { ...target, ...(branchId && { branchId }), type: data.type } } }]
       : inboxRoute(role);

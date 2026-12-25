@@ -1,6 +1,6 @@
 // Trimly M7 shared fixtures. TEST DATA ONLY.
-// Statistics (P4-45), loyalty notices (P4-44) and review requests with their bookings (P4-43) follow the rc3
-// contract. REVIEW_NEGATIVE is still the rc2 text: its rc3 correction belongs to P4-42.
+// Statistics (P4-45), loyalty notices (P4-44), review requests with their bookings (P4-43) and owner feedback
+// alerts (P4-42) follow the rc3 contract.
 // This is the one canonical copy. The folder is outside src/, so Metro never bundles it,
 // and `node --test` only picks up *.test.cjs, so this file is not run as a test by itself.
 // Self-check from the repo root:  node frontend/tests/support/m7Fixtures.cjs
@@ -125,22 +125,56 @@ function stats({ period = 'week', empty = false, branchId = ids.branch, legacy =
 // ---------------------------------------------------------------- notifications
 // Inbox row = the stored Notification document (backend/model/notificationModel.js). There is NO top-level
 // recipientRole field in the schema: it travels in row.data (and flat in push data).
+// `bookingId: null` is an aggregate-only event: the field is left out everywhere, as rc3 section 7 allows.
 function notice({ n, type, account, role, title, message, data, bookingId = ids.booking, sentAt = NOW }) {
   const row = {
-    _id: id(n), userId: account, bookingId, type, title, message,
-    data: { bookingId, ...data, recipientRole: role },
+    _id: id(n), userId: account, ...(bookingId && { bookingId }), type, title, message,
+    data: { ...(bookingId && { bookingId }), ...data, recipientRole: role },
     scheduledAt: null, status: 'SENT', isRead: false, readAt: null,
     sentAt, createdAt: sentAt, updatedAt: sentAt,
   };
-  // Flat Expo content.data, as expoPushService.pushData builds it, extended per type (rc2 section 7).
-  const push = { type, recipientId: account, notificationId: row._id, sentAt, bookingId, recipientRole: role };
-  for (const key of ['branchId', 'reviewId']) if (data[key]) push[key] = data[key];
+  // Flat Expo content.data, as expoPushService.pushData builds it, extended per type (rc3 section 7).
+  const push = { type, recipientId: account, notificationId: row._id, sentAt,
+    ...(bookingId && { bookingId }), recipientRole: role };
+  for (const key of ['branchId', 'alertId', 'reviewId']) if (data[key]) push[key] = data[key];
   return { row, push, socket: ok(row) }; // new_notification payload is { success: true, data: <row> }
 }
 
-const negative = notice({ n: 0x10, type: 'REVIEW_NEGATIVE', account: ids.owner, role: 'SALON_OWNER',
-  title: 'Review needs attention', message: 'A customer review for your salon needs your attention.',
-  data: { branchId: ids.branch, reviewId: ids.review } });
+// REVIEW_NEGATIVE is a trend for one salon, never one review. branchId and alertId are always there; a review and a
+// booking anchor are optional. rc3 gives alertId no format, so these are deliberately not ObjectIds.
+const alert = ({ n, alertId, branchId = ids.branch, reviewId, bookingId = null, sentAt }) => notice({ n, type: 'REVIEW_NEGATIVE',
+  account: ids.owner, role: 'SALON_OWNER', title: 'Recent feedback needs attention',
+  message: 'Your salon\u2019s review trend needs attention.', bookingId, sentAt,
+  data: { branchId, alertId, ...(reviewId && { reviewId }) } });
+const alerts = {
+  aggregate: alert({ n: 0x40, alertId: 'trend-a1' }),
+  anchored: alert({ n: 0x41, alertId: 'trend-a2', bookingId: ids.booking }),
+  withReview: alert({ n: 0x42, alertId: 'trend-a3', reviewId: ids.review, bookingId: ids.booking }),
+  aggregateWithReview: alert({ n: 0x43, alertId: 'trend-a4', reviewId: ids.review }),
+  // The review has since gone from the owner's list.
+  missingReview: alert({ n: 0x44, alertId: 'trend-a5', reviewId: id(0x4f) }),
+  // A later alert for the same salon and booking as `anchored`, and one for the owner's second salon.
+  later: alert({ n: 0x45, alertId: 'trend-a6', bookingId: ids.booking, sentAt: '2026-12-22T11:30:00.000Z' }),
+  otherSalon: alert({ n: 0x46, alertId: 'trend-b1', branchId: ids.otherBranch }),
+  // A salon that is not in the owner's list.
+  foreignSalon: alert({ n: 0x47, alertId: 'trend-c1', branchId: id(0x48) }),
+};
+const negative = alerts.withReview;
+const without = (event, key) => { // as if the sender had left the field out of both envelopes
+  const copy = structuredClone({ row: event.row, push: event.push });
+  delete copy.row.data[key];
+  delete copy.push[key];
+  return copy;
+};
+const badAlerts = {
+  missingBranch: without(alerts.withReview, 'branchId'), missingAlertId: without(alerts.withReview, 'alertId'),
+  wrongRole: { row: { ...negative.row, data: { ...negative.row.data, recipientRole: 'CUSTOMER' } },
+    push: { ...negative.push, recipientRole: 'CUSTOMER' } },
+  conflictingAlert: { row: { ...negative.row, alertId: 'trend-zz' }, push: { ...negative.push, data: { alertId: 'trend-zz' } } },
+  conflictingReview: { row: { ...negative.row, reviewId: id(0x4e) }, push: { ...negative.push, data: { reviewId: id(0x4e) } } },
+  conflictingBooking: { row: { ...negative.row, data: { ...negative.row.data, bookingId: ids.otherBooking } },
+    push: { ...negative.push, data: { bookingId: ids.otherBooking } } },
+};
 const request = notice({ n: 0x11, type: 'REVIEW_REQUESTED', account: ids.customer, role: 'CUSTOMER',
   title: 'How was your visit?', message: 'Tap to rate your recent visit.', data: { branchId: ids.branch }, sentAt: REQUESTED_AT });
 // A second visit at another salon of the same customer.
@@ -180,6 +214,18 @@ const markedRead = e => ok({ ...e.row, isRead: true, readAt: NOW }, 'Notificatio
 // ---------------------------------------------------------------- reviews (owner) and booking detail
 const review = { _id: ids.review, branchId: ids.branch, barberId: ids.barber, rating: 2,
   comment: 'The wait was very long.', createdAt: NOW };
+// GET /api/owner/salons lists approved salons only. One account can own both and also hold another role.
+const ownerSalons = {
+  one: ok({ total: 1, salons: [{ _id: ids.branch, name: 'Gulshan Cuts', address: 'Karachi', area: 'Gulshan', city: 'Karachi',
+    approvalStatus: 'APPROVED', isOpen: true, createdAt: NOW }] }),
+  none: ok({ total: 0, salons: [] }),
+};
+ownerSalons.two = ok({ total: 2, salons: [...ownerSalons.one.data.salons, { ...ownerSalons.one.data.salons[0],
+  _id: ids.otherBranch, name: 'Clifton Grooming Lounge', area: 'Clifton' }] });
+const multiRole = { ownerCustomer: ['SALON_OWNER', 'CUSTOMER'], ownerBarber: ['SALON_OWNER', 'BARBER'] };
+// Ten unremarkable reviews for one page, newest page first.
+const otherReviews = (page, branchId = ids.branch) => Array.from({ length: 10 }, (_, i) =>
+  ({ ...review, _id: id(0x1000 * page + i), branchId, rating: 4, comment: `Visit ${page}-${i}` }));
 const ownerReviews = (reviews = [review], { page = 1, total = reviews.length, limit = 10 } = {}) =>
   ok({ reviews, page, limit, total, totalPages: Math.ceil(total / limit),
     stats: { averageRating: reviews.length ? 2 : 0, totalRatings: total,
@@ -255,9 +301,9 @@ const dispatchReply = {
 };
 
 module.exports = {
-  ids, NOW, COMPLETED_AT, REQUESTED_AT, ok, fail, errors, stats, notice, negative, request, otherRequest, points, bonusPoints, completedLegacy,
+  ids, NOW, COMPLETED_AT, REQUESTED_AT, ok, fail, errors, stats, notice, alerts, badAlerts, negative, request, otherRequest, points, bonusPoints, completedLegacy,
   completedGeneric, completedUnpaid, visit, wrongRecipient, conflictingBranch, unknownType, inbox, unreadCount, markedRead, review,
-  ownerReviews, bookingDetail, reviewCases, pastBookings, olderVisits, rewards, rewardsHistory, TEST_SECRET, sign, verify, nowSeconds, outbound,
+  ownerSalons, multiRole, otherReviews, ownerReviews, bookingDetail, reviewCases, pastBookings, olderVisits, rewards, rewardsHistory, TEST_SECRET, sign, verify, nowSeconds, outbound,
   dispatchRequest, dispatchReply, earlyCallback,
 };
 
@@ -283,8 +329,8 @@ if (require.main === module) {
   assert.deepEqual([gap.summary.totalRevenue, sum(gap.revenueTrend, 'revenue')], [4400, 3200]); // on purpose
   assert.deepEqual([gap.summary.completedAppointments, sum(gap.revenueTrend, 'appointments')], [4, 3]);
 
-  const pushKeys = new Set(['type', 'recipientId', 'notificationId', 'sentAt', 'bookingId', 'recipientRole', 'branchId', 'reviewId']);
-  for (const e of [negative, request, otherRequest, points, bonusPoints, completedLegacy, completedGeneric, completedUnpaid]) {
+  const pushKeys = new Set(['type', 'recipientId', 'notificationId', 'sentAt', 'bookingId', 'recipientRole', 'branchId', 'alertId', 'reviewId']);
+  for (const e of [...Object.values(alerts), request, otherRequest, points, bonusPoints, completedLegacy, completedGeneric, completedUnpaid]) {
     assert.equal(e.row._id, e.push.notificationId);
     assert.equal(e.row.userId, e.push.recipientId);
     assert.equal(e.socket.data.userId, e.push.recipientId);
@@ -296,8 +342,19 @@ if (require.main === module) {
     assert.ok(Object.keys(e.push).every(k => pushKeys.has(k)), `push allowlist ${e.row.type}`);
     assert.ok(Object.values(e.push).every(v => typeof v === 'string'), 'Expo data values are strings');
   }
-  assert.equal(negative.push.reviewId, ids.review);
-  assert.equal(negative.push.branchId, ids.branch);
+  for (const [name, e] of Object.entries(alerts)) {
+    assert.ok(e.push.branchId && e.push.alertId, `${name} names its salon and alert`);
+    for (const key of ['branchId', 'alertId', 'reviewId', 'bookingId']) assert.equal(e.row.data[key], e.push[key], `${name} ${key}`);
+    assert.equal('bookingId' in e.row, 'bookingId' in e.push, `${name} booking anchor`);
+    assert.notEqual(e.push.alertId, e.push.notificationId, 'an alert ID is not a notice ID');
+    assert.doesNotMatch(JSON.stringify(e.row), /customer|phone|sentiment|confidence|negative reviews|%/, `${name} says nothing private`);
+  }
+  assert.ok(!('bookingId' in alerts.aggregate.row) && !('reviewId' in alerts.aggregate.push));
+  assert.equal(new Set(Object.values(alerts).map(e => e.push.alertId)).size, Object.keys(alerts).length);
+  assert.equal(alerts.later.push.branchId + alerts.later.push.bookingId, alerts.anchored.push.branchId + alerts.anchored.push.bookingId);
+  assert.ok(!('branchId' in badAlerts.missingBranch.push) && !('alertId' in badAlerts.missingAlertId.row.data));
+  assert.ok(ownerSalons.two.data.salons.every(s => s.approvalStatus === 'APPROVED') &&
+    !ownerSalons.two.data.salons.some(s => s._id === alerts.foreignSalon.push.branchId));
   assert.ok(Number.isInteger(points.row.data.pointsAwarded) && points.row.data.pointsAwarded > 0);
   assert.ok(!('pointsAwarded' in points.push) && !('balance' in points.push));
   assert.ok(!('pointsAwarded' in completedGeneric.row.data));
