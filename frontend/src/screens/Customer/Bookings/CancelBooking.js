@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, TextInput, Modal, TouchableOpacity, ActivityIndicator, StyleSheet,
+  Alert, View, Text, TextInput, Modal, TouchableOpacity, ActivityIndicator, StyleSheet,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -10,6 +10,7 @@ import bookingService from '../../../services/bookingService';
 import { actionError } from '../../../services/appointmentActions';
 import { accountId } from '../../../utils/noticeRoute';
 import { openRebook } from '../../../utils/rebook';
+import { STILL_SAVING, holdEdits } from '../../../utils/unsavedEdits';
 import {
   REASON_MAX, cancelVerified, cleanReason, failureKind, previewText, readPreview, reasonOk, refundLine, resultText,
   sameTerms,
@@ -129,6 +130,19 @@ export default function CancelBooking({ bookingId, account, onChanged }) {
     setOpen(false);
     if (stale.current) { stale.current = false; onChanged?.(); }
   };
+
+  // Opening a review request leaves Upcoming, which would remove this panel.
+  useEffect(() => (open ? holdEdits(leave => {
+    if (busy) {
+      Alert.alert(...STILL_SAVING);
+      return;
+    }
+    Alert.alert('Close the cancellation screen?', 'Opening the notification closes it. A booking you have not ' +
+      'confirmed cancelling stays booked.', [
+      { text: 'Keep it open', style: 'cancel' },
+      { text: 'Close and open', onPress: () => { if (here()) { close(); leave(); } } },
+    ]);
+  }, 'review') : undefined));
 
   const confirm = async () => {
     if (lock.current || busy || ended || !preview?.eligible || !reasonOk(reason) || !current()) return;

@@ -7,7 +7,7 @@ const { StackRouter } = require('@react-navigation/core');
 const ui = require('./support/ui.cjs');
 const fixtures = require('./support/m7Fixtures.cjs');
 
-const { loader, deferred, pressText, nodes, text, all, icon, labelled, native, hookRuntime, session, zustand, base, tick } = ui;
+const { loader, deferred, pressText, nodes, text, all, icon, labelled, native, hookRuntime, session, zustand, base, tick, deepView, landing } = ui;
 const { ids, ok, points, bonusPoints, completedLegacy, completedGeneric, completedUnpaid, visit, unknownType,
   errors, inbox, unreadCount, rewards, rewardsHistory } = fixtures;
 const copy = value => structuredClone(value);
@@ -15,41 +15,6 @@ const CUSTOMER = { _id: ids.customer, roles: ['CUSTOMER'] };
 const withRoles = (...roles) => ({ ...CUSTOMER, roles });
 const SUMMARY = '/api/customer/me/loyalty', HISTORY = SUMMARY + '/history';
 
-// Renders function components in place and keeps their state between renders.
-function deepView(Root, props, mount) {
-  const hosts = new Map(), seen = new Set();
-  const draw = (node, path) => {
-    if (Array.isArray(node)) return node.map((child, i) => draw(child, `${path}.${child?.props?.key ?? i}`));
-    if (!node || typeof node !== 'object') return node;
-    if (typeof node.type === 'function') {
-      const key = `${path}/${node.type.name}`;
-      seen.add(key);
-      if (!hosts.has(key)) { const own = {}; hosts.set(key, { own, view: mount(node.type, own) }); }
-      const host = hosts.get(key);
-      Object.keys(host.own).forEach(name => delete host.own[name]);
-      Object.assign(host.own, node.props);
-      return draw(host.view.render(), key);
-    }
-    if (node.type === 'Modal' && !node.props.visible) return null;
-    return { ...node, props: { ...node.props, children: draw(node.props?.children, `${path}/${String(node.type)}`) } };
-  };
-  return {
-    render() {
-      seen.clear();
-      const tree = draw({ type: Root, props }, '');
-      for (const [key, host] of hosts) if (!seen.has(key)) { host.view.unmount(); hosts.delete(key); }
-      return tree;
-    },
-    unmount() { hosts.forEach(host => host.view.unmount()); hosts.clear(); },
-  };
-}
-
-// The screen a nested navigate() ends on, with its params.
-const landing = ([root, params]) => {
-  const path = [root];
-  while (params?.screen) { path.push(params.screen); params = params.params; }
-  return { path: path.join('/'), params };
-};
 const PROFILE = 'Customer/CustomerTabs/Profile/CustomerProfile';
 
 function app({ flag = true, redemption = false, user = CUSTOMER, home = 'Customer', signedIn = true, last = null,

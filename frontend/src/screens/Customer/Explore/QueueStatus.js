@@ -7,6 +7,7 @@ import bookingService from '../../../services/bookingService';
 import { statusOf } from '../../../utils/responseUtils';
 import { openRebook } from '../../../utils/rebook';
 import useLiveRefresh from '../../../hooks/useLiveRefresh';
+import { STILL_SAVING, holdEdits } from '../../../utils/unsavedEdits';
 
 const signedIn = token => !!token && useAuthStore.getState().token === token;
 const validWaiting = row => typeof row?.queueId === 'string' && row.queueId.trim() &&
@@ -92,6 +93,8 @@ export default function QueueStatus({ entry, token, close, onRebook }) {
   const { queue, booking, unavailable } = result.data || {};
   const action = useAction();
   const [left, setLeft] = useState(null);
+  // Opening a review request leaves Upcoming, which would remove this panel during a write.
+  React.useEffect(() => (action.busy ? holdEdits(() => Alert.alert(...STILL_SAVING), 'review') : undefined), [action.busy]);
   // A waiting place can be promoted or taken at any time, so read it while open.
   const watching = !left && !!queue && statusOf(queue) === 'WAITING' && !action.busy;
   useLiveRefresh(() => (watching ? result.refresh() : null), 10000, watching);

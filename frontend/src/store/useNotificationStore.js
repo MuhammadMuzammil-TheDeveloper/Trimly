@@ -236,6 +236,7 @@ const useNotificationStore = create((set, get) => ({
     const row = find();
     if (!row || row.userId !== notice.account || notice.account !== account(useAuthStore.getState()) ||
         row.type !== notice.type || (row.bookingId?._id || row.bookingId) !== notice.bookingId ||
+        (notice.branchId && row.data?.branchId !== notice.branchId) ||
         // A missing or unreadable time is NaN, which equals nothing.
         Date.parse(row.sentAt) !== Date.parse(notice.sentAt)) {
       return { success: false };

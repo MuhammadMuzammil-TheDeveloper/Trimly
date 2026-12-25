@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 
-import { accountId, opensRewards, roleRoots, routeOrInbox } from '../utils/noticeRoute';
+import { accountId, closesForms, roleRoots, routeOrInbox } from '../utils/noticeRoute';
 import { askToLeave } from '../utils/unsavedEdits';
 import navigationRef from '../navigation/navigationRef';
 import pushNotificationService from '../services/pushNotificationService';
@@ -94,14 +94,15 @@ const usePushNotificationHandler = (ownerDenied = false) => {
         }
       }
       // Asked once per tap. It waits for a yes, so logout or another account still drops it.
-      if (opensRewards(route) && !tap.mayLeave) {
+      const opening = closesForms(route);
+      if (opening && !tap.mayLeave) {
         if (tap.asked) return;
         tap.asked = true;
         askToLeave(() => {
           if (pending.current !== tap) return;
           tap.mayLeave = true;
           flush();
-        });
+        }, opening);
         return;
       }
       pending.current = null;

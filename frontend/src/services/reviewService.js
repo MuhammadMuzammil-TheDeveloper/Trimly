@@ -2,7 +2,7 @@ import api from './api';
 
 const isId = value => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
 const validStars = n => Number.isInteger(n) && n >= 1 && n <= 5;
-const validReview = row => isId(row?._id) && validStars(row.rating) &&
+export const validReview = row => isId(row?._id) && validStars(row.rating) &&
   !row.deletedAt && (row.comment == null || typeof row.comment === 'string');
 
 function auth(token) {

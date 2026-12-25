@@ -192,6 +192,8 @@ function harness(api, mocks = {}) {
     // The cancel panel has its own tests in cancellation.test.cjs.
     'screens/Customer/Bookings/CancelBooking': { __esModule: true, default: () => null, RefundNote: () => null },
     'services/barberSocket': { getBarberSocket: () => null },
+    // Read receipts have their own tests in reviewRequests.test.cjs.
+    'store/useNotificationStore': { __esModule: true, default: { getState: () => ({}) } },
     'services/appointmentActions': { paymentOpen: () => false },
     ...mocks,
   });

@@ -59,17 +59,24 @@ function sideOfType(type, roles) {
 }
 
 export const isLoyaltyNotice = data => supports('m7Notices') && data?.type === 'LOYALTY_EARNED';
-export const opensRewards = route => route?.[1]?.screen === 'CustomerTabs';
+export const isReviewRequest = data => supports('m7Notices') && data?.type === 'REVIEW_REQUESTED';
+
+// Both open a customer tab, so the tab and the action in its params tell them apart.
+const tabParams = (route, tab) => (route?.[0] === 'Customer' && route[1]?.screen === 'CustomerTabs' &&
+  route[1].params?.screen === tab ? route[1].params.params : undefined);
+export const opensRewards = route => tabParams(route, 'Profile')?.params?.openRewards === true;
+export const opensReview = route => tabParams(route, 'Bookings')?.openReview === true;
+// Which unsaved forms the route would close, if any.
+export const closesForms = route => (opensRewards(route) ? 'rewards' : opensReview(route) ? 'review' : null);
 
 // The full form the server sends. Date.parse alone also accepts values such as "1".
 const isoTime = value => typeof value === 'string' && Number.isFinite(Date.parse(value)) &&
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(value);
 
-// Rewards belongs to the customer side only, so the sender must name that role and the account.
-// A stored row does it in userId and data.recipientRole and carries the award. A push does it in
-// recipientId and recipientRole and never has the award. checkRecipient has refused contradictions.
-function loyaltyTarget(data, account, bookingId) {
-  if (!isLoyaltyNotice(data)) return null;
+// Loyalty and review notices belong to the customer side only, so the sender must name that role and the
+// account. A stored row does it in userId and data.recipientRole. A push does it in recipientId and
+// recipientRole. checkRecipient has refused contradictions.
+function customerTarget(data, account, bookingId) {
   const extra = data.data;
   const isRow = data._id != null;
   const role = isRow ? extra?.recipientRole : data.recipientRole;
@@ -78,9 +85,26 @@ function loyaltyTarget(data, account, bookingId) {
   const named = [data._id, data.notificationId, extra?.notificationId].filter(value => value != null);
   if (!validId(named[0]) || named.some(value => value !== named[0]) ||
       (extra?.type != null && extra.type !== data.type)) return null;
-  if (isRow && !(Number.isSafeInteger(extra?.pointsAwarded) && extra.pointsAwarded > 0)) return null;
   return { type: data.type, account, bookingId, notificationId: named[0],
-    sentAt: new Date(data.sentAt).toISOString(), order: nextOrder() };
+    sentAt: new Date(data.sentAt).toISOString() };
+}
+
+// A stored row carries the award, a push never does.
+function loyaltyTarget(data, account, bookingId) {
+  if (!isLoyaltyNotice(data)) return null;
+  const points = data.data?.pointsAwarded;
+  if (data._id != null && !(Number.isSafeInteger(points) && points > 0)) return null;
+  const target = customerTarget(data, account, bookingId);
+  return target && { ...target, order: nextOrder() };
+}
+
+// The salon is in data on a stored row and at the top level of a push, like the role. branchId is null
+// when two places disagree.
+function reviewTarget(data, account, bookingId, branchId) {
+  if (!isReviewRequest(data) || !branchId || data.bookingId == null) return null;
+  if ((data._id != null ? data.data?.branchId : data.branchId) == null) return null;
+  const target = customerTarget(data, account, bookingId);
+  return target && { ...target, branchId };
 }
 
 // Inbox rows and Expo data carry the same event in different envelopes.
@@ -105,7 +129,7 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
     }
   }
   const isBooking = validBooking && bookingEvents.includes(data.type);
-  // SUBSTITUTE_NEEDED names the salon. Two different values are not trusted; the owner screens
+  // SUBSTITUTE_NEEDED and REVIEW_REQUESTED name the salon. Two different values are not trusted; the owner screens
   // still check the salon against the signed-in owner's own list before using it.
   const named = [data.branchId, extra?.branchId].filter(value => value != null).map(readId);
   const branchId = named.length && named.every(id => id === named[0]) && validId(named[0]) ? named[0] : null;
@@ -127,6 +151,11 @@ export function routeForNotice(data, roles, account, inboxOnly = false) {
     // pop returns to the screens already open instead of stacking a second set.
     return ['Customer', { screen: 'CustomerTabs', pop: true, params: { screen: 'Profile',
       params: { screen: 'CustomerProfile', pop: true, params: { openRewards: true, loyaltyNotice } } } }];
+  }
+  const reviewNotice = validBooking ? reviewTarget(data, account, bookingId, branchId) : null;
+  if (reviewNotice) {
+    return ['Customer', { screen: 'CustomerTabs', pop: true, params: { screen: 'Bookings',
+      params: { focusBookingId: bookingId, tab: 'past', openReview: true, reviewNotice } } }];
   }
   return isBooking
     ? ['Customer', { screen: 'Notifications', initial: false, params: { appointment: target } }]

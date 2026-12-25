@@ -1,6 +1,6 @@
 // Trimly M7 shared fixtures. TEST DATA ONLY.
-// The statistics part (P4-45) and the loyalty notices (P4-44) follow the rc3 contract. The review and n8n parts
-// are still the rc2 text: their rc3 corrections belong to their own tickets.
+// Statistics (P4-45), loyalty notices (P4-44) and review requests with their bookings (P4-43) follow the rc3
+// contract. REVIEW_NEGATIVE is still the rc2 text: its rc3 correction belongs to P4-42.
 // This is the one canonical copy. The folder is outside src/, so Metro never bundles it,
 // and `node --test` only picks up *.test.cjs, so this file is not run as a test by itself.
 // Self-check from the repo root:  node frontend/tests/support/m7Fixtures.cjs
@@ -17,6 +17,9 @@ const ids = {
 };
 // Fixed test clock: Tuesday 22 Dec 2026, 15:30 Asia/Karachi.
 const NOW = '2026-12-22T10:30:00.000Z';
+// One visit: completed at 15:00 PKT, so its review request is due 120 minutes later, after NOW.
+const COMPLETED_AT = '2026-12-22T10:00:00.000Z';
+const REQUESTED_AT = '2026-12-22T12:00:00.000Z';
 
 // ---------------------------------------------------------------- envelopes
 const ok = (data, message) => (message ? { success: true, message, data } : { success: true, data });
@@ -122,15 +125,15 @@ function stats({ period = 'week', empty = false, branchId = ids.branch, legacy =
 // ---------------------------------------------------------------- notifications
 // Inbox row = the stored Notification document (backend/model/notificationModel.js). There is NO top-level
 // recipientRole field in the schema: it travels in row.data (and flat in push data).
-function notice({ n, type, account, role, title, message, data, bookingId = ids.booking }) {
+function notice({ n, type, account, role, title, message, data, bookingId = ids.booking, sentAt = NOW }) {
   const row = {
     _id: id(n), userId: account, bookingId, type, title, message,
     data: { bookingId, ...data, recipientRole: role },
     scheduledAt: null, status: 'SENT', isRead: false, readAt: null,
-    sentAt: NOW, createdAt: NOW, updatedAt: NOW,
+    sentAt, createdAt: sentAt, updatedAt: sentAt,
   };
   // Flat Expo content.data, as expoPushService.pushData builds it, extended per type (rc2 section 7).
-  const push = { type, recipientId: account, notificationId: row._id, sentAt: NOW, bookingId, recipientRole: role };
+  const push = { type, recipientId: account, notificationId: row._id, sentAt, bookingId, recipientRole: role };
   for (const key of ['branchId', 'reviewId']) if (data[key]) push[key] = data[key];
   return { row, push, socket: ok(row) }; // new_notification payload is { success: true, data: <row> }
 }
@@ -139,7 +142,11 @@ const negative = notice({ n: 0x10, type: 'REVIEW_NEGATIVE', account: ids.owner, 
   title: 'Review needs attention', message: 'A customer review for your salon needs your attention.',
   data: { branchId: ids.branch, reviewId: ids.review } });
 const request = notice({ n: 0x11, type: 'REVIEW_REQUESTED', account: ids.customer, role: 'CUSTOMER',
-  title: 'How was your visit?', message: 'Tap to rate your recent visit.', data: { branchId: ids.branch } });
+  title: 'How was your visit?', message: 'Tap to rate your recent visit.', data: { branchId: ids.branch }, sentAt: REQUESTED_AT });
+// A second visit at another salon of the same customer.
+const otherRequest = notice({ n: 0x18, type: 'REVIEW_REQUESTED', account: ids.customer, role: 'CUSTOMER',
+  title: 'How was your visit?', message: 'Tap to rate your recent visit.', data: { branchId: ids.otherBranch },
+  bookingId: ids.otherBooking, sentAt: '2026-12-22T12:01:00.000Z' });
 const points = notice({ n: 0x12, type: 'LOYALTY_EARNED', account: ids.customer, role: 'CUSTOMER',
   title: 'Points added', message: 'You earned 15 loyalty points for your visit.', data: { pointsAwarded: 15 } });
 const bonusPoints = notice({ n: 0x13, type: 'LOYALTY_EARNED', account: ids.customer, role: 'CUSTOMER',
@@ -178,18 +185,38 @@ const ownerReviews = (reviews = [review], { page = 1, total = reviews.length, li
     stats: { averageRating: reviews.length ? 2 : 0, totalRatings: total,
       fiveStar: 0, fourStar: 0, threeStar: 0, twoStar: total, oneStar: 0 } }, 'Reviews fetched successfully');
 
-// GET /api/bookings/:bookingId. completedAt / review / canReview / canEditReview are PROPOSED (rc2 4.3);
-// `legacy: true` gives today's reply, where the app must fall back to the past-bookings list.
-function bookingDetail({ reviewed = false, expired = false, legacy = false } = {}) {
-  const completedAt = expired ? '2026-12-01T10:00:00.000Z' : '2026-12-22T10:00:00.000Z';
-  const base = { _id: ids.booking, branchId: ids.branch, barberId: ids.barber, status: 'COMPLETED',
-    bookingDate: '2026-12-22T00:00:00.000Z', startTime: '15:00', endTime: '15:45', totalAmount: 1500,
-    depositAmount: 450, canCancel: false, canReschedule: false, proposal: null, refund: null };
+// GET /api/bookings/:bookingId. completedAt / review / canReview / canEditReview are the rc3 addition.
+// `legacy: true` gives today's reply without them, where the app falls back to the past-bookings list.
+// Salon and status arrive populated, as getBookingService sends them.
+const REVIEW_TIMES = { // createdAt, editableUntil
+  editable: [NOW, '2026-12-23T10:30:00.000Z'], locked: ['2026-12-20T11:00:00.000Z', '2026-12-21T11:00:00.000Z'],
+};
+function bookingDetail({ reviewed = false, editable = true, expired = false, legacy = false, status = 'COMPLETED',
+  bookingId = ids.booking, branchId = ids.branch, customerId = ids.customer } = {}) {
+  const completed = status === 'COMPLETED';
+  const base = { _id: bookingId, customerId, branchId: { _id: branchId, name: 'Gulshan Cuts', address: 'Karachi' },
+    barberId: { _id: ids.barber, name: 'Test Barber' }, statusId: { name: status },
+    bookingDate: '2026-12-22T00:00:00.000Z', startTime: '14:15', endTime: '15:00', totalAmount: 1500,
+    depositAmount: 450, services: [], canCancel: false, canReschedule: false, proposal: null, refund: null };
   if (legacy) return ok(base);
-  const saved = reviewed ? { _id: ids.review, bookingId: ids.booking, rating: 4, comment: '',
-    createdAt: NOW, updatedAt: NOW, editableUntil: '2026-12-23T10:30:00.000Z', canEdit: true } : null;
-  return ok({ ...base, completedAt, review: saved, canReview: !reviewed && !expired, canEditReview: !!saved });
+  const locked = reviewed && !editable;
+  const completedAt = !completed ? null : expired ? '2026-12-01T10:00:00.000Z' : locked ? '2026-12-20T10:00:00.000Z' : COMPLETED_AT;
+  const [createdAt, editableUntil] = REVIEW_TIMES[locked ? 'locked' : 'editable'];
+  const saved = reviewed ? { _id: ids.review, bookingId, rating: 4, comment: 'Good cut',
+    createdAt, updatedAt: createdAt, editableUntil, canEdit: editable } : null;
+  return ok({ ...base, completedAt, review: saved, canReview: completed && !reviewed && !expired, canEditReview: reviewed && editable });
 }
+const reviewCases = {
+  actionable: bookingDetail(), editable: bookingDetail({ reviewed: true }),
+  locked: bookingDetail({ reviewed: true, editable: false }), expired: bookingDetail({ expired: true }),
+  cancelled: bookingDetail({ status: 'CANCELLED' }), pending: bookingDetail({ status: 'PENDING_BARBER' }),
+  legacy: bookingDetail({ legacy: true }), missing: errors.bookingNotFound,
+  wrongBranch: bookingDetail({ branchId: ids.otherBranch }), wrongAccount: bookingDetail({ customerId: ids.otherAccount }),
+};
+// GET /api/bookings/past already sends the eligibility fields on every row.
+const pastBookings = (rows, { page = 1, totalPages = 1 } = {}) =>
+  ok({ bookings: rows.map(row => row.data), page, limit: 10, total: totalPages * 10, totalPages });
+const olderVisits = page => Array.from({ length: 10 }, (_, i) => bookingDetail({ bookingId: id(0x100 * page + i), expired: true }));
 
 // ---------------------------------------------------------------- loyalty
 const rewards = ok({ balance: 115, completedCount: 3, visitsUntilBonus: 2, redeemablePoints: 100, nextExpiryAt: null });
@@ -216,6 +243,8 @@ const outbound = {
     bookingId: ids.booking, occurredAt: '2026-12-22T10:00:01.000Z', delayMinutes: 0 },
 };
 const dispatchRequest = e => ({ version: 1, eventId: e.eventId });
+// Called one second early: the backend reschedules it, so no notice exists yet.
+const earlyCallback = { at: '2026-12-22T11:59:59.000Z', body: dispatchRequest(outbound.visitCompleted), delivers: [] };
 const dispatchReply = {
   sent: ok({ eventId: outbound.visitCompleted.eventId, outcome: 'SENT', notificationId: request.row._id }),
   duplicate: ok({ eventId: outbound.visitCompleted.eventId, outcome: 'DUPLICATE', notificationId: request.row._id }),
@@ -226,10 +255,10 @@ const dispatchReply = {
 };
 
 module.exports = {
-  ids, NOW, ok, fail, errors, stats, notice, negative, request, points, bonusPoints, completedLegacy,
+  ids, NOW, COMPLETED_AT, REQUESTED_AT, ok, fail, errors, stats, notice, negative, request, otherRequest, points, bonusPoints, completedLegacy,
   completedGeneric, completedUnpaid, visit, wrongRecipient, conflictingBranch, unknownType, inbox, unreadCount, markedRead, review,
-  ownerReviews, bookingDetail, rewards, rewardsHistory, TEST_SECRET, sign, verify, nowSeconds, outbound,
-  dispatchRequest, dispatchReply,
+  ownerReviews, bookingDetail, reviewCases, pastBookings, olderVisits, rewards, rewardsHistory, TEST_SECRET, sign, verify, nowSeconds, outbound,
+  dispatchRequest, dispatchReply, earlyCallback,
 };
 
 // ---------------------------------------------------------------- self-check
@@ -255,10 +284,11 @@ if (require.main === module) {
   assert.deepEqual([gap.summary.completedAppointments, sum(gap.revenueTrend, 'appointments')], [4, 3]);
 
   const pushKeys = new Set(['type', 'recipientId', 'notificationId', 'sentAt', 'bookingId', 'recipientRole', 'branchId', 'reviewId']);
-  for (const e of [negative, request, points, bonusPoints, completedLegacy, completedGeneric, completedUnpaid]) {
+  for (const e of [negative, request, otherRequest, points, bonusPoints, completedLegacy, completedGeneric, completedUnpaid]) {
     assert.equal(e.row._id, e.push.notificationId);
     assert.equal(e.row.userId, e.push.recipientId);
     assert.equal(e.socket.data.userId, e.push.recipientId);
+    assert.equal(e.row.sentAt, e.push.sentAt);
     assert.equal(e.row.type, e.push.type);
     assert.equal(e.row.bookingId, e.push.bookingId);
     assert.equal(e.row.data.recipientRole, e.push.recipientRole);
@@ -285,6 +315,15 @@ if (require.main === module) {
   assert.equal(bookingDetail({ reviewed: true }).data.canReview, false);
   assert.equal(bookingDetail({ expired: true }).data.canReview, false);
   assert.ok(!('canReview' in bookingDetail({ legacy: true }).data));
+  for (const [name, { data }] of Object.entries(reviewCases)) if (data && name !== 'legacy') {
+    assert.ok(!(data.canReview && (data.review || data.canEditReview)), `${name} permissions agree`);
+    if (data.review) assert.ok(data.completedAt < data.review.createdAt && data.review.createdAt < data.review.editableUntil, name);
+    if (data.review) assert.equal(data.review.canEdit, REQUESTED_AT < data.review.editableUntil, name);
+  }
+  const { occurredAt, delayMinutes } = outbound.visitCompleted;
+  const due = Date.parse(occurredAt) + delayMinutes * 60000;
+  assert.equal(occurredAt, COMPLETED_AT);
+  assert.ok(Date.parse(request.row.sentAt) >= due && Date.parse(earlyCallback.at) < due && !earlyCallback.delivers.length);
 
   const raw = JSON.stringify(outbound.visitCompleted);
   const sig = sign(TEST_SECRET, nowSeconds, raw);

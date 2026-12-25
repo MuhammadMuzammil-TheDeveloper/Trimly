@@ -146,10 +146,46 @@ const zustand = {
   },
 };
 
+// Renders function components in place and keeps their state between renders.
+function deepView(Root, props, mount) {
+  const hosts = new Map(), seen = new Set();
+  const draw = (node, path) => {
+    if (Array.isArray(node)) return node.map((child, i) => draw(child, `${path}.${child?.props?.key ?? i}`));
+    if (!node || typeof node !== 'object') return node;
+    if (typeof node.type === 'function') {
+      const key = `${path}/${node.type.name}:${node.props?.key ?? ''}`;
+      seen.add(key);
+      if (!hosts.has(key)) { const own = {}; hosts.set(key, { own, view: mount(node.type, own) }); }
+      const host = hosts.get(key);
+      Object.keys(host.own).forEach(name => delete host.own[name]);
+      Object.assign(host.own, node.props);
+      return draw(host.view.render(), key);
+    }
+    if (node.type === 'Modal' && !node.props.visible) return null;
+    return { ...node, props: { ...node.props, children: draw(node.props?.children, `${path}/${String(node.type)}`) } };
+  };
+  return {
+    render() {
+      seen.clear();
+      const tree = draw({ type: Root, props }, '');
+      for (const [key, host] of hosts) if (!seen.has(key)) { host.view.unmount(); hosts.delete(key); }
+      return tree;
+    },
+    unmount() { hosts.forEach(host => host.view.unmount()); hosts.clear(); },
+  };
+}
+
+// The screen a nested navigate() ends on, with its params.
+const landing = ([root, params]) => {
+  const path = [root];
+  while (params?.screen) { path.push(params.screen); params = params.params; }
+  return { path: path.join('/'), params };
+};
+
 const base = {
   '@expo/vector-icons': { Ionicons: 'Icon', MaterialCommunityIcons: 'Icon', FontAwesome5: 'Icon' },
   'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
 };
 
 module.exports = { SRC, loader, tick, deferred, expand, nodes, words, text, all, pressables, pressText, labelled, icon, native,
-  hookRuntime, settle, session, zustand, base };
+  hookRuntime, settle, session, zustand, base, deepView, landing };

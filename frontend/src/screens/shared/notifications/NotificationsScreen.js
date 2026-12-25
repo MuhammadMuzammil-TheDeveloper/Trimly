@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import useNotificationStore from '../../../store/useNotificationStore';
-import { accountId, isLoyaltyNotice, opensRewards, routeOrInbox, validId } from '../../../utils/noticeRoute';
+import { accountId, closesForms, isLoyaltyNotice, isReviewRequest, routeOrInbox, validId } from '../../../utils/noticeRoute';
 import { askToLeave } from '../../../utils/unsavedEdits';
 import navigationRef from '../../../navigation/navigationRef';
 import { serverNow } from '../../../utils/serverClock';
@@ -108,6 +108,7 @@ const formatWhen = (value) => {
 const iconOf = (item) => {
   if (item.type === 'BOOKING_CONFIRMED') return 'checkmark-circle-outline';
   if (isLoyaltyNotice(item)) return 'gift-outline';
+  if (isReviewRequest(item)) return 'star-outline';
   return 'notifications-outline';
 };
 
@@ -282,14 +283,15 @@ const NotificationsScreen = ({ navigation, route }) => {
       return;
     }
     stopOwnerSearch();
-    if (opensRewards(destination)) {
-      // Rewards marks the notice once it has opened. This inbox may be on the owner or barber side.
+    const opening = closesForms(destination);
+    if (opening) {
+      // Rewards and Bookings mark the notice once it has opened. This inbox may be on the owner or barber side.
       askToLeave(() => {
         // The session may have changed while a question was open.
         const now = useAuthStore.getState().user;
         const route = routeOrInbox(item, now?.roles, accountId(now));
-        if (opensRewards(route)) navigationRef.navigate(...route);
-      });
+        if (closesForms(route) === opening) navigationRef.navigate(...route);
+      }, opening);
       return;
     }
     if (params.params?.appointment) {
@@ -303,8 +305,8 @@ const NotificationsScreen = ({ navigation, route }) => {
       else navigation.navigate('BookingRequestDetails', params.params);
       return;
     }
-    // A loyalty notice that could not be verified stays unread.
-    if (!item.isRead && !isLoyaltyNotice(item)) markAsRead(item._id);
+    // A loyalty notice or review request that could not be verified stays unread.
+    if (!item.isRead && !isLoyaltyNotice(item) && !isReviewRequest(item)) markAsRead(item._id);
   };
 
   const renderNotification = ({ item }) => (
