@@ -1,5 +1,6 @@
 import api from './api';
 import { supports } from '../utils/featureFlags';
+import { readSalonStatistics } from '../utils/ownerAnalytics';
 
 const authConfig = (token, params) => ({
   headers: { Authorization: `Bearer ${token}` },
@@ -31,6 +32,8 @@ const statisticsService = {
       '/api/owner/statistics',
       authConfig(token, { branchId, period })
     );
+    // P4-45: the charts only use a reply that was checked against what was asked for.
+    if (supports('m7Charts')) return readSalonStatistics(response.data, { branchId, period });
     return response.data?.data;
   },
 

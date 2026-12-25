@@ -1,0 +1,288 @@
+// Trimly M7 shared fixtures. TEST DATA ONLY.
+// The statistics part (P4-45) follows the rc3 contract. The notification, review, loyalty and n8n parts are still
+// the rc2 text: their rc3 corrections belong to their own tickets.
+// This is the one canonical copy. The folder is outside src/, so Metro never bundles it,
+// and `node --test` only picks up *.test.cjs, so this file is not run as a test by itself.
+// Self-check from the repo root:  node frontend/tests/support/m7Fixtures.cjs
+// No installation needed (Node 18+). Synthetic IDs, no personal data, no real secrets.
+'use strict';
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+
+// ---------------------------------------------------------------- ids and clock
+const id = n => n.toString(16).padStart(24, '0');
+const ids = {
+  owner: id(1), customer: id(2), branch: id(3), otherBranch: id(4), booking: id(5),
+  review: id(6), otherAccount: id(7), barber: id(8), otherBooking: id(9), service: id(0xa0),
+};
+// Fixed test clock: Tuesday 22 Dec 2026, 15:30 Asia/Karachi.
+const NOW = '2026-12-22T10:30:00.000Z';
+
+// ---------------------------------------------------------------- envelopes
+const ok = (data, message) => (message ? { success: true, message, data } : { success: true, data });
+// What an Axios rejection looks like. `legacy` adds the top-level message some controllers still send.
+const axiosError = (status, body, headers = {}) => ({ isAxiosError: true, response: { status, headers, data: body } });
+const fail = (status, code, message, { legacy = false } = {}) =>
+  axiosError(status, { success: false, ...(legacy && { message }), error: { code, message } });
+
+// Each entry mirrors what the current controller really sends (main @ c882199).
+const errors = {
+  // backend/controller/ownerController.js sendStatisticsError
+  statsForbidden: fail(403, 'FORBIDDEN', 'You do not have access to this salon or barber'),
+  statsNotApproved: fail(403, 'BRANCH_NOT_APPROVED', 'This salon is not approved yet'),
+  statsBranchNotFound: fail(404, 'BRANCH_NOT_FOUND', 'No salon found for this branch'),
+  // backend/middleware/requireOperatingBranch.js (runs before the controller on owner routes)
+  middlewareNotApproved: axiosError(403, { success: false, error: { code: 'BRANCH_NOT_APPROVED',
+    message: 'This salon is not approved yet. It can be used after admin approval.', approvalStatus: 'PENDING' } }),
+  // backend/controller/reviewController.js sendReviewError: code UNAUTHORIZED with status 403, plus legacy message
+  reviewsForbidden: fail(403, 'UNAUTHORIZED', 'This salon is not yours', { legacy: true }),
+  reviewsBranchNotFound: fail(404, 'BRANCH_NOT_FOUND', 'Salon not found', { legacy: true }),
+  alreadyReviewed: fail(409, 'ALREADY_REVIEWED', 'You have already reviewed this booking', { legacy: true }),
+  reviewWindowClosed: fail(422, 'REVIEW_WINDOW_CLOSED', 'Reviews can be written within 14 days of the visit', { legacy: true }),
+  editWindowClosed: fail(422, 'EDIT_WINDOW_CLOSED', 'Reviews can be edited within 24 hours of submitting', { legacy: true }),
+  invalidBooking: fail(400, 'INVALID_BOOKING', "Booking not found, not completed, or doesn't belong to you", { legacy: true }),
+  // backend/controller/bookingController.js handleError: message only, no code
+  bookingNotFound: axiosError(404, { success: false, message: 'Booking not found' }),
+  unauthenticated: axiosError(401, { success: false, message: 'Authentication required' }),
+  // Only auth routes are rate limited today; the app must still honour Retry-After if one appears.
+  rateLimited: axiosError(429, { success: false, error: { code: 'TOO_MANY_REQUESTS',
+    message: 'Too many requests. Try again in 30 seconds.' } }, { 'retry-after': '30' }),
+  server: fail(500, 'SERVER_ERROR', 'Internal server error'),
+  network: { isAxiosError: true, message: 'Network Error', code: 'ERR_NETWORK' }, // no response at all
+};
+
+// ---------------------------------------------------------------- P4-45 statistics
+// Shape of GET /api/owner/statistics (rc3), with the additive data.branchId echo.
+// Scenario: completed visits worth 900, 1500 (1600 list price minus a PKR 100 loyalty discount) and 800,
+// plus one cancellation. Expect PKR 3200, 3 completed, 4 total.
+const RANGES = {
+  // from = start of the first bucket (PKT midnight). `to` = end of TOMORROW (PKT), as the current code
+  // returns; counts include tomorrow, chart buckets and revenue never do. Do not build buckets from from/to.
+  week: { from: '2026-12-15T19:00:00.000Z', labels: ['Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon', 'Tue'] },
+  month: { from: '2026-11-24T19:00:00.000Z', labels: ['Week 1', 'Week 2', 'Week 3', 'Week 4'] },
+  // rc3: year starts on the 1st of the month 11 months back, matching the 12 month buckets.
+  year: { from: '2025-12-31T19:00:00.000Z',
+    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] },
+};
+const TO = '2026-12-23T18:59:59.999Z';
+
+function stats({ period = 'week', empty = false, branchId = ids.branch, legacy = false,
+  tomorrowPending = false, yearGap = false } = {}) {
+  const range = RANGES[period];
+  if (!range) throw new Error(`Unknown period ${period}`);
+  const revenueTrend = range.labels.map(label => ({ label, revenue: 0, appointments: 0 }));
+  if (!empty) {
+    if (period === 'week') {
+      Object.assign(revenueTrend.at(-1), { appointments: 2, revenue: 2300 }); // 1500 + 800 today
+      Object.assign(revenueTrend.at(-2), { appointments: 1, revenue: 900 }); // yesterday
+    } else {
+      Object.assign(revenueTrend.at(-1), { appointments: 3, revenue: 3200 });
+    }
+  }
+  // yearGap reproduces a known server fault: the totals cover 365 days while the bars cover 12 calendar months,
+  // so a visit worth 1200 on 27 Dec 2025 is in the summary and in no bar.
+  const completed = (empty ? 0 : 3) + (yearGap ? 1 : 0);
+  const cancelled = empty ? 0 : 1;
+  const pending = tomorrowPending ? 1 : 0; // a request for tomorrow: counted, never charted
+  const total = completed + cancelled + pending;
+  const revenue = (empty ? 0 : 3200) + (yearGap ? 1200 : 0);
+  const data = {
+    period,
+    from: yearGap ? '2025-12-22T19:00:00.000Z' : range.from,
+    to: TO,
+    summary: {
+      totalAppointments: total,
+      completedAppointments: completed,
+      cancelledAppointments: cancelled,
+      rejectedAppointments: 0,
+      noShowAppointments: 0,
+      expiredAppointments: 0,
+      pendingRequests: pending,
+      upcomingAppointments: 0,
+      totalRevenue: revenue,
+      averageBookingValue: completed ? Math.round(revenue / completed) : 0,
+      uniqueCustomers: empty ? 0 : 2,
+      completionRate: completed + cancelled ? Math.round((completed / (completed + cancelled)) * 100) : 0,
+    },
+    revenueTrend,
+    peakHours: empty ? [] : [{ label: '4 PM', appointments: 2 }, { label: '1 PM', appointments: 1 }],
+    // services.price is the price after a service discount but BEFORE a loyalty discount, so this
+    // list does not have to add up to summary.totalRevenue (3300 here vs 3200).
+    topServices: empty ? [] : [
+      { name: 'Haircut', appointments: 2, revenue: 1700 },
+      { name: 'Beard trim', appointments: 1, revenue: 1600 },
+    ],
+    topBarbers: empty ? [] : [{ id: ids.barber, name: 'Test Barber', appointments: 3, revenue: 3200 }],
+    rating: empty ? { average: 0, count: 0 } : { average: 2, count: 1 },
+  };
+  if (!legacy) data.branchId = branchId; // proposed echo; old servers omit it
+  return ok(data, 'Salon statistics fetched successfully');
+}
+
+// ---------------------------------------------------------------- notifications
+// Inbox row = the stored Notification document (backend/model/notificationModel.js). There is NO top-level
+// recipientRole field in the schema: it travels in row.data (and flat in push data).
+function notice({ n, type, account, role, title, message, data, bookingId = ids.booking }) {
+  const row = {
+    _id: id(n), userId: account, bookingId, type, title, message,
+    data: { bookingId, ...data, recipientRole: role },
+    scheduledAt: null, status: 'SENT', isRead: false, readAt: null,
+    sentAt: NOW, createdAt: NOW, updatedAt: NOW,
+  };
+  // Flat Expo content.data, as expoPushService.pushData builds it, extended per type (rc2 section 7).
+  const push = { type, recipientId: account, notificationId: row._id, sentAt: NOW, bookingId, recipientRole: role };
+  for (const key of ['branchId', 'reviewId']) if (data[key]) push[key] = data[key];
+  return { row, push, socket: ok(row) }; // new_notification payload is { success: true, data: <row> }
+}
+
+const negative = notice({ n: 0x10, type: 'REVIEW_NEGATIVE', account: ids.owner, role: 'SALON_OWNER',
+  title: 'Review needs attention', message: 'A customer review for your salon needs your attention.',
+  data: { branchId: ids.branch, reviewId: ids.review } });
+const request = notice({ n: 0x11, type: 'REVIEW_REQUESTED', account: ids.customer, role: 'CUSTOMER',
+  title: 'How was your visit?', message: 'Tap to rate your recent visit.', data: { branchId: ids.branch } });
+const points = notice({ n: 0x12, type: 'LOYALTY_EARNED', account: ids.customer, role: 'CUSTOMER',
+  title: 'Points added', message: 'You earned 15 loyalty points for your visit.', data: { pointsAwarded: 15 } });
+const bonusPoints = notice({ n: 0x13, type: 'LOYALTY_EARNED', account: ids.customer, role: 'CUSTOMER',
+  title: 'Points added', message: 'You earned 35 loyalty points for your visit, including a 20 point bonus.',
+  data: { pointsAwarded: 35 }, bookingId: ids.otherBooking });
+// BOOKING_COMPLETED stays. Legacy copy names the points; with M7_LOYALTY_CONFIRMATION on it becomes generic.
+const completedLegacy = notice({ n: 0x14, type: 'BOOKING_COMPLETED', account: ids.customer, role: 'CUSTOMER',
+  title: 'Visit completed', message: 'Thank you for visiting. You earned 15 loyalty points.',
+  data: { startTime: '15:00', pointsAwarded: 15, remainingPaid: true, remainingAmount: 1050 } });
+const completedGeneric = notice({ n: 0x15, type: 'BOOKING_COMPLETED', account: ids.customer, role: 'CUSTOMER',
+  title: 'Visit completed', message: 'Thank you for visiting.',
+  data: { startTime: '15:00', remainingPaid: true, remainingAmount: 1050 } });
+// Negative cases.
+const wrongRecipient = { ...negative.push, recipientId: ids.otherAccount };
+const conflictingBranch = { row: { ...negative.row, data: { ...negative.row.data, branchId: ids.otherBranch } },
+  push: negative.push };
+const unknownType = notice({ n: 0x16, type: 'SOMETHING_NEW', account: ids.customer, role: 'CUSTOMER',
+  title: 'Trimly', message: 'Open Trimly to view this update.', data: {} });
+
+const inbox = (...events) => ok({ notifications: events.map(e => e.row),
+  pagination: { total: events.length, page: 1, limit: 20, totalPages: events.length ? 1 : 0 } });
+const unreadCount = n => ok({ unreadCount: n });
+const markedRead = e => ok({ ...e.row, isRead: true, readAt: NOW }, 'Notification marked as read');
+
+// ---------------------------------------------------------------- reviews (owner) and booking detail
+const review = { _id: ids.review, branchId: ids.branch, barberId: ids.barber, rating: 2,
+  comment: 'The wait was very long.', createdAt: NOW };
+const ownerReviews = (reviews = [review], { page = 1, total = reviews.length, limit = 10 } = {}) =>
+  ok({ reviews, page, limit, total, totalPages: Math.ceil(total / limit),
+    stats: { averageRating: reviews.length ? 2 : 0, totalRatings: total,
+      fiveStar: 0, fourStar: 0, threeStar: 0, twoStar: total, oneStar: 0 } }, 'Reviews fetched successfully');
+
+// GET /api/bookings/:bookingId. completedAt / review / canReview / canEditReview are PROPOSED (rc2 4.3);
+// `legacy: true` gives today's reply, where the app must fall back to the past-bookings list.
+function bookingDetail({ reviewed = false, expired = false, legacy = false } = {}) {
+  const completedAt = expired ? '2026-12-01T10:00:00.000Z' : '2026-12-22T10:00:00.000Z';
+  const base = { _id: ids.booking, branchId: ids.branch, barberId: ids.barber, status: 'COMPLETED',
+    bookingDate: '2026-12-22T00:00:00.000Z', startTime: '15:00', endTime: '15:45', totalAmount: 1500,
+    depositAmount: 450, canCancel: false, canReschedule: false, proposal: null, refund: null };
+  if (legacy) return ok(base);
+  const saved = reviewed ? { _id: ids.review, bookingId: ids.booking, rating: 4, comment: '',
+    createdAt: NOW, updatedAt: NOW, editableUntil: '2026-12-23T10:30:00.000Z', canEdit: true } : null;
+  return ok({ ...base, completedAt, review: saved, canReview: !reviewed && !expired, canEditReview: !!saved });
+}
+
+// ---------------------------------------------------------------- loyalty
+const rewards = ok({ balance: 115, completedCount: 3, visitsUntilBonus: 2, redeemablePoints: 100, nextExpiryAt: null });
+const rewardsHistory = ok({ items: [
+  { _id: id(0x20), bookingId: ids.booking, type: 'EARN', points: 15, balanceAfter: 115, reason: 'Visit completed', createdAt: NOW },
+  { _id: id(0x21), bookingId: id(0x30), type: 'EARN', points: 100, balanceAfter: 100, reason: 'Visit completed', createdAt: '2026-12-10T09:00:00.000Z' },
+], page: 1, limit: 10, total: 2, totalPages: 1 });
+
+// ---------------------------------------------------------------- backend <-> n8n (server-side tests only)
+const TEST_SECRET = 'test-only-secret-never-deploy';
+const sign = (secret, timestamp, rawBody) =>
+  'sha256=' + crypto.createHmac('sha256', secret).update(`${timestamp}.${rawBody}`).digest('hex');
+function verify(secret, { timestamp, signature, rawBody, nowSeconds, toleranceSeconds = 300 }) {
+  if (!/^\d+$/.test(String(timestamp)) || Math.abs(nowSeconds - Number(timestamp)) > toleranceSeconds) return false;
+  const expected = Buffer.from(sign(secret, timestamp, rawBody));
+  const received = Buffer.from(String(signature || ''));
+  return expected.length === received.length && crypto.timingSafeEqual(expected, received);
+}
+const nowSeconds = Math.floor(Date.parse(NOW) / 1000);
+const outbound = {
+  visitCompleted: { version: 1, eventId: `VISIT_COMPLETED:${ids.booking}`, type: 'VISIT_COMPLETED',
+    bookingId: ids.booking, occurredAt: '2026-12-22T10:00:00.000Z', delayMinutes: 120 },
+  loyaltyCredited: { version: 1, eventId: `LOYALTY_CREDITED:earn:${ids.booking}`, type: 'LOYALTY_CREDITED',
+    bookingId: ids.booking, occurredAt: '2026-12-22T10:00:01.000Z', delayMinutes: 0 },
+};
+const dispatchRequest = e => ({ version: 1, eventId: e.eventId });
+const dispatchReply = {
+  sent: ok({ eventId: outbound.visitCompleted.eventId, outcome: 'SENT', notificationId: request.row._id }),
+  duplicate: ok({ eventId: outbound.visitCompleted.eventId, outcome: 'DUPLICATE', notificationId: request.row._id }),
+  skippedReviewed: ok({ eventId: outbound.visitCompleted.eventId, outcome: 'SKIPPED', reason: 'ALREADY_REVIEWED' }),
+  skippedZero: ok({ eventId: outbound.loyaltyCredited.eventId, outcome: 'SKIPPED', reason: 'ZERO_POINTS' }),
+  badSignature: { status: 401, body: { success: false, error: { code: 'INVALID_SIGNATURE', message: 'Invalid signature' } } },
+  unknownEvent: { status: 404, body: { success: false, error: { code: 'EVENT_NOT_FOUND', message: 'Unknown event' } } },
+};
+
+module.exports = {
+  ids, NOW, ok, fail, errors, stats, notice, negative, request, points, bonusPoints, completedLegacy,
+  completedGeneric, wrongRecipient, conflictingBranch, unknownType, inbox, unreadCount, markedRead, review,
+  ownerReviews, bookingDetail, rewards, rewardsHistory, TEST_SECRET, sign, verify, nowSeconds, outbound,
+  dispatchRequest, dispatchReply,
+};
+
+// ---------------------------------------------------------------- self-check
+if (require.main === module) {
+  const sum = (rows, key) => rows.reduce((a, r) => a + r[key], 0);
+  for (const period of ['week', 'month', 'year']) for (const empty of [true, false]) {
+    for (const tomorrowPending of [false, true]) {
+      const d = stats({ period, empty, tomorrowPending }).data;
+      assert.equal(d.revenueTrend.length, { week: 7, month: 4, year: 12 }[period]);
+      assert.equal(sum(d.revenueTrend, 'revenue'), d.summary.totalRevenue, `${period} revenue`);
+      assert.equal(sum(d.revenueTrend, 'appointments'), d.summary.completedAppointments, `${period} completed`);
+      assert.ok(d.revenueTrend.every(r => Number.isInteger(r.appointments) && r.appointments >= 0 && r.revenue >= 0));
+      assert.equal(d.branchId, ids.branch);
+    }
+  }
+  const s = stats().data.summary;
+  assert.deepEqual([s.totalRevenue, s.completedAppointments, s.totalAppointments], [3200, 3, 4]);
+  assert.equal(stats({ tomorrowPending: true }).data.summary.totalAppointments, 5); // counts move...
+  assert.deepEqual(stats({ tomorrowPending: true }).data.revenueTrend, stats().data.revenueTrend); // ...chart does not
+  assert.ok(!('branchId' in stats({ legacy: true }).data));
+  const gap = stats({ period: 'year', yearGap: true }).data;
+  assert.deepEqual([gap.summary.totalRevenue, sum(gap.revenueTrend, 'revenue')], [4400, 3200]); // on purpose
+  assert.deepEqual([gap.summary.completedAppointments, sum(gap.revenueTrend, 'appointments')], [4, 3]);
+
+  const pushKeys = new Set(['type', 'recipientId', 'notificationId', 'sentAt', 'bookingId', 'recipientRole', 'branchId', 'reviewId']);
+  for (const e of [negative, request, points, bonusPoints, completedLegacy, completedGeneric]) {
+    assert.equal(e.row._id, e.push.notificationId);
+    assert.equal(e.row.userId, e.push.recipientId);
+    assert.equal(e.socket.data.userId, e.push.recipientId);
+    assert.equal(e.row.type, e.push.type);
+    assert.equal(e.row.bookingId, e.push.bookingId);
+    assert.equal(e.row.data.recipientRole, e.push.recipientRole);
+    assert.ok(!('recipientRole' in e.row), 'recipientRole is not a schema field');
+    assert.ok(Object.keys(e.push).every(k => pushKeys.has(k)), `push allowlist ${e.row.type}`);
+    assert.ok(Object.values(e.push).every(v => typeof v === 'string'), 'Expo data values are strings');
+  }
+  assert.equal(negative.push.reviewId, ids.review);
+  assert.equal(negative.push.branchId, ids.branch);
+  assert.ok(Number.isInteger(points.row.data.pointsAwarded) && points.row.data.pointsAwarded > 0);
+  assert.ok(!('pointsAwarded' in points.push) && !('balance' in points.push));
+  assert.ok(!('pointsAwarded' in completedGeneric.row.data));
+  assert.equal(inbox(request, points).data.pagination.total, 2);
+  assert.equal(inbox().data.pagination.totalPages, 0);
+  assert.equal(inbox(negative).data.notifications[0].userId, ids.owner);
+  assert.notEqual(wrongRecipient.recipientId, negative.row.userId);
+
+  assert.equal(bookingDetail().data.canReview, true);
+  assert.equal(bookingDetail({ reviewed: true }).data.canReview, false);
+  assert.equal(bookingDetail({ expired: true }).data.canReview, false);
+  assert.ok(!('canReview' in bookingDetail({ legacy: true }).data));
+
+  const raw = JSON.stringify(outbound.visitCompleted);
+  const sig = sign(TEST_SECRET, nowSeconds, raw);
+  assert.ok(verify(TEST_SECRET, { timestamp: nowSeconds, signature: sig, rawBody: raw, nowSeconds }));
+  assert.ok(!verify(TEST_SECRET, { timestamp: nowSeconds, signature: sig, rawBody: raw + ' ', nowSeconds }), 'tampered body');
+  assert.ok(!verify('other-secret', { timestamp: nowSeconds, signature: sig, rawBody: raw, nowSeconds }), 'wrong secret');
+  assert.ok(!verify(TEST_SECRET, { timestamp: nowSeconds, signature: sig, rawBody: raw, nowSeconds: nowSeconds + 301 }), 'stale');
+  for (const e of Object.values(outbound)) {
+    assert.ok(/^[A-Z_]+:/.test(e.eventId) && !/phone|email|token/i.test(JSON.stringify(e)));
+  }
+  console.log('M7 fixture consistency checks passed');
+}

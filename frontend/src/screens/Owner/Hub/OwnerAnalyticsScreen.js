@@ -2,22 +2,28 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
+import SalonOverview from '../../../components/Owner/SalonOverview';
 import SalonSwitcher from '../../../components/Owner/SalonSwitcher';
+import SalonTrends from '../../../components/Owner/SalonTrends';
+import { PERIODS, pkr } from '../../../utils/ownerAnalytics';
 
 const formatCurrency = (value) => {
   if (value === null || value === undefined) return '—';
 
   return `Rs. ${Number(value).toLocaleString('en-PK')}`;
 };
+
+const appointmentsText = (count, charts) => `${count ?? '—'} ${charts && count === 1 ? 'appointment' : 'appointments'}`;
 
 const EmptySection = ({ message }) => (
   <View style={styles.emptySection}>
@@ -46,10 +52,19 @@ const OwnerAnalyticsScreen = ({
   salons = [],
   activeId = '',
   onSelectSalon,
+  // P4-45, only passed when m7Charts is on.
+  charts = false,
+  errorTitle = 'Couldn\'t load analytics',
+  denied = false,
+  notice = '',
+  refreshing = false,
+  onRefresh,
 }) => {
   const [switching, setSwitching] = useState(false);
+  const insets = useSafeAreaInsets();
+  const canChoose = charts && salons.length > 1 && (denied || !activeId);
   const activeName = salons.find((row) => row._id === activeId)?.name;
-  const revenueTrend = analytics?.revenueTrend ?? [];
+  const revenueTrend = (!charts && analytics?.revenueTrend) || [];
   const peakHours = analytics?.peakHours ?? [];
   const topBarbers = analytics?.topBarbers ?? [];
 
@@ -67,14 +82,14 @@ const OwnerAnalyticsScreen = ({
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Go back">
+      <View style={[styles.header, charts && styles.headerWrap]}>
+        <TouchableOpacity onPress={onBack} style={styles.backButton} hitSlop={charts ? 4 : undefined} accessibilityRole="button" accessibilityLabel="Go back">
           <Ionicons name="arrow-back" size={22} color={Colors.text} />
         </TouchableOpacity>
 
-        <View style={styles.headerText}>
+        <View style={[styles.headerText, charts && styles.headerFill]}>
           <Text style={styles.title} accessibilityRole="header">Analytics</Text>
-          <Text style={styles.subtitle} numberOfLines={1}>{activeName || 'Your salon performance'}</Text>
+          <Text style={[styles.subtitle, charts && styles.salonName]} numberOfLines={charts ? undefined : 1}>{activeName || 'Your salon performance'}</Text>
         </View>
         {salons.length > 1 && (
           <TouchableOpacity style={styles.changeSalon} onPress={() => setSwitching(true)} accessibilityRole="button"
@@ -85,8 +100,11 @@ const OwnerAnalyticsScreen = ({
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, charts && { paddingBottom: 40 + insets.bottom }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={charts && analytics ? (
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.secondary} colors={[Colors.secondary]} />
+        ) : undefined}
       >
         <View style={styles.periodRow}>
           {[
@@ -104,6 +122,7 @@ const OwnerAnalyticsScreen = ({
                 accessibilityState={{ selected: active }}
                 style={[
                   styles.periodButton,
+                  charts && styles.periodButtonTall,
                   active && styles.activePeriodButton,
                 ]}
               >
@@ -132,11 +151,22 @@ const OwnerAnalyticsScreen = ({
               size={34}
               color={Colors.error}
             />
-            <Text style={styles.stateTitle}>Couldn't load analytics</Text>
+            <Text style={styles.stateTitle}>{errorTitle}</Text>
             <Text style={styles.stateText}>{error}</Text>
-            <TouchableOpacity style={styles.retryButton} onPress={onRetry} accessibilityRole="button">
-              <Text style={styles.retryText}>Try again</Text>
-            </TouchableOpacity>
+            {canChoose && (
+              <TouchableOpacity style={[styles.retryButton, styles.tallButton]} onPress={() => setSwitching(true)}
+                accessibilityRole="button">
+                <Text style={styles.retryText}>{activeId ? 'Choose another salon' : 'Choose a salon'}</Text>
+              </TouchableOpacity>
+            )}
+            {!!onRetry && (
+              <TouchableOpacity style={[styles.retryButton, charts && styles.tallButton, canChoose && styles.secondButton]}
+                onPress={onRetry} accessibilityRole="button">
+                <Text style={[styles.retryText, canChoose && styles.secondButtonText]}>
+                  {denied || canChoose ? 'Check again' : 'Try again'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         ) : !hasData ? (
           <View style={styles.stateContainer}>
@@ -152,76 +182,87 @@ const OwnerAnalyticsScreen = ({
           </View>
         ) : (
           <>
-            <Text style={styles.sectionTitle}>Performance overview</Text>
+            {charts ? (
+              <>
+                {!!notice && <Text style={styles.notice} accessibilityLiveRegion="polite">{notice}</Text>}
+                <Text style={styles.sectionTitle} accessibilityRole="header">{PERIODS[selectedPeriod].title}</Text>
+                <SalonOverview analytics={analytics} />
+                <SalonTrends trend={analytics.revenueTrend} issue={analytics.chartIssue} period={selectedPeriod} onRetry={onRetry} />
+              </>
+            ) : (
+              <>
+                <Text style={styles.sectionTitle}>Performance overview</Text>
 
-            <View style={styles.metricsGrid}>
-              <MetricCard
-                label="Total Revenue"
-                value={formatCurrency(analytics?.totalRevenue)}
-                icon="cash-outline"
-              />
-              <MetricCard
-                label="Appointments"
-                value={analytics?.totalAppointments}
-                icon="calendar-outline"
-              />
-              <MetricCard
-                label="Completed"
-                value={analytics?.completedAppointments}
-                icon="checkmark-circle-outline"
-              />
-              <MetricCard
-                label="Average Rating"
-                value={
-                  analytics?.averageRating !== undefined
-                    ? `${analytics.averageRating} / 5`
-                    : '—'
-                }
-                icon="star-outline"
-              />
-            </View>
+                <View style={styles.metricsGrid}>
+                  <MetricCard
+                    label="Total Revenue"
+                    value={formatCurrency(analytics?.totalRevenue)}
+                    icon="cash-outline"
+                  />
+                  <MetricCard
+                    label="Appointments"
+                    value={analytics?.totalAppointments}
+                    icon="calendar-outline"
+                  />
+                  <MetricCard
+                    label="Completed"
+                    value={analytics?.completedAppointments}
+                    icon="checkmark-circle-outline"
+                  />
+                  <MetricCard
+                    label="Average Rating"
+                    value={
+                      analytics?.averageRating !== undefined
+                        ? `${analytics.averageRating} / 5`
+                        : '—'
+                    }
+                    icon="star-outline"
+                  />
+                </View>
 
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Revenue trend</Text>
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Revenue trend</Text>
 
-              {revenueTrend.length === 0 ? (
-                <EmptySection message="No revenue trend data available." />
-              ) : (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.chart}>
-                  {revenueTrend.map((item, index) => {
-                    const revenue = Number(item.revenue) || 0;
-                    const barHeight =
-                      maxRevenue > 0 ? (revenue / maxRevenue) * 130 : 0;
+                  {revenueTrend.length === 0 ? (
+                    <EmptySection message="No revenue trend data available." />
+                  ) : (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.chart}>
+                      {revenueTrend.map((item, index) => {
+                        const revenue = Number(item.revenue) || 0;
+                        const barHeight =
+                          maxRevenue > 0 ? (revenue / maxRevenue) * 130 : 0;
 
-                    return (
-                      <View key={item.label ?? index} style={styles.barColumn}>
-                        <Text style={styles.barValue}>
-                          {formatCurrency(revenue)}
-                        </Text>
-                        <View style={styles.barTrack}>
-                          <View
-                            style={[
-                              styles.bar,
-                              { height: Math.max(barHeight, 3) },
-                            ]}
-                          />
-                        </View>
-                        <Text style={styles.barLabel}>
-                          {item.label ?? '—'}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </ScrollView>
-              )}
-            </View>
+                        return (
+                          <View key={item.label ?? index} style={styles.barColumn}>
+                            <Text style={styles.barValue}>
+                              {formatCurrency(revenue)}
+                            </Text>
+                            <View style={styles.barTrack}>
+                              <View
+                                style={[
+                                  styles.bar,
+                                  { height: Math.max(barHeight, 3) },
+                                ]}
+                              />
+                            </View>
+                            <Text style={styles.barLabel}>
+                              {item.label ?? '—'}
+                            </Text>
+                          </View>
+                        );
+                      })}
+                    </ScrollView>
+                  )}
+                </View>
+              </>
+            )}
 
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Peak hours</Text>
 
               {peakHours.length === 0 ? (
-                <EmptySection message="No peak-hour data available." />
+                <EmptySection message={charts && !analytics.peakHours ? 'Peak hours could not be read.' : 'No peak-hour data available.'} />
               ) : (
                 peakHours.map((item, index) => (
                   <View key={item.label ?? index} style={styles.listRow}>
@@ -236,7 +277,7 @@ const OwnerAnalyticsScreen = ({
                       {item.label ?? '—'}
                     </Text>
                     <Text style={styles.listValue}>
-                      {item.appointments ?? '—'} appointments
+                      {appointmentsText(item.appointments, charts)}
                     </Text>
                   </View>
                 ))
@@ -247,7 +288,7 @@ const OwnerAnalyticsScreen = ({
               <Text style={styles.sectionTitle}>Top performing barbers</Text>
 
               {topBarbers.length === 0 ? (
-                <EmptySection message="No barber performance data available." />
+                <EmptySection message={charts && !analytics.topBarbers ? 'Barber performance could not be read.' : 'No barber performance data available.'} />
               ) : (
                 topBarbers.map((barber, index) => (
                   <View
@@ -263,12 +304,12 @@ const OwnerAnalyticsScreen = ({
                         {barber.name ?? 'Unnamed barber'}
                       </Text>
                       <Text style={styles.barberSubtext}>
-                        {barber.appointments ?? '—'} appointments
+                        {appointmentsText(barber.appointments, charts)}
                       </Text>
                     </View>
 
                     <Text style={styles.listValue}>
-                      {formatCurrency(barber.revenue)}
+                      {charts ? pkr(barber.revenue) : formatCurrency(barber.revenue)}
                     </Text>
                   </View>
                 ))
@@ -320,6 +361,19 @@ const styles = StyleSheet.create({
   headerText: {
     marginLeft: 12,
   },
+  // A long salon name is shown in full; Change salon moves below it when there is no room beside.
+  headerWrap: {
+    flexWrap: 'wrap',
+  },
+  headerFill: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 120,
+    marginRight: 12,
+  },
+  salonName: {
+    fontSize: 14,
+  },
   title: {
     fontSize: 20,
     fontWeight: '700',
@@ -346,6 +400,10 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     alignItems: 'center',
     borderRadius: 9,
+  },
+  periodButtonTall: {
+    minHeight: 44,
+    justifyContent: 'center',
   },
   activePeriodButton: {
     backgroundColor: Colors.primary,
@@ -525,6 +583,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingVertical: 11,
     borderRadius: 10,
+  },
+  tallButton: {
+    minHeight: 48,
+    justifyContent: 'center',
+  },
+  secondButton: {
+    marginTop: 6,
+    backgroundColor: Colors.transparent,
+  },
+  secondButtonText: {
+    color: Colors.text,
+  },
+  notice: {
+    marginBottom: 16,
+    fontSize: 14,
+    lineHeight: 20,
+    color: Colors.text,
   },
   retryText: {
     color: Colors.textLight,
