@@ -15,6 +15,10 @@ import {
 } from "../../config/bookingRules.js";
 import { karachiDateString, karachiMinutes } from "../../utils/karachiTime.js";
 import {
+  deliverEventNow,
+  recordLoyaltyCredited,
+} from "../automation/automationEventService.js";
+import {
   emitBookingStatusChanged,
   notifyBookingNoShow,
   notifyOwnerNoShow,
@@ -166,6 +170,15 @@ const finishService = async (barberUserId, bookingId, { customerPaid } = {}) => 
       bookingId: booking._id,
       totalAmount: booking.totalAmount,
     });
+    // M7: store the event for n8n (does nothing while the feature is off).
+    if (pointsEarned > 0) {
+      const event = await recordLoyaltyCredited(booking._id);
+      if (event) {
+        deliverEventNow(event.eventId).catch((error) =>
+          console.error("M7 send error:", error.message),
+        );
+      }
+    }
   }
 
   // Chat becomes read-only: let both participants refresh their inbox.

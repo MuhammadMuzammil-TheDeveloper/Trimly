@@ -22,7 +22,7 @@
     },
     {
       "id": "n2",
-      "name": "Verify HMAC signature",
+      "name": "Verify backend signature",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -31,7 +31,7 @@
       ],
       "parameters": {
         "language": "javaScript",
-        "jsCode": "// Checks the HMAC signature sent by the Trimly backend.\nconst crypto = require('crypto');\nconst headers = $input.first().json.headers || {};\nconst secret = $env.TRIMLY_WEBHOOK_SECRET;\nconst timestamp = headers['x-trimly-timestamp'];\nconst signature = String(headers['x-trimly-signature'] || '');\n\nlet valid = false;\nlet event = null;\ntry {\n  const raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n  const fresh = timestamp && Math.abs(Date.now() - Number(timestamp)) < 5 * 60 * 1000;\n  if (secret && fresh && signature) {\n    const expected = crypto.createHmac('sha256', secret).update(timestamp + '.' + raw).digest('hex');\n    const a = Buffer.from(expected);\n    const b = Buffer.from(signature);\n    valid = a.length === b.length && crypto.timingSafeEqual(a, b);\n  }\n  if (valid) event = JSON.parse(raw);\n} catch (error) {\n  valid = false;\n}\nreturn [{ json: { valid, event } }];"
+        "jsCode": "// Checks what the Trimly backend sent: shared-secret header, fresh timestamp and HMAC of the raw body.\nconst crypto = require('crypto');\nconst headers = $input.first().json.headers || {};\nconst secret = $env.TRIMLY_WEBHOOK_SECRET;\nconst shared = $env.TRIMLY_SHARED_SECRET;\nconst timestamp = String(headers['x-trimly-timestamp'] || '');\nconst signature = String(headers['x-trimly-signature'] || '');\nconst same = (a, b) => {\n  const x = Buffer.from(String(a));\n  const y = Buffer.from(String(b));\n  return x.length === y.length && crypto.timingSafeEqual(x, y);\n};\n\nlet valid = false;\nlet event = null;\ntry {\n  const raw = (await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\n  const fresh = timestamp && Math.abs(Date.now() - Number(timestamp)) < 5 * 60 * 1000;\n  if (secret && shared && fresh && signature && same(shared, headers['x-trimly-shared-secret'] || '')) {\n    const expected = crypto.createHmac('sha256', secret).update(timestamp + '.' + raw).digest('hex');\n    valid = same(expected, signature);\n  }\n  if (valid) event = JSON.parse(raw);\n} catch (error) {\n  valid = false;\n}\nreturn [{ json: { valid, event } }];"
       }
     },
     {
@@ -87,7 +87,7 @@
     },
     {
       "id": "n5",
-      "name": "Respond 200",
+      "name": "Respond 202 accepted",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
@@ -98,13 +98,13 @@
         "respondWith": "json",
         "responseBody": "{\"ok\": true}",
         "options": {
-          "responseCode": 200
+          "responseCode": 202
         }
       }
     },
     {
       "id": "n6",
-      "name": "Drop duplicate events",
+      "name": "Sign callback",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -113,50 +113,45 @@
       ],
       "parameters": {
         "language": "javaScript",
-        "jsCode": "// A repeated event id is dropped, so the customer never gets two messages.\nconst event = $input.first().json.event;\nconst store = $getWorkflowStaticData('global');\nstore.seen = store.seen || {};\nconst week = 7 * 24 * 60 * 60 * 1000;\nfor (const id of Object.keys(store.seen)) {\n  if (Date.now() - store.seen[id] > week) delete store.seen[id];\n}\nif (!event || !event.eventId || store.seen[event.eventId]) return [];\nstore.seen[event.eventId] = Date.now();\nreturn [{ json: { event } }];"
+        "jsCode": "// n8n only says \"this event is due\". The backend decides everything else.\nconst crypto = require('crypto');\nconst event = $input.first().json.event;\nconst rawBody = JSON.stringify({ version: 1, eventId: event.eventId });\nconst timestamp = String(Date.now());\nconst signature = crypto\n  .createHmac('sha256', $env.TRIMLY_CALLBACK_SECRET)\n  .update(timestamp + '.' + rawBody)\n  .digest('hex');\nreturn [{ json: { rawBody, timestamp, signature } }];"
       }
     },
     {
       "id": "n7",
-      "name": "Compose loyalty message",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "name": "Call backend dispatch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         1200,
         120
       ],
-      "parameters": {
-        "language": "javaScript",
-        "jsCode": "// Builds the loyalty message. The backend checks the booking again before it saves.\nconst e = $input.first().json.event;\nconst earned = Number(e.pointsEarned) || 0;\nconst balance = Number(e.balance) || 0;\nconst worth = Math.floor(balance / 100) * 50;\nconst next = 100 - (balance % 100);\nlet message = 'You earned ' + earned + ' loyalty points. Your balance is ' + balance + ' points';\nmessage += worth > 0 ? ' (PKR ' + worth + ' off your next booking).' : '. ' + next + ' more points unlock PKR 50 off.';\nif (e.bonusVisit) message = 'Bonus visit! ' + message;\nreturn [{ json: { callback: { eventId: e.eventId, bookingId: e.bookingId, title: 'Loyalty points added', message } } }];"
-      }
-    },
-    {
-      "id": "n8",
-      "name": "Send to Trimly backend",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        1440,
-        120
-      ],
       "retryOnFail": true,
-      "maxTries": 3,
-      "waitBetweenTries": 3000,
+      "maxTries": 4,
+      "waitBetweenTries": 5000,
       "parameters": {
         "method": "POST",
-        "url": "={{ ($env.TRIMLY_API_URL || 'http://localhost:5000') + '/api/internal/n8n/loyalty-confirmation' }}",
+        "url": "={{ ($env.TRIMLY_API_URL || 'http://localhost:5000') + '/api/internal/m7/dispatch' }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "x-n8n-secret",
-              "value": "={{ $env.TRIMLY_CALLBACK_SECRET }}"
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.TRIMLY_SERVICE_TOKEN }}"
+            },
+            {
+              "name": "x-trimly-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-trimly-signature",
+              "value": "={{ $json.signature }}"
             }
           ]
         },
         "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.callback) }}",
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.rawBody }}",
         "options": {
           "timeout": 10000
         }
@@ -168,14 +163,14 @@
       "main": [
         [
           {
-            "node": "Verify HMAC signature",
+            "node": "Verify backend signature",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Verify HMAC signature": {
+    "Verify backend signature": {
       "main": [
         [
           {
@@ -190,7 +185,7 @@
       "main": [
         [
           {
-            "node": "Respond 200",
+            "node": "Respond 202 accepted",
             "type": "main",
             "index": 0
           }
@@ -204,33 +199,22 @@
         ]
       ]
     },
-    "Respond 200": {
+    "Respond 202 accepted": {
       "main": [
         [
           {
-            "node": "Drop duplicate events",
+            "node": "Sign callback",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Drop duplicate events": {
+    "Sign callback": {
       "main": [
         [
           {
-            "node": "Compose loyalty message",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Compose loyalty message": {
-      "main": [
-        [
-          {
-            "node": "Send to Trimly backend",
+            "node": "Call backend dispatch",
             "type": "main",
             "index": 0
           }

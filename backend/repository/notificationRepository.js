@@ -136,3 +136,6 @@ export const releaseBreakReminders = async (breakId) => {
     { $set: { scheduledAt: new Date() } },
   );
 };
+
+export const findNotificationByUserBookingType = async (userId, bookingId, type) =>
+  Notification.findOne({ userId, bookingId, type }).select("_id").lean();

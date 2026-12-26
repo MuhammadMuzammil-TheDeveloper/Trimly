@@ -34,6 +34,7 @@ const pushData = (notice) => {
       data.queueId = String(notice.data.queueId);
     }
   }
+  if (notice.data?.recipientRole) data.recipientRole = String(notice.data.recipientRole);
   return data;
 };
 
@@ -42,6 +43,7 @@ const previews = {
   BOOKING_ACCEPTED: "Open Trimly now to check the deposit deadline.",
   OFF_PEAK_REQUEST: "Open Trimly to review the booking request.",
   RESCHEDULE_REQUESTED: "Open Trimly to review the proposed time.",
+  LOYALTY_EARNED: "Open Trimly to see your loyalty points.",
 };
 
 export const sendExpoPushNotification = async (notification) => {

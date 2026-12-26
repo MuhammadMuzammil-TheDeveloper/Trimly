@@ -1081,3 +1081,10 @@ export const countCompletedVisitsByBarber = async (
   ]);
   return Object.fromEntries(rows.map((r) => [String(r._id), r.visits]));
 };
+
+// The fields the M7 automation checks again before it messages a customer.
+export const findBookingForAutomation = async (bookingId) =>
+  Booking.findById(bookingId)
+    .select("customerId statusId remainingPaid totalAmount deletedAt")
+    .populate("statusId", "name")
+    .lean();
