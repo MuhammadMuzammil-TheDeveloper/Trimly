@@ -8,6 +8,7 @@ import Colors from '../../constants/Colors';
 import useAuthStore from '../../store/useAuthStore';
 import reviewService, { canEdit, reviewAction } from '../../services/reviewService';
 import { accountOf } from '../../utils/bookingUtils';
+import { STILL_SAVING, holdEdits } from '../../utils/unsavedEdits';
 import { messageOf } from '../../utils/responseUtils';
 
 export default function ReviewEditor({ account, booking, review, close, refresh, saved }) {
@@ -33,6 +34,22 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
     close();
     if (uncertain) refresh();
   };
+
+  // Opening a review request replaces this editor. Registered on every render, so it knows the latest text.
+  const written = rating !== (review?.rating ?? 0) || comment !== (review?.comment ?? '');
+  useEffect(() => holdEdits(leave => {
+    const go = () => {
+      if (lock.current || !mounted.current) return;
+      dismiss();
+      leave();
+    };
+    if (lock.current) Alert.alert(...STILL_SAVING);
+    else if (!written) go();
+    else Alert.alert('Your review is not saved', 'Opening the notification closes it and discards what you wrote.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard and open', style: 'destructive', onPress: go },
+    ]);
+  }, 'review'));
 
   const submit = async () => {
     if (lock.current || disabled || !current()) return;
@@ -69,6 +86,10 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
         close();
         refresh();
         Alert.alert('Review', messageOf(err));
+      } else if (status === 403 || status === 404) {
+        close();
+        refresh();
+        Alert.alert('Review unavailable', 'This visit or its review is no longer available to you.');
       } else if (!status || status === 408 || status === 409 || status >= 500) {
         setUncertain(true);
         setError('We could not confirm the save. Close and check your reviews before trying again.');

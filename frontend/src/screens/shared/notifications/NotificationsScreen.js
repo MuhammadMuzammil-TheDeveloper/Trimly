@@ -4,7 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import useNotificationStore from '../../../store/useNotificationStore';
-import { accountId, routeOrInbox, validId } from '../../../utils/noticeRoute';
+import { accountId, closesForms, isFeedbackAlert, isLoyaltyNotice, isReviewRequest, routeOrInbox, validId } from '../../../utils/noticeRoute';
+import { askToLeave } from '../../../utils/unsavedEdits';
 import navigationRef from '../../../navigation/navigationRef';
 import { serverNow } from '../../../utils/serverClock';
 import { request } from '../../../services/apiRequest';
@@ -102,6 +103,14 @@ const formatWhen = (value) => {
     return date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   }
   return date.toLocaleDateString('en-US', { day: 'numeric', month: 'short' });
+};
+
+const iconOf = (item) => {
+  if (item.type === 'BOOKING_CONFIRMED') return 'checkmark-circle-outline';
+  if (isLoyaltyNotice(item)) return 'gift-outline';
+  if (isReviewRequest(item)) return 'star-outline';
+  if (isFeedbackAlert(item)) return 'chatbubble-ellipses-outline';
+  return 'notifications-outline';
 };
 
 const NotificationsScreen = ({ navigation, route }) => {
@@ -275,6 +284,17 @@ const NotificationsScreen = ({ navigation, route }) => {
       return;
     }
     stopOwnerSearch();
+    const opening = closesForms(destination);
+    if (opening) {
+      // The screen that opens marks the notice itself. This inbox may be on another role's side.
+      askToLeave(() => {
+        // The session may have changed while a question was open.
+        const now = useAuthStore.getState().user;
+        const route = routeOrInbox(item, now?.roles, accountId(now));
+        if (closesForms(route) === opening) navigationRef.navigate(...route);
+      }, opening);
+      return;
+    }
     if (params.params?.appointment) {
       setDetail(null);
       setTarget(params.params.appointment);
@@ -286,7 +306,8 @@ const NotificationsScreen = ({ navigation, route }) => {
       else navigation.navigate('BookingRequestDetails', params.params);
       return;
     }
-    if (!item.isRead) markAsRead(item._id);
+    // A loyalty notice, review request or feedback alert that could not be verified stays unread.
+    if (!item.isRead && !isLoyaltyNotice(item) && !isReviewRequest(item) && !isFeedbackAlert(item)) markAsRead(item._id);
   };
 
   const renderNotification = ({ item }) => (
@@ -297,7 +318,7 @@ const NotificationsScreen = ({ navigation, route }) => {
     >
       <View style={[styles.icon, !item.isRead && styles.unreadIcon]}>
         <Ionicons
-          name={item.type === 'BOOKING_CONFIRMED' ? 'checkmark-circle-outline' : 'notifications-outline'}
+          name={iconOf(item)}
           size={21}
           color={item.isRead ? Colors.textMuted : Colors.primary}
         />

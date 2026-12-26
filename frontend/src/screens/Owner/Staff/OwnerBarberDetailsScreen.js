@@ -18,6 +18,7 @@ import {
   useRoute,
 } from '@react-navigation/native';
 import Colors from '../../../constants/Colors';
+import useSalonForm from '../../../hooks/useSalonForm';
 import { useStaffRead, useStaffScope, useStaffWrite } from './useOwnerStaff';
 import ownerStaffService from '../../../services/ownerStaffService';
 import { karachiDate } from '../../../utils/bookingUtils';
@@ -59,6 +60,12 @@ const OwnerBarberDetailsScreen = () => {
   const toggle = useStaffWrite(scope);
   const away = useStaffWrite(scope);
   const back = useStaffWrite(scope);
+  useSalonForm({
+    open: removing || leaveOpen,
+    dirty: (removing && !!reason) || (leaveOpen && !!(leaveFrom || leaveTo || leaveReason)),
+    busy: removal.busy || toggle.busy || away.busy || back.busy,
+    close: () => { setRemoving(false); setReason(''); setLeaveOpen(false); setLeaveFrom(''); setLeaveTo(''); setLeaveReason(''); },
+  });
   const { name = 'Barber', phone, email, stats = {}, schedule = [], branch, employmentHistory: history = [] } = barber || {};
   const openBookings = () => navigation.navigate('OwnerBarberBookings', {
     scope, barberProfileId, barberName: name, barberUserId: barber.userId,

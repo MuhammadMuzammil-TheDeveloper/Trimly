@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Text } from 'react-native';
 import { Button, Panel, Field, useAction, ui } from '../../components/shared/Panel';
+import useSalonForm from '../../hooks/useSalonForm';
 import useAuthStore from '../../store/useAuthStore';
 import api from '../../services/api';
 import SalonPicker from './SalonPicker';
@@ -48,6 +49,8 @@ function BreakLimits({ branchId, token, ready, onClose }) {
   const [saved, setSaved] = useState('');
   const action = useAction();
   const problem = policyProblem(daily.trim(), shortest.trim());
+
+  useSalonForm({ dirty: !!(daily || shortest) && !saved, busy: action.busy, close: onClose });
 
   const save = () => action.run(async () => {
     setSaved('');

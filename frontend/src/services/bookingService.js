@@ -8,6 +8,15 @@ const getAuthConfig = (token) => ({
 });
 
 // Normalize a single service ID or an array into an array.
+// Booking data counts only when the server says the read succeeded.
+const confirmed = (response) => {
+  const body = response.data;
+  if (body?.success !== true || !body.data || typeof body.data !== 'object' || Array.isArray(body.data)) {
+    throw new Error('Could not verify the booking details.');
+  }
+  return body.data;
+};
+
 const normalizeServiceIds = (serviceIds) => {
   const ids = Array.isArray(serviceIds) ? serviceIds : [serviceIds];
 
@@ -199,6 +208,13 @@ const bookingService = {
     return response.data.data;
   },
 
+  // Get one of the signed-in customer's bookings
+  getBooking: async (bookingId, token) => {
+    const response = await api.get(`/api/bookings/${bookingId}`, getAuthConfig(token));
+
+    return confirmed(response);
+  },
+
   // Get the current status of a booking
   getBookingStatus: async (bookingId, token) => {
     const response = await api.get(
@@ -226,7 +242,7 @@ const bookingService = {
       ...getAuthConfig(token),
     });
 
-    return response.data.data;
+    return confirmed(response);
   },
 
   // Customer cancellation. The preview calls change nothing.

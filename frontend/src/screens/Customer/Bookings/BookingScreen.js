@@ -1,5 +1,5 @@
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -14,8 +14,10 @@ import { Ionicons } from '@expo/vector-icons';
 import ReviewEditor from '../../../components/shared/ReviewEditor';
 import { ReviewPager } from '../../../components/shared/ReviewList';
 import { reviewAction } from '../../../services/reviewService';
+import { findVisit } from '../../../services/reviewRequest';
 import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
+import useNotificationStore from '../../../store/useNotificationStore';
 import bookingService from '../../../services/bookingService';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 
@@ -26,12 +28,35 @@ import { paymentOpen } from '../../../services/appointmentActions';
 import CancelBooking, { RefundNote } from './CancelBooking';
 import { cancellableStatus } from '../../../utils/cancellation';
 
-const BookingsScreen = () => {
+// Review requests already opened. A remounted screen must not open one again.
+const openedRequests = new WeakSet();
+
+// What the customer reads above the visit a review request named, by outcome of findVisit.
+const GONE = 'This visit is no longer available on your account.';
+const visitText = {
+  loading: 'Checking your visit...',
+  create: 'This is the visit you were asked to review.',
+  edit: 'You already reviewed this visit. You can still change your review.',
+  locked: 'You already reviewed this visit. It can no longer be changed.',
+  closed: 'Reviews close 14 days after a visit, so this one can no longer be reviewed.',
+  refused: 'This visit cannot be reviewed.',
+  notDone: 'This visit was not completed, so there is nothing to review.',
+  missing: GONE,
+  withheld: GONE,
+  unverified: 'We could not check whether this visit can be reviewed.',
+  failed: 'We could not open this visit. Check your connection and try again.',
+};
+const retryable = ['unverified', 'failed'];
+// Verified answers. A create request counts once its editor is on screen.
+const settled = ['edit', 'locked', 'closed', 'refused', 'notDone', 'missing'];
+const idOfRow = row => row?._id || row?.bookingId;
+
+const BookingsScreen = ({ route } = {}) => {
   const account = useAuthStore(state => accountId(state.user));
-  return <BookingList key={account} account={account} />;
+  return <BookingList key={account} account={account} route={route} />;
 };
 
-const BookingList = ({ account }) => {
+const BookingList = ({ account, route }) => {
   const token = useAuthStore((state) => state.token);
   const signedIn = !!token;
 
@@ -47,7 +72,92 @@ const BookingList = ({ account }) => {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(0);
 
+  // The visit a review request asked for: { notice, outcome, booking }.
+  const [asked, setAsked] = useState(null);
+  const search = useRef(0);
+  // Past pages being read or just read, by page. The list and the search for a visit share them.
+  const pastReads = useRef(new Map());
+  const forget = unwanted => pastReads.current.forEach((read, key) => {
+    if (unwanted(read)) pastReads.current.delete(key);
+  });
+
+  const dropRequest = useCallback(() => {
+    search.current++;
+    forget(read => read.done || !read.listed);
+    setAsked(null);
+  }, []);
+
+  const readPast = (wanted, token) => {
+    const known = pastReads.current.get(wanted);
+    if (known) return known.reply;
+    const read = { reply: bookingService.getPastBookings(token, wanted) };
+    const done = () => { read.done = true; };
+    read.reply.then(done, done);
+    pastReads.current.set(wanted, read);
+    return read.reply;
+  };
+
+  // Reads the visit again. Only the newest request may answer, and only for the same signed-in customer.
+  // booking is shown meanwhile, and kept if the check fails.
+  const checkVisit = async (notice, { open = false, booking = null } = {}) => {
+    const mine = ++search.current;
+    const allowed = () => {
+      const { token, user } = useAuthStore.getState();
+      return !!token && accountId(user) === account && !!user.roles?.includes('CUSTOMER');
+    };
+    const live = () => search.current === mine && allowed();
+    // A page that arrived before this check may be out of date. One still on its way is not.
+    forget(read => read.done);
+    setAsked({ notice, outcome: 'loading', booking });
+    let result;
+    try {
+      result = await findVisit(notice, readPast, live);
+    } catch {
+      result = { outcome: 'failed' };
+    }
+    if (search.current !== mine) return;
+    if (!allowed()) {
+      setAsked(null);
+      return;
+    }
+    setAsked({ notice, outcome: result.outcome,
+      booking: result.booking || (result.outcome === 'failed' ? booking : null) });
+    // A review the customer opened in the meantime stays as it is.
+    if (open && result.outcome === 'create') setTarget(current => current ?? { ...result.booking, requested: true });
+  };
+
+  const request = route?.params?.openReview === true ? route.params.reviewNotice : null;
+  useEffect(() => {
+    if (!request || openedRequests.has(request)) return;
+    openedRequests.add(request);
+    // Consumed here, so coming back to this tab does not open it again.
+    navigation.setParams({ focusBookingId: undefined, tab: undefined, openReview: undefined, reviewNotice: undefined });
+    if (request.account !== account || request.bookingId !== route.params.focusBookingId) return;
+    changeList('past');
+    checkVisit(request, { open: true });
+  }, [request, account]);
+
+  // Leaving the tab ends the request: a late answer must not open an editor over another screen.
+  useFocusEffect(useCallback(() => dropRequest, [dropRequest]));
+
+  const targetId = idOfRow(target);
+  useEffect(() => {
+    if (!asked) return;
+    const { notice, outcome } = asked;
+    if (settled.includes(outcome) || (outcome === 'create' && targetId === notice.bookingId)) {
+      useNotificationStore.getState().markOpened(notice);
+    }
+  }, [asked, targetId]);
+
+  // The list and the requested visit, without opening its editor again.
+  const askedId = asked?.notice.bookingId;
+  const refreshVisits = (booking = asked?.booking) => {
+    fetchBookings(true);
+    if (asked) checkVisit(asked.notice, { booking });
+  };
+
   const changeList = (tab, nextPage = 1) => {
+    dropRequest();
     if (tab === activeTab && nextPage === page) return;
     sequence.current++;
     setBookings([]);
@@ -71,6 +181,7 @@ const BookingList = ({ account }) => {
       return;
     }
 
+    forget(read => read.done && (isRefresh || read.listed));
     if (isRefresh) {
       setRefreshing(true);
     } else {
@@ -78,18 +189,17 @@ const BookingList = ({ account }) => {
     }
 
     try {
-      const response =
-        activeTab === 'upcoming'
-          ? await bookingService.getUpcomingBookings(token)
-          : await bookingService.getPastBookings(token, page);
+      const reply = activeTab === 'upcoming' ? bookingService.getUpcomingBookings(token) : readPast(page, token);
+      if (activeTab === 'past') pastReads.current.get(page).listed = true;
+      const response = await reply;
 
-      const bookingList = Array.isArray(response)
+      const bookingList = (Array.isArray(response)
         ? response
         : Array.isArray(response?.bookings)
           ? response.bookings
           : Array.isArray(response?.data?.bookings)
             ? response.data.bookings
-            : [];
+            : []).filter(row => row && typeof row === 'object' && !Array.isArray(row));
 
       if (!current()) return;
       if (activeTab === 'past') {
@@ -106,7 +216,9 @@ const BookingList = ({ account }) => {
         // While the editor is open, a refresh can reveal an edit from another device.
         setTarget(open => {
           if (!open) return null;
-          const latest = bookingList.find(row => (row._id || row.bookingId) === (open._id || open.bookingId));
+          const latest = bookingList.find(row => idOfRow(row) === idOfRow(open));
+          // A requested visit was read on its own and may be on another page.
+          if (!latest && open.requested) return open;
           return latest && reviewAction(latest) === reviewAction(open) &&
             latest.review?._id === open.review?._id &&
             latest.review?.updatedAt === open.review?.updatedAt ? open : { ...open, changed: true };
@@ -273,16 +385,17 @@ const BookingList = ({ account }) => {
     };
   };
 
+  const withReview = (row, review) => ({ ...row, review, canReview: false, canEditReview: review.canEdit === true });
+
   const onSaved = review => {
     setTarget(null);
-    setBookings(rows => rows.map(row => (row._id || row.bookingId) === review.bookingId
-      ? { ...row, review, canReview: false, canEditReview: review.canEdit === true }
-      : row));
-    fetchBookings(true);
+    setBookings(rows => rows.map(row => (idOfRow(row) === review.bookingId ? withReview(row, review) : row)));
+    if (review.bookingId === askedId && asked.booking) refreshVisits(withReview(asked.booking, review));
+    else fetchBookings(true);
   };
 
   // RENDER INDIVIDUAL BOOKING CARD
-  const renderBookingCard = (booking) => {
+  const renderBookingCard = (booking, outcome) => {
     const salon =
       booking.branchId && typeof booking.branchId === 'object'
         ? booking.branchId
@@ -309,8 +422,10 @@ const BookingList = ({ account }) => {
     const bookingDate = booking.bookingDate || booking.date;
     const bookingId = booking._id || booking.bookingId;
 
-    const action = reviewAction(booking);
-    const saved = booking.review && booking.review.bookingId === bookingId && !booking.review.deletedAt &&
+    // The requested visit offers a review only after its own check.
+    const unchecked = !!outcome && !['create', 'edit'].includes(outcome);
+    const action = unchecked ? null : reviewAction(booking);
+    const saved = outcome !== 'unverified' && booking.review && booking.review.bookingId === bookingId && !booking.review.deletedAt &&
       Number.isInteger(booking.review.rating) && booking.review.rating >= 1 && booking.review.rating <= 5 &&
       (booking.review.comment == null || typeof booking.review.comment === 'string') ? booking.review : null;
 
@@ -334,6 +449,7 @@ const BookingList = ({ account }) => {
         style={[
           styles.bookingCard,
           isExpired && styles.expiredBookingCard,
+          !!outcome && styles.requestedCard,
         ]}
       >
         {/* CARD TOP */}
@@ -649,13 +765,14 @@ const BookingList = ({ account }) => {
               </View>
             )}
             {action ? (
-              <TouchableOpacity style={styles.reviewButton} onPress={() => setTarget(booking)}>
+              <TouchableOpacity style={styles.reviewButton}
+                onPress={() => setTarget(outcome ? { ...booking, requested: true } : booking)}>
                 <Ionicons name="star-outline" size={17} color={Colors.background} />
                 <Text style={styles.reviewButtonText}>
                   {action === 'edit' ? 'Edit review' : 'Write review'}
                 </Text>
               </TouchableOpacity>
-            ) : !saved && (
+            ) : !saved && !outcome && (
               <Text style={styles.reviewComment}>Review unavailable for this visit.</Text>
             )}
           </View>
@@ -663,6 +780,27 @@ const BookingList = ({ account }) => {
       </View>
     );
   };
+
+  // The visit a review request asked for, above the rest of the list.
+  const renderRequest = () => (
+    <View style={styles.request}>
+      <View style={styles.requestHead} accessibilityLiveRegion="polite">
+        {asked.outcome === 'loading'
+          ? <ActivityIndicator size="small" color={Colors.secondary} />
+          : <Ionicons name={retryable.includes(asked.outcome) ? 'alert-circle-outline' : 'star-outline'}
+              size={20} color={Colors.secondary} />}
+        <Text style={styles.requestText}>{visitText[asked.outcome]}</Text>
+      </View>
+      {retryable.includes(asked.outcome) && (
+        <TouchableOpacity style={styles.requestRetry} accessibilityRole="button"
+          onPress={() => checkVisit(asked.notice, { open: true, booking: asked.booking })}>
+          <Text style={styles.retryText}>Try again</Text>
+        </TouchableOpacity>
+      )}
+      {!!asked.booking && renderBookingCard(asked.booking, asked.outcome)}
+    </View>
+  );
+  const rows = asked ? bookings.filter(row => idOfRow(row) !== askedId) : bookings;
 
   // MAIN SCREEN
   return (
@@ -679,7 +817,7 @@ const BookingList = ({ account }) => {
 
         <TouchableOpacity
           style={styles.refreshButton}
-          onPress={() => fetchBookings(true)}
+          onPress={() => refreshVisits()}
           disabled={loading || refreshing}
         >
           <Ionicons
@@ -731,7 +869,7 @@ const BookingList = ({ account }) => {
         <QueueCard token={token} refreshing={refreshing} refreshBookings={() => fetchBookings(true)} />
       )}
       {/* BOOKINGS LIST */}
-      {loading ? (
+      {loading && !asked ? (
         <View style={styles.centerState}>
           <ActivityIndicator
             size="large"
@@ -742,7 +880,7 @@ const BookingList = ({ account }) => {
             Loading your bookings...
           </Text>
         </View>
-      ) : error ? (
+      ) : error && !asked ? (
         <View style={styles.centerState}>
           <Ionicons
             name="alert-circle-outline"
@@ -767,20 +905,26 @@ const BookingList = ({ account }) => {
         </View>
       ) : (
         <ScrollView
+          // A new request starts at the top, where its visit is.
+          key={asked?.notice.notificationId ?? 'list'}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={() => fetchBookings(true)}
+              onRefresh={() => refreshVisits()}
               tintColor={Colors.secondary}
             />
           }
         >
-          {bookings.length > 0 ? (
-
-            bookings.map(renderBookingCard)
-          ) : (
+          {!!asked && renderRequest()}
+          {asked && loading ? (
+            <ActivityIndicator color={Colors.secondary} />
+          ) : asked && error ? (
+            <Text style={styles.requestText}>{error}</Text>
+          ) : rows.length > 0 ? (
+            rows.map(row => renderBookingCard(row))
+          ) : !asked && (
             <View style={styles.emptyState}>
               <View style={styles.emptyIcon}>
                 <Ionicons
@@ -811,7 +955,8 @@ const BookingList = ({ account }) => {
 
       {!!target && !!token && (
         <ReviewEditor account={account} booking={target} review={target.review}
-          close={() => setTarget(null)} refresh={() => fetchBookings(true)} saved={onSaved} />
+          close={() => setTarget(null)} saved={onSaved}
+          refresh={() => (targetId === askedId ? refreshVisits(null) : fetchBookings(true))} />
       )}
     </View>
   );
@@ -895,6 +1040,14 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     borderWidth: 1,
     borderColor: Colors.border,
+  },
+  requestedCard: { borderColor: Colors.secondary, borderWidth: 2 },
+  request: { marginBottom: 8 },
+  requestHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12 },
+  requestText: { flex: 1, fontSize: 14, lineHeight: 20, color: Colors.primary },
+  requestRetry: {
+    alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center', paddingHorizontal: 20, marginBottom: 14,
+    borderRadius: 10, backgroundColor: Colors.primary,
   },
   expiredBookingCard: {
     backgroundColor: '#F0EFEC',

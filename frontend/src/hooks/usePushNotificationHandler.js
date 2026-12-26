@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import * as Notifications from 'expo-notifications';
 
-import { accountId, roleRoots, routeOrInbox } from '../utils/noticeRoute';
+import { accountId, closesForms, roleRoots, routeOrInbox } from '../utils/noticeRoute';
+import { askToLeave } from '../utils/unsavedEdits';
 import navigationRef from '../navigation/navigationRef';
 import pushNotificationService from '../services/pushNotificationService';
 import useAuthStore from '../store/useAuthStore';
@@ -76,6 +77,17 @@ const usePushNotificationHandler = (ownerDenied = false) => {
         return;
       }
       if (!navigationRef.isReady() || !navigationRef.getRootState()?.routeNames?.includes(route[0])) return;
+      // Asked once per tap. It waits for a yes, so logout or another account still drops it.
+      const opening = closesForms(route);
+      const ask = () => {
+        if (tap.asked) return;
+        tap.asked = true;
+        askToLeave(() => {
+          if (pending.current !== tap) return;
+          tap.mayLeave = true;
+          flush();
+        }, opening);
+      };
       if (route[0] === 'Owner') {
         const owner = navigationRef.getRootState().routes?.find(item => item.name === 'Owner');
         const screens = owner?.state?.routeNames;
@@ -84,6 +96,9 @@ const usePushNotificationHandler = (ownerDenied = false) => {
             // Registration only, or refused: the owner gate decides what is shown.
             pending.current = null;
             navigationRef.navigate('Owner');
+          } else if (!owner && opening && !tap.mayLeave) {
+            // Opening the owner side already leaves the customer or barber screen.
+            ask();
           } else if (!owner && !tap.ownerOpened) {
             tap.ownerOpened = true;
             navigationRef.navigate('Owner');
@@ -91,6 +106,10 @@ const usePushNotificationHandler = (ownerDenied = false) => {
           // Otherwise the gate is still deciding. Its stack emits 'state' when it mounts.
           return;
         }
+      }
+      if (opening && !tap.mayLeave) {
+        ask();
+        return;
       }
       pending.current = null;
       navigationRef.navigate(...route);

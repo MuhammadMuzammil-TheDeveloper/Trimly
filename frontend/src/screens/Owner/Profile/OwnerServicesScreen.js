@@ -23,6 +23,7 @@ import useAuthStore from '../../../store/useAuthStore';
 import ownerService from '../../../services/ownerService';
 
 import PriceHistory from './PriceHistory';
+import useSalonForm from '../../../hooks/useSalonForm';
 import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonStore';
 import { accountOf } from '../../../utils/bookingUtils';
 import { messageOf } from '../../../utils/responseUtils';
@@ -346,6 +347,15 @@ function ServiceMenu({ account, salonId, navigation }) {
     setEditPriceError('');
     return saveChange(true);
   };
+
+  useSalonForm({
+    open: modalVisible || editPriceVisible || !!history,
+    dirty: (modalVisible && (!!(serviceName || servicePrice || serviceDuration) ||
+      serviceCategory !== (serviceCategories[0]?._id || ''))) ||
+      (editPriceVisible && editPrice !== String(editingService?.price ?? editingService?.basePrice ?? '')),
+    busy: submitting || updatingPrice || !!removingDiscount,
+    close: () => { closeModal(); closePriceEditor(); setHistory(null); },
+  });
 
   const saveDisabled = updatingPrice || Number(editPrice) === editingService?.price;
   // If the categories could not be read, adding waits: the owner must not file a service blindly.

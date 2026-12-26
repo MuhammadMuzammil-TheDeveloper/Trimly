@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -21,6 +21,7 @@ import * as ImagePicker from 'expo-image-picker';
 import useAuthStore from '../../../store/useAuthStore';
 import customerProfileService from '../../../services/customerProfileService';
 import Colors from '../../../constants/Colors';
+import { holdEdits } from '../../../utils/unsavedEdits';
 
 const EditCustomerProfileScreen = ({ navigation }) => {
   const { user, token, updateUser } = useAuthStore();
@@ -31,6 +32,27 @@ const EditCustomerProfileScreen = ({ navigation }) => {
   const [focused, setFocused] = useState(null);
   const [loading, setLoading] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
+
+  const unsaved = name.trim() !== (user?.name || '').trim() ||
+    phone.trim() !== (user?.phone || '').trim();
+  useEffect(() => {
+    if (!unsaved) return undefined;
+    return holdEdits(leave => Alert.alert(
+      'Your profile changes are not saved',
+      'Opening Rewards closes this form. If you keep editing, the notice stays in your inbox.',
+      [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Open Rewards', style: 'destructive', onPress: leave },
+      ]
+    ));
+  }, [unsaved]);
+
+  // The form can be left while a save is still on its way.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
 
   const initials = (user?.name || 'U')
     .trim()
@@ -161,7 +183,7 @@ const EditCustomerProfileScreen = ({ navigation }) => {
       updateUser(updatedProfile);
 
       Alert.alert('Success', 'Your profile has been updated.');
-      navigation.goBack();
+      if (open.current) navigation.goBack();
     } catch (error) {
       Alert.alert(
         'Update Failed',

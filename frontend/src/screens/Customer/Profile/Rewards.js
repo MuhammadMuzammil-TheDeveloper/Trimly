@@ -23,7 +23,7 @@ function ReadState({ result, label }) {
   );
 }
 
-export default function Rewards({ account, summary, close }) {
+export default function Rewards({ account, summary, close, noticeOrder }) {
   const [page, change] = useState(1);
   const history = useLoyalty(account, page);
   const balance = summary.data;
@@ -32,6 +32,12 @@ export default function Rewards({ account, summary, close }) {
   useEffect(() => {
     if (page > last) change(last);
   }, [page, last]);
+  // A loyalty notice opened while this is already showing starts again at the newest entry.
+  useEffect(() => {
+    if (!noticeOrder) return;
+    if (page === 1) history.refreshAfter(noticeOrder);
+    else change(1);
+  }, [noticeOrder]);
 
   const refresh = () => {
     summary.reload();

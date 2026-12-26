@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRoute } from '@react-navigation/native';
 
 import Colors from '../../../constants/Colors';
+import useSalonForm from '../../../hooks/useSalonForm';
 import { useStaffScope, useStaffRead, useStaffWrite } from './useOwnerStaff';
 import staff, { scheduleEditing, staffDate } from '../../../services/ownerStaffService';
 
@@ -47,6 +48,7 @@ const BarberScheduleModal = ({ navigation }) => {
   const [draft, setSchedule] = useState(null);
   const action = useStaffWrite(scope);
   const actionLoading = action.busy;
+  useSalonForm({ open: !!draft, dirty: true, busy: action.busy, close: () => navigation.goBack() });
   const schedule = draft || (scheduleEditing ? createEmptySchedule().map(day => ({
     ...day, ...data?.find(row => row.dayOfWeek === day.dayOfWeek),
   })) : (data || []));

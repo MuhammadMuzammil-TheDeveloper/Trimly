@@ -3,6 +3,7 @@ import { create } from 'zustand';
 
 import useAuthStore from './useAuthStore';
 import notificationService from '../services/notificationService';
+import { accountId, opensOwnerReviews, routeForNotice } from '../utils/noticeRoute';
 
 const account = state => state.isAuthenticated && (state.user?._id || state.user?.id);
 let session = 0;
@@ -10,6 +11,17 @@ let feed = 0;
 let badge = 0;
 let change = 0;
 const pending = new Set();
+// Several alerts can share a salon or a booking, and an aggregate has neither booking nor review. The stored row goes
+// through the same checks as a tap, with the roles held now: every copy of an ID, the account and the role must
+// agree. Then it has to name exactly what was opened, where missing only matches missing.
+const sameAlert = (row, notice) => {
+  const { user } = useAuthStore.getState();
+  const route = routeForNotice(row, user?.roles, accountId(user));
+  if (!opensOwnerReviews(route)) return false;
+  const { feedbackAlert, ...ids } = route[1].params;
+  const stored = { ...feedbackAlert, ...ids };
+  return ['alertId', 'branchId', 'reviewId', 'bookingId', 'notificationId', 'account'].every(key => stored[key] === notice[key]);
+};
 const time = row => Date.parse(row.sentAt || row.createdAt) || 0;
 function mergePage(first, next) {
   const items = new Map();
@@ -226,6 +238,23 @@ const useNotificationStore = create((set, get) => ({
         get().fetchUnreadCount();
       }
     }
+  },
+
+  // For a notice opened outside the inbox, whose row may not be loaded yet. Only the exact
+  // notice that was opened is marked, never a later delivery that reused its id.
+  markOpened: async (notice) => {
+    const find = () => get().notifications.find((item) => item._id === notice.notificationId);
+    if (!find()) await get().fetchNotifications(1, false);
+    const row = find();
+    if (!row || row.userId !== notice.account || notice.account !== account(useAuthStore.getState()) ||
+        row.type !== notice.type || (notice.type === 'REVIEW_NEGATIVE' ? !sameAlert(row, notice)
+          : (row.bookingId?._id || row.bookingId) !== notice.bookingId) ||
+        (notice.branchId && row.data?.branchId !== notice.branchId) ||
+        // A missing or unreadable time is NaN, which equals nothing.
+        Date.parse(row.sentAt) !== Date.parse(notice.sentAt)) {
+      return { success: false };
+    }
+    return get().markAsRead(row._id);
   },
 
   // PATCH /api/notifications/read-all

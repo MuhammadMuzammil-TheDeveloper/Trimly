@@ -15,6 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 
 import Colors from '../../../constants/Colors';
+import useSalonForm from '../../../hooks/useSalonForm';
 import staff from '../../../services/ownerStaffService';
 import { useStaffScope, useStaffWrite } from './useOwnerStaff';
 
@@ -24,6 +25,7 @@ const AddBarberModal = ({ route }) => {
   const [phoneNumber, setPhoneNumber] = useState('');
   const { busy, error, uncertain, prepare, clearError } = useStaffWrite(scope);
   const actionLoading = busy || !scope || uncertain;
+  useSalonForm({ open: !!phoneNumber.trim(), dirty: true, busy, close: () => navigation.goBack() });
   const handleAddBarber = () => prepare(
     () => staff.addBarber(scope, phoneNumber),
     () => {
