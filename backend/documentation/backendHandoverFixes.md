@@ -187,3 +187,7 @@ Accept first claims the suggestion with one conditional update (`PENDING` to `AC
 - There is no maximum number of discounts and no overlap check (highest wins).
 - The discount list is filtered and paged in memory per salon.
 - Tests: `serviceDiscounts.test.js` (17 tests). Full suite: 28 suites, 398 tests.
+
+## Push delivery receipts (26 Dec 2026)
+
+Expo answers a push in two steps: a **ticket** at once ("accepted") and a **receipt** later (the real result). A wrong Firebase (FCM V1) key, a removed device or a rate limit appears only in the receipt. `expoPushService.js` now keeps the ticket ids and, after `PUSH_RECEIPT_DELAY_MS` (default 120000 = 2 minutes, 0 turns it off), reads the receipts and logs every failure as `Expo push receipt error: <code> - <message>` (for example `InvalidCredentials`). A `DeviceNotRegistered` receipt removes that token. Ticket errors now log their message too, and a user with no device token logs `Push skipped: user <id> has no device token`. The check never throws and never changes the notification. The timer lives in memory, so a restart inside the 2 minutes skips that check. Tests: `tests/unit/pushReceipts.test.js`.
