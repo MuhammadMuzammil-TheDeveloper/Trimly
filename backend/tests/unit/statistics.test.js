@@ -114,6 +114,29 @@ describe("statistics service", () => {
     expect(year.revenueTrend.reduce((a, b) => a + b.revenue, 0)).toBe(1500);
   });
 
+  it("keeps year totals equal to the 12 month bars and echoes the salon", async () => {
+    const [y, m] = new Date(Date.now() + 5 * 3600e3).toISOString().split("-").map(Number);
+    const noonUtc = (year, month, day) => new Date(Date.UTC(year, month, day, 7));
+    const at = (bookingDate, totalAmount) => ({
+      customerId: ids.customer, barberId: ids.barberUser, branchId: ids.branch,
+      statusId: ids.statuses.COMPLETED, bookingDate, startTime: "10:00", endTime: "10:30",
+      totalAmount, services: [], deletedAt: null,
+    });
+    await Booking.collection.insertMany([
+      at(noonUtc(y, m - 12, 1), 200), // first day of the oldest month: counted
+      at(noonUtc(y, m - 12, 0), 900), // the day before it: not counted
+      at(new Date(Date.now() + 24 * 3600e3), 5000), // completed "tomorrow": never revenue
+    ]);
+
+    const stats = await getSalonStatistics(ids.owner, ids.branch, "year");
+    const sum = (key) => stats.revenueTrend.reduce((a, b) => a + b[key], 0);
+
+    expect(stats.summary.totalRevenue).toBe(1700);
+    expect(sum("revenue")).toBe(stats.summary.totalRevenue);
+    expect(sum("appointments")).toBe(stats.summary.completedAppointments);
+    expect(stats.branchId).toBe(String(ids.branch));
+  });
+
   it("throws PROFILE_NOT_FOUND for unknown barber", async () => {
     await expect(getBarberStatistics(oid(), "week")).rejects.toThrow(
       "PROFILE_NOT_FOUND",
