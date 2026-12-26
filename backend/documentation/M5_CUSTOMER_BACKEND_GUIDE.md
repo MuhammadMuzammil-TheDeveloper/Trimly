@@ -403,6 +403,7 @@ Errors: 400 invalid ID, 404 `Barber not found`.
   "peakHours": [], "topServices": [], "topBarbers": [],
   "rating": { "average": 4, "count": 1 } } }
 ```
+- Owner endpoints also return `data.branchId`. Revenue and completed visits stop at today (PKT), like the bars; other counts include tomorrow. `year` starts on the 1st of the month 11 months back, so the totals equal the 12 bars.
 - Item shapes: `peakHours` `{label, appointments}`, `topServices` `{name, appointments, revenue}`, `topBarbers` `{id, name, appointments, revenue}`.
 - `topBarbers` appears only on the salon endpoint. The owner-barber endpoint adds `barber: {_id, name}`.
 - `revenueTrend` has 7 entries for week, 4 for month, 12 for year.

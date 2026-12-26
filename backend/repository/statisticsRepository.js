@@ -11,6 +11,7 @@ export const aggregateBookingStatistics = async ({
   filter,
   from,
   to,
+  completedTo = to,
   completedStatusId,
 }) => {
   const match = {
@@ -20,7 +21,7 @@ export const aggregateBookingStatistics = async ({
   };
 
   const completedMatch = completedStatusId
-    ? { $match: { statusId: completedStatusId } }
+    ? { $match: { statusId: completedStatusId, bookingDate: { $lte: completedTo } } }
     : { $match: { _id: null } };
 
   const [result] = await Booking.aggregate([
@@ -34,6 +35,7 @@ export const aggregateBookingStatistics = async ({
             $group: {
               _id: null,
               revenue: { $sum: "$totalAmount" },
+              appointments: { $sum: 1 },
               customers: { $addToSet: "$customerId" },
             },
           },
