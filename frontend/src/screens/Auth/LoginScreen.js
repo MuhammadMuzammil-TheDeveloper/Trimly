@@ -1,3 +1,5 @@
+import { ui } from '../../theme/luxury';
+import { authColors as COLORS } from '../../theme/auth';
 import React, { useState } from 'react';
 import {
   View,
@@ -15,20 +17,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 import useAuthStore from '../../store/useAuthStore';
-
-const COLORS = {
-  background: '#F5F3ED',
-  dark: '#181614',
-  darkSecondary: '#25211D',
-  gold: '#E5C583',
-  goldDark: '#B99A5B',
-  white: '#FFFFFF',
-  text: '#24211D',
-  textSecondary: '#77716A',
-  muted: '#A39D94',
-  border: '#E9E5DC',
-  error: '#C34F4F',
-};
 
 const LoginScreen = ({ navigation }) => {
   const [identifier, setIdentifier] = useState('');
@@ -238,7 +226,7 @@ const LoginScreen = ({ navigation }) => {
                 <Ionicons
                   name="arrow-forward"
                   size={19}
-                  color={COLORS.dark}
+                  color={ui.c.onAction}
                 />
               )}
             </TouchableOpacity>
@@ -292,15 +280,7 @@ const styles = StyleSheet.create({
   },
 
   // Header
-  hero: {
-    backgroundColor: COLORS.dark,
-    paddingHorizontal: 25,
-    paddingTop: 12,
-    paddingBottom: 48,
-    borderBottomLeftRadius: 30,
-    borderBottomRightRadius: 30,
-    overflow: 'hidden',
-  },
+  hero: { paddingHorizontal: 25, paddingTop: 12, paddingBottom: 48, overflow: 'hidden', ...ui.hero },
 
   backButton: {
     width: 42,
@@ -442,16 +422,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
 
-  inputContainer: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FCFBF8',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingHorizontal: 15,
-  },
+  inputContainer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, ...ui.field },
 
   input: {
     flex: 1,
@@ -495,25 +466,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  loginButton: {
-    minHeight: 56,
-    backgroundColor: COLORS.gold,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
+  loginButton: { flexDirection: 'row', gap: 12, ...ui.action },
 
   disabledButton: {
     opacity: 0.6,
   },
 
-  loginButtonText: {
-    color: COLORS.dark,
-    fontSize: 15,
-    fontWeight: '700',
-  },
+  loginButtonText: ui.actionText,
 
   registerContainer: {
     flexDirection: 'row',

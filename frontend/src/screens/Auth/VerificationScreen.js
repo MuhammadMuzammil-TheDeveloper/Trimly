@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 import React, { useState } from 'react';
 import {
   View,
@@ -11,7 +12,7 @@ import {
 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import useAuthStore from '../../store/useAuthStore';
-import { getConfirmation,clearConfirmation,} from '../../services/firebase'; 
+import { getConfirmation,clearConfirmation,} from '../../services/firebase';
 
 const VerificationScreen = ({ route, navigation }) => {
 const { registrationData } = route.params;
@@ -113,51 +114,27 @@ const confirmation = getConfirmation();
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F5F2ED',
-  },
+  container: { flex: 1, ...ui.canvas },
   content: {
     flex: 1,
     justifyContent: 'center',
     paddingHorizontal: 25,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: '#222222',
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  subtitle: {
-    fontSize: 15,
-    color: '#777777',
-    textAlign: 'center',
-    lineHeight: 23,
-    marginBottom: 35,
-  },
+  title: { textAlign: 'center', marginBottom: 12, ...ui.heading },
+  subtitle: { fontSize: 15, textAlign: 'center', lineHeight: 23, marginBottom: 35, color: ui.c.onCardMuted },
   otpInput: {
     height: 60,
     borderWidth: 1,
-    borderColor: '#D8D0C5',
-    borderRadius: 12,
     backgroundColor: '#FFFFFF',
     fontSize: 24,
     letterSpacing: 10,
     marginBottom: 25,
+    borderColor: ui.c.cardDivider,
+    color: ui.c.onCard,
+    borderRadius: ui.radius.md,
   },
-  button: {
-    height: 55,
-    backgroundColor: '#C18D4E',
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
+  button: { height: 55, ...ui.action },
+  buttonText: ui.actionText,
   backText: {
     textAlign: 'center',
     color: '#777777',
