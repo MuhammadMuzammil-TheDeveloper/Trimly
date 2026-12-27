@@ -443,7 +443,7 @@ const ExploreScreen = ({ navigation }) => {
       </MapSheet>
 
       <View style={styles.top} pointerEvents="box-none" onLayout={measure('top')}>
-        <ScreenHeader actions={
+        <ScreenHeader title="Explore" actions={
           <View style={styles.actions}>
             <RoundButton icon="heart-outline" label="Your favourites" style={styles.headerAction}
               color={colors.onChrome} onPress={() => navigation.navigate('Favorites')} />
@@ -462,7 +462,7 @@ const ExploreScreen = ({ navigation }) => {
             {FILTERS.map(filter => {
               const on = filter.mode === (entering === 'area' ? 'area' : mode);
               return (
-                <Pressable key={filter.mode} style={[styles.filter, on && styles.filterOn]} onPress={() => onFilter(filter.mode)}
+                <Pressable key={filter.mode} style={({ pressed }) => [styles.filter, on && styles.filterOn, pressed && styles.pressed]} onPress={() => onFilter(filter.mode)}
                   accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 3, bottom: 3 }}>
                   <Ionicons name={filter.icon} size={15} color={on ? colors.onSelected : colors.onChrome} />
                   <Text style={[styles.filterText, on && styles.filterTextOn]} maxFontSizeMultiplier={1.3}>{filter.label}</Text>
@@ -486,7 +486,7 @@ function makeStyles({ colors, typography, shadows, radius, minTouchSize }) {
     map: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
     top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, elevation: 20 },
     actions: { flexDirection: 'row' },
-    headerAction: { backgroundColor: colors.chrome },
+    headerAction: { backgroundColor: 'transparent' },
     filters: { gap: 8 },
     filter: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 42, paddingHorizontal: 12,
       borderRadius: radius.pill, backgroundColor: colors.chrome, borderWidth: 1, borderColor: colors.outline },

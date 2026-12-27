@@ -80,8 +80,8 @@ export const themes = {
     ...foundation,
     colors: {
       ...shared,
-      background: '#F0EAE2', text: ink, textMuted: slate,
-      surface: '#FFFFFF', onSurface: ink, onSurfaceMuted: slate,
+      background: foundation.luxury.canvas, text: ink, textMuted: slate,
+      surface: foundation.luxury.paper, onSurface: ink, onSurfaceMuted: slate,
       outline: '#817870', danger: '#942D20',
     },
   },

@@ -193,7 +193,7 @@ const BookingList = ({ account, route }) => {
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" backgroundColor={colors.chrome} />
-      <ScreenHeader title="My bookings" actions={
+      <ScreenHeader title="Bookings" actions={
         <View style={styles.headerActions}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Refresh bookings"
             style={styles.icon} onPress={() => refreshVisits()} disabled={loading || refreshing}>

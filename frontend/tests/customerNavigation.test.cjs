@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { hookRuntime, loader, native, zustand, all, deferred, tick } = require('./support/ui.cjs');
 
-function setup() {
+function setup(definitions) {
   const { react, mount } = hookRuntime();
   const setting = deferred();
   let listener;
@@ -31,7 +31,9 @@ function setup() {
       inboxOptions: unread => ({ tabBarBadge: unread }) },
   });
   const root = load('navigation/CustomerTabNavigator').default();
-  const tabs = mount(all(root, 'Screen')[0].props.component);
+  const useGlassTabs = load('navigation/useGlassTabs').default;
+  const tabs = definitions ? mount(() => ({ props: { screenOptions: useGlassTabs(definitions) } }))
+    : mount(all(root, 'Screen')[0].props.component);
   const options = (name = 'Explore', child) => tabs.render().props.screenOptions({ route: { name, child } });
   return { tabs, options, setting, change: value => listener(value), listening: () => !!listener };
 }
@@ -105,4 +107,26 @@ test('the highlight tracks each destination, interrupts glides and snaps for red
   assert.deepEqual(calls, [['snap', 3], ['move', 1, true], ['stop'], ['move', 2, true], ['stop'], ['snap', 0]]);
   assert.equal(offset(), 0);
   view.unmount();
+});
+
+test('three owner and five barber destinations share ivory navigation and keep their own slots', () => {
+  for (const routes of [
+    { Hub: 'grid', Profile: 'person', Staff: 'people' },
+    { Dashboard: { icon: 'grid' }, Appointments: { icon: 'calendar' }, Schedule: { icon: 'time' },
+      Profile: { icon: 'person' }, Inbox: { icon: 'chatbubble' } },
+  ]) {
+    const h = setup(routes);
+    Object.keys(routes).forEach((name, index) => {
+      const options = h.options(name);
+      const glass = options.tabBarBackground().props;
+      assert.equal(glass.count, Object.keys(routes).length);
+      assert.equal(glass.index, index);
+      assert.equal(options.tabBarStyle.backgroundColor, '#F5F0E8');
+      const icon = options.tabBarIcon({ focused: true }).props;
+      assert.equal(icon.name, routes[name].icon || routes[name]);
+      assert.equal(icon.sliding, true);
+    });
+    if (routes.Inbox) assert.equal(h.options('Inbox', 'ChatScreen').tabBarStyle.display, 'none');
+    h.tabs.unmount();
+  }
 });

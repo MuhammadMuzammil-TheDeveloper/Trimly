@@ -125,10 +125,10 @@ export default function BookingTicket({ booking, card, featured, highlighted, ph
   );
 }
 
-function styles({ colors: c, typography: t, radius: r, spacing: p, shadows }) {
+function styles({ colors: c, typography: t, radius: r, spacing: p, shadows, luxury }) {
   return {
     highlighted: { borderWidth: 2, borderColor: c.goldOnCard },
-    ticket: { backgroundColor: c.card, borderRadius: r.card, overflow: 'hidden' },
+    ticket: { ...luxury.raised, borderWidth: 1, borderColor: luxury.gold, backgroundColor: c.card, borderRadius: r.card, overflow: 'hidden' },
     cover: { backgroundColor: c.chrome, justifyContent: 'space-between', gap: p.md },
     withPhoto: { minHeight: 194 },
     image: { position: 'absolute', width: '100%', height: '100%' },

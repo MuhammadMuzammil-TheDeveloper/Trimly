@@ -58,7 +58,7 @@ test('search keeps the query across theme changes and clears through the screen'
     onChangeText: value => { props.value = value; } };
   const search = view('SearchField', props);
   const before = search.render();
-  setTheme('light');
+  setTheme('graphite');
   const after = search.render();
   assert.notEqual(after.props.style.backgroundColor, before.props.style.backgroundColor);
   const input = all(after, 'TextInput')[0];
@@ -76,7 +76,7 @@ test('header respects the safe area once and exposes title and actions', () => {
   const tree = header.render();
   assert.equal(tree.props.style[1].paddingTop, tree.props.style[0].paddingTop + 32);
   assert.equal(all(tree, 'Text')[1].props.accessibilityRole, 'header');
-  assert.match(text(tree), /Notifications Inbox/);
+  assert.match(text(tree), /trimly Inbox Notifications/);
   props.insetTop = false;
   assert.equal(header.render().props.style[1], false);
 });

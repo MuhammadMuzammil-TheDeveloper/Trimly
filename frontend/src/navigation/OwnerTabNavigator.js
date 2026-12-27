@@ -2,10 +2,8 @@ import NotificationsScreen from '../screens/shared/notifications/NotificationsSc
 import React from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import useGlassTabs from './useGlassTabs';
 
-import Colors from '../constants/Colors';
 import { supports } from '../utils/featureFlags';
 
 // Salon registration (salonOnboarding flag)
@@ -44,33 +42,12 @@ const Stack = createNativeStackNavigator();
 const ICONS = { Hub: 'grid', Profile: 'person', Staff: 'people' };
 
 const OwnerTabs = () => {
-  const insets = useSafeAreaInsets();
+  const options = useGlassTabs(ICONS);
 
   return (
     <Tab.Navigator
       initialRouteName="Hub"
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarActiveTintColor: Colors.accent,
-        tabBarInactiveTintColor: Colors.textMuted,
-        tabBarStyle: {
-          backgroundColor: Colors.primary,
-          borderTopColor: Colors.borderDark,
-          height: 64 + insets.bottom,
-          paddingTop: 6,
-          paddingBottom: insets.bottom + 6,
-        },
-        tabBarLabelPosition: 'below-icon',
-        tabBarAllowFontScaling: false,
-        tabBarLabelStyle: { fontSize: 11, lineHeight: 15, fontWeight: '600' },
-        tabBarIcon: ({ color, focused }) => (
-          <Ionicons
-            name={focused ? ICONS[route.name] : `${ICONS[route.name]}-outline`}
-            size={22}
-            color={color}
-          />
-        ),
-      })}
+      screenOptions={options}
     >
       <Tab.Screen name="Hub" component={OwnerHubScreen} />
       <Tab.Screen name="Profile" component={OwnerProfileScreen} />

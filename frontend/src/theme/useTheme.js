@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { themes } from './themes';
 
 // Session-only. Existing screens can keep importing constants/Colors during migration.
-const useSelection = create(() => ({ name: 'graphite' }));
+const useSelection = create(() => ({ name: 'light' }));
 
 export function setTheme(name) {
   if (typeof name !== 'string' || !Object.prototype.hasOwnProperty.call(themes, name)) {

@@ -671,7 +671,7 @@ const ChatScreen = ({ route, navigation }) => {
 
 export default ChatScreen;
 
-const makeStyles = ({ colors: c, typography: t, radius, spacing, minTouchSize }) => ({
+const makeStyles = ({ colors: c, typography: t, radius, spacing, minTouchSize, luxury }) => ({
     sheetError: { color: c.onError },
     sheetRetry: { color: c.onCard },
     olderButton: { alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 16, marginBottom: 6 },
@@ -683,6 +683,7 @@ const makeStyles = ({ colors: c, typography: t, radius, spacing, minTouchSize })
     },
 
     header: {
+        ...luxury.glass, borderWidth: 0, borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card, zIndex: 1,
         flexDirection: 'row',
         alignItems: 'center',
         backgroundColor: c.chrome,
@@ -1069,6 +1070,7 @@ const makeStyles = ({ colors: c, typography: t, radius, spacing, minTouchSize })
     },
 
     messageBubble: {
+        ...luxury.panel,
         maxWidth: '84%',
         paddingHorizontal: spacing.lg,
         paddingVertical: spacing.sm,
@@ -1081,7 +1083,7 @@ const makeStyles = ({ colors: c, typography: t, radius, spacing, minTouchSize })
     },
 
     otherMessage: {
-        backgroundColor: c.card,
+        backgroundColor: luxury.paper,
         borderBottomLeftRadius: 3,
         borderWidth: 1,
         borderColor: c.cardDivider,

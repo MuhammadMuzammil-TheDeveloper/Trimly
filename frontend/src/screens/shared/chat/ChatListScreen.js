@@ -170,13 +170,13 @@ function Avatar({ name, uri, styles }) {
     );
 }
 
-function makeStyles({ colors: c, typography: t, radius: r, spacing: p, minTouchSize }) {
+function makeStyles({ colors: c, typography: t, radius: r, spacing: p, minTouchSize, luxury }) {
     return {
         page: { flex: 1, backgroundColor: c.background },
         chrome: { backgroundColor: c.chrome },
         tabs: { padding: p.lg },
-        list: { paddingHorizontal: p.lg, paddingBottom: p.xl, gap: p.sm },
-        row: { flexDirection: 'row', alignItems: 'center', gap: p.md, backgroundColor: c.card,
+        list: { paddingHorizontal: p.lg, paddingTop: p.xs, paddingBottom: p.xl, gap: p.md },
+        row: { ...luxury.panel, flexDirection: 'row', alignItems: 'center', gap: p.md, backgroundColor: luxury.paper,
             borderRadius: r.card, padding: p.md },
         avatar: { width: minTouchSize, height: minTouchSize, borderRadius: r.pill,
             backgroundColor: c.action, alignItems: 'center', justifyContent: 'center' },
