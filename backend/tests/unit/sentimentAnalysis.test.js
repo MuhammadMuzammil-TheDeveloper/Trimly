@@ -289,10 +289,10 @@ describe("the owner alert", () => {
     const result = await evaluate();
     expect(result).toMatchObject({ rule: "THREE_NEGATIVE" });
 
-    const note = await Notification.findOne({ type: "SENTIMENT_ALERT" });
+    const note = await Notification.findOne({ type: "REVIEW_NEGATIVE" });
     expect(String(note.userId)).toBe(String(owner._id));
     expect(note).toMatchObject({ title: "Review trend alert", message: "Your salon's review trend needs attention.", status: "SENT" });
-    expect(note.data).toMatchObject({ branchId: String(branch._id), rule: "THREE_NEGATIVE", recipientRole: "OWNER" });
+    expect(note.data).toMatchObject({ branchId: String(branch._id), rule: "THREE_NEGATIVE", recipientRole: "SALON_OWNER" });
     expect(String(note.bookingId)).toBe(String(result.alertId));
     expect(JSON.stringify(note)).not.toMatch(/comment|rating/);
     expect(await SentimentAlert.countDocuments({})).toBe(1);
@@ -376,7 +376,7 @@ describe("the owner alert", () => {
     await BranchSentimentState.updateOne({}, { $set: { cooldownUntil: ago(0.01) } });
     expect(await evaluate()).toBeNull();
     expect(await SentimentAlert.countDocuments({})).toBe(2);
-    expect(await Notification.countDocuments({ type: "SENTIMENT_ALERT" })).toBe(2);
+    expect(await Notification.countDocuments({ type: "REVIEW_NEGATIVE" })).toBe(2);
   });
 
   it("makes one alert when checks run at the same time", async () => {
@@ -385,7 +385,7 @@ describe("the owner alert", () => {
     await labelled("NEGATIVE", 0);
     await Promise.all([evaluate(), evaluate(), evaluate()]);
     expect(await SentimentAlert.countDocuments({})).toBe(1);
-    expect(await Notification.countDocuments({ type: "SENTIMENT_ALERT" })).toBe(1);
+    expect(await Notification.countDocuments({ type: "REVIEW_NEGATIVE" })).toBe(1);
   });
 
   it("goes to the owner of the salon right now", async () => {
@@ -395,7 +395,7 @@ describe("the owner alert", () => {
     await labelled("NEGATIVE", 2);
     await labelled("NEGATIVE", 0);
     await evaluate();
-    expect(String((await Notification.findOne({ type: "SENTIMENT_ALERT" })).userId)).toBe(String(newOwner._id));
+    expect(String((await Notification.findOne({ type: "REVIEW_NEGATIVE" })).userId)).toBe(String(newOwner._id));
     expect(sendEmail).toHaveBeenCalledWith(newOwner.email, "Style Studio");
   });
 
@@ -405,7 +405,7 @@ describe("the owner alert", () => {
     await labelled("NEGATIVE", 2);
     await labelled("NEGATIVE", 0);
     expect(await evaluate()).toBeNull();
-    expect(await Notification.countDocuments({ type: "SENTIMENT_ALERT" })).toBe(0);
+    expect(await Notification.countDocuments({ type: "REVIEW_NEGATIVE" })).toBe(0);
   });
 
   it("keeps the push when the email fails, and retries only the email (up to 3 attempts)", async () => {
@@ -414,7 +414,7 @@ describe("the owner alert", () => {
     await labelled("NEGATIVE", 2);
     await labelled("NEGATIVE", 0);
     await evaluate();
-    expect(await Notification.countDocuments({ type: "SENTIMENT_ALERT" })).toBe(1);
+    expect(await Notification.countDocuments({ type: "REVIEW_NEGATIVE" })).toBe(1);
     expect(await SentimentAlert.findOne({})).toMatchObject({ emailStatus: "FAILED", emailAttempts: 1 });
 
     expect(await retryFailedAlertEmails()).toBe(1);
@@ -424,7 +424,7 @@ describe("the owner alert", () => {
     await retryFailedAlertEmails();
     expect(await SentimentAlert.findOne({})).toMatchObject({ emailStatus: "SENT", emailAttempts: 3 });
     expect(await retryFailedAlertEmails()).toBe(0);
-    expect(await Notification.countDocuments({ type: "SENTIMENT_ALERT" })).toBe(1);
+    expect(await Notification.countDocuments({ type: "REVIEW_NEGATIVE" })).toBe(1);
   });
 
   it("the cron sweep finds a branch whose window turned over", async () => {

@@ -68,7 +68,7 @@ const notificationSchema = new mongoose.Schema(
         "REVIEW_REQUESTED",
         // M7 (P4-42): to the salon owner when the review trend turns bad.
         // bookingId holds the alert id.
-        "SENTIMENT_ALERT",
+        "REVIEW_NEGATIVE",
       ],
       required: true,
     },

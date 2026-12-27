@@ -894,14 +894,14 @@ export const notifySentimentAlert = ({ ownerId, alertId, branchId, rule }) =>
   sendNow(
     ownerId,
     alertId,
-    "SENTIMENT_ALERT",
+    "REVIEW_NEGATIVE",
     "Review trend alert",
     "Your salon's review trend needs attention.",
     {
       alertId: String(alertId),
       branchId: String(branchId),
       rule,
-      recipientRole: "OWNER",
+      recipientRole: "SALON_OWNER",
     },
   );
 

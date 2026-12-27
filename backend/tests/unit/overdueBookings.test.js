@@ -2,6 +2,9 @@ import { describe, it, expect, beforeEach } from "@jest/globals";
 import mongoose from "mongoose";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
+// The upcoming list populates the customer and the salon.
+import "../../model/userModel.js";
+import "../../model/branchModel.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 
 const id = () => new mongoose.Types.ObjectId();
@@ -51,7 +54,7 @@ describe("confirmed visits that were never started", () => {
     const old = await makeBooking("CONFIRMED", "2026-12-18", "09:00");
     await makeBooking("CONFIRMED", "2026-12-19", "10:30");
     await makeBooking("CONFIRMED", "2026-12-20", "09:00");
-    await makeBooking("IN_PROGRESS", "2026-12-18", "09:00");
+    await makeBooking("IN_PROGRESS", "2026-12-18", "09:30");
 
     const found = await bookingRepository.findConfirmedStartedBefore("2026-12-19", "09:30");
     expect(found.map((b) => String(b._id))).toEqual([String(old._id)]);
@@ -62,7 +65,7 @@ describe("confirmed visits that were never started", () => {
 
   it("are closed as a no-show only while still confirmed", async () => {
     const booking = await makeBooking("CONFIRMED", "2026-12-18", "09:00");
-    const started = await makeBooking("IN_PROGRESS", "2026-12-18", "09:00");
+    const started = await makeBooking("IN_PROGRESS", "2026-12-18", "09:30");
 
     const closed = await bookingRepository.markConfirmedBookingAsNoShow(booking._id);
     expect(String(closed.statusId)).toBe(String(statuses.NO_SHOW._id));

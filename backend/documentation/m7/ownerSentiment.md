@@ -42,7 +42,7 @@ Per salon (branch), two rolling windows of 7 days by review creation time: the c
 
 ### What the owner receives
 
-- **Notification** type `SENTIMENT_ALERT`, title "Review trend alert", text "Your salon's review trend needs attention." No review text, names or counts on the lock screen. `data = { alertId, branchId, rule, recipientRole: "OWNER" }`; the push data has `branchId` and `alertId`. `bookingId` of the notification row holds the alert id (so there is one message per alert).
+- **Notification** type `REVIEW_NEGATIVE`, title "Review trend alert", text "Your salon's review trend needs attention." No review text, names or counts on the lock screen. `data = { alertId, branchId, rule, recipientRole: "SALON_OWNER" }`; the push data has `branchId` and `alertId`. `bookingId` of the notification row holds the alert id (so there is one message per alert).
 - **Email** (Nodemailer, the existing Mailtrap sandbox for now, so the mail shows in the Mailtrap inbox): the salon name and the same message, no review text. A failed email is retried by the cron job up to 3 attempts in total, and it never repeats the push.
 - The alert goes to the **current** owner of the salon (read again at delivery). A deleted owner account gets nothing.
 
@@ -119,7 +119,7 @@ Use one salon with an owner whose email you can see in Mailtrap.
 3. As a customer write a **new** review for that salon with a clearly negative comment ("Bohat bura experience, barber ka behavior ghatiya") and 1 star.
 4. Within seconds (at most 5 minutes) check:
    - collection `sentimentalerts`: one document, `rule: THREE_NEGATIVE`, `stats.negativeCount: 3`, `emailStatus: SENT`.
-   - collection `notifications`: one `SENTIMENT_ALERT` for the **owner**, text "Your salon's review trend needs attention.", with `data.branchId` and `data.rule`.
+   - collection `notifications`: one `REVIEW_NEGATIVE` for the **owner**, text "Your salon's review trend needs attention.", with `data.branchId` and `data.rule`.
    - the owner's phone: a push with the generic text "Open Trimly to see your salon's review trend.".
    - Mailtrap inbox: the mail "Your salon's review trend needs attention" with the salon name and no review text.
 5. **Cooldown:** write one more negative review for the same salon. No second alert (24 hours).
@@ -136,4 +136,4 @@ Use one salon with an owner whose email you can see in Mailtrap.
 
 ### 7.6 Result to record
 
-For each of 7.2 to 7.5: passed or failed, the review id, and the alert id. Screenshots for the report: the `testSentiment.js` output, a review document with `aiSentiment`, `aiConfidence` and `aiSource`, the DeepInfra usage page, the `SENTIMENT_ALERT` push and the Mailtrap mail (ticket P4-42: sentiment scored with DeepInfra, owner alerted on negative reviews).
+For each of 7.2 to 7.5: passed or failed, the review id, and the alert id. Screenshots for the report: the `testSentiment.js` output, a review document with `aiSentiment`, `aiConfidence` and `aiSource`, the DeepInfra usage page, the `REVIEW_NEGATIVE` push and the Mailtrap mail (ticket P4-42: sentiment scored with DeepInfra, owner alerted on negative reviews).

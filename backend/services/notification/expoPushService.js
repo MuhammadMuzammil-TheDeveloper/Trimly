@@ -51,7 +51,7 @@ const pushData = (notice) => {
   if (notice.sentAt) data.sentAt = new Date(notice.sentAt).toISOString();
   if (notice.type === "QUEUE_SLOT_TAKEN" || notice.type === "QUEUE_EXPIRED") {
     if (notice.bookingId) data.queueId = String(notice.bookingId);
-  } else if (notice.type === "SENTIMENT_ALERT") {
+  } else if (notice.type === "REVIEW_NEGATIVE") {
     // bookingId is the alert id here, not a booking.
     if (notice.data?.branchId) data.branchId = String(notice.data.branchId);
     if (notice.data?.alertId) data.alertId = String(notice.data.alertId);
@@ -79,7 +79,7 @@ const previews = {
   RESCHEDULE_REQUESTED: "Open Trimly to review the proposed time.",
   LOYALTY_EARNED: "Open Trimly to see your loyalty points.",
   REVIEW_REQUESTED: "Open Trimly to rate your visit.",
-  SENTIMENT_ALERT: "Open Trimly to see your salon's review trend.",
+  REVIEW_NEGATIVE: "Open Trimly to see your salon's review trend.",
 };
 
 export const sendExpoPushNotification = async (notification) => {
