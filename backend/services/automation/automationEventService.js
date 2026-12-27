@@ -2,14 +2,21 @@ import * as automationEventRepository from "../../repository/automationEventRepo
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as loyaltyRepository from "../../repository/loyaltyRepository.js";
 import * as notificationRepository from "../../repository/notificationRepository.js";
+import * as reviewRepository from "../../repository/reviewRepository.js";
 import {
   M7,
   automationSettings,
   isLoyaltyAutomationEnabled,
+  isReviewAutomationEnabled,
+  reviewDelayMinutes,
   reconcileFrom,
 } from "../../config/automation.js";
 import { signBody } from "./automationSigner.js";
-import { notifyLoyaltyEarned } from "../notification/notificationService.js";
+import {
+  notifyLoyaltyEarned,
+  notifyReviewRequested,
+} from "../notification/notificationService.js";
+import { REVIEW_WINDOW_DAYS } from "../review/reviewService.js";
 
 const failWith = (statusCode, code, message) => {
   const error = new Error(message);
@@ -36,6 +43,29 @@ export const recordLoyaltyCredited = async (bookingId, now = new Date()) => {
       bookingId,
       occurredAt: now,
       delayMinutes: 0,
+      dueAt: now,
+    });
+    return event;
+  } catch (error) {
+    console.error("M7 event write error:", error.message);
+    return null;
+  }
+};
+
+// P4-43: called when a visit is completed (paid or not; a review does not need
+// points). The event is due after the review delay. Never throws.
+export const recordVisitCompleted = async (bookingId, completedAt = new Date()) => {
+  if (!isReviewAutomationEnabled()) return null;
+  try {
+    const delayMinutes = reviewDelayMinutes();
+    const { event } = await automationEventRepository.createEventIfAbsent({
+      eventId: `visit-completed:${bookingId}`,
+      version: M7.VERSION,
+      type: M7.EVENT_TYPES.VISIT_COMPLETED,
+      bookingId,
+      occurredAt: completedAt,
+      delayMinutes,
+      dueAt: new Date(completedAt.getTime() + delayMinutes * 60 * 1000),
     });
     return event;
   } catch (error) {
@@ -49,7 +79,12 @@ export const recordLoyaltyCredited = async (bookingId, now = new Date()) => {
 // ======================================
 
 const postToN8n = async (event) => {
-  const { webhookUrl, webhookSecret, sharedSecret } = automationSettings();
+  const settings = automationSettings();
+  const { webhookSecret, sharedSecret } = settings;
+  const webhookUrl =
+    event.type === M7.EVENT_TYPES.VISIT_COMPLETED
+      ? settings.reviewWebhookUrl
+      : settings.webhookUrl;
   if (!webhookUrl || !webhookSecret) throw new Error("N8N_NOT_CONFIGURED");
 
   // Only ids and times. No contact data, text, tokens or amounts.
@@ -138,11 +173,13 @@ export const deliverDueEvents = async (now = new Date(), limit = 25) => {
 //    between the points and the event). 2) Events n8n accepted but never
 //    answered. Never touches rows from before M7_RECONCILE_FROM.
 export const reconcileEvents = async (now = new Date()) => {
-  if (!isLoyaltyAutomationEnabled()) return { created: 0, requeued: 0 };
+  if (!isLoyaltyAutomationEnabled() && !isReviewAutomationEnabled()) {
+    return { created: 0, requeued: 0 };
+  }
 
   let created = 0;
   const since = reconcileFrom();
-  if (since) {
+  if (since && isLoyaltyAutomationEnabled()) {
     const rows = await loyaltyRepository.findEarnEntriesSince(since);
     const ids = rows.map((row) => `loyalty-credited:${row.bookingId}`);
     const existing = await automationEventRepository.findExistingEventIds(ids);
@@ -174,6 +211,56 @@ const skip = async (eventId, reason, now) => {
   return { status: "SKIPPED", reason };
 };
 
+// P4-43. The review request is sent only if the visit still qualifies now.
+const dispatchVisitCompleted = async (event, now) => {
+  const { eventId } = event;
+  if (!isReviewAutomationEnabled()) return skip(eventId, "FEATURE_DISABLED", now);
+
+  const booking = await bookingRepository.findBookingForReviewRequest(event.bookingId);
+  if (!booking || booking.deletedAt) return skip(eventId, "BOOKING_NOT_FOUND", now);
+  if (booking.statusId?.name !== "COMPLETED") return skip(eventId, "BOOKING_NOT_COMPLETED", now);
+
+  // The customer who owns the booking is the only possible reviewer.
+  if (!booking.customerId) return skip(eventId, "CUSTOMER_MISMATCH", now);
+
+  const completedAt = booking.actualEndTime || booking.updatedAt || event.occurredAt;
+  const windowMs = REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  if (now.getTime() - new Date(completedAt).getTime() > windowMs) {
+    return skip(eventId, "REVIEW_WINDOW_CLOSED", now);
+  }
+  if (await reviewRepository.findReviewByBookingId(event.bookingId)) {
+    return skip(eventId, "REVIEW_EXISTS", now);
+  }
+
+  const result = await notifyReviewRequested({
+    customerId: booking.customerId,
+    bookingId: event.bookingId,
+    branchId: booking.branchId,
+  });
+  if (result.failed) throw failWith(500, "DELIVERY_FAILED", "Could not create the notification");
+
+  if (!result.created) {
+    const existing = await notificationRepository.findNotificationByUserBookingType(
+      booking.customerId,
+      event.bookingId,
+      "REVIEW_REQUESTED",
+    );
+    await automationEventRepository.markProcessed(
+      eventId,
+      { processedStatus: "SENT", notificationId: existing?._id ?? null },
+      now,
+    );
+    return { status: "DUPLICATE", notificationId: existing?._id ?? null };
+  }
+
+  await automationEventRepository.markProcessed(
+    eventId,
+    { processedStatus: "SENT", notificationId: result.notificationId },
+    now,
+  );
+  return { status: "SENT", notificationId: result.notificationId };
+};
+
 // Rechecks everything on the backend; n8n only says "this event is due".
 export const dispatchEvent = async ({ eventId }, now = new Date()) => {
   const event = await automationEventRepository.findByEventId(eventId);
@@ -188,6 +275,9 @@ export const dispatchEvent = async ({ eventId }, now = new Date()) => {
   const dueAt = new Date(event.occurredAt.getTime() + event.delayMinutes * 60 * 1000);
   if (now < dueAt) return { status: "TOO_EARLY", dueAt };
 
+  if (event.type === M7.EVENT_TYPES.VISIT_COMPLETED) {
+    return dispatchVisitCompleted(event, now);
+  }
   if (event.type !== M7.EVENT_TYPES.LOYALTY_CREDITED) {
     return skip(eventId, "UNSUPPORTED_TYPE", now);
   }

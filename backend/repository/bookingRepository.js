@@ -1083,6 +1083,13 @@ export const countCompletedVisitsByBarber = async (
 };
 
 // The fields the M7 automation checks again before it messages a customer.
+// P4-43: what the review request needs to recheck a visit.
+export const findBookingForReviewRequest = async (bookingId) =>
+  Booking.findById(bookingId)
+    .select("customerId branchId statusId actualEndTime updatedAt deletedAt")
+    .populate("statusId", "name")
+    .lean();
+
 export const findBookingForAutomation = async (bookingId) =>
   Booking.findById(bookingId)
     .select("customerId statusId remainingPaid totalAmount deletedAt")

@@ -872,6 +872,22 @@ export const notifyLoyaltyEarned = ({ customerId, bookingId, pointsAwarded }) =>
     },
   );
 
+// M7 (P4-43): asks the customer to review a completed visit. Generic text:
+// no salon, barber, code or review text on the lock screen.
+export const notifyReviewRequested = ({ customerId, bookingId, branchId }) =>
+  sendNow(
+    customerId,
+    bookingId,
+    "REVIEW_REQUESTED",
+    "How was your visit?",
+    "Your visit is done. Open Trimly to rate it.",
+    {
+      bookingId: String(bookingId),
+      branchId: branchId ? String(branchId) : undefined,
+      recipientRole: "CUSTOMER",
+    },
+  );
+
 // ======================================
 // PHASE 11: SUBSTITUTE BARBER AND SALON CANCELLATION
 // ======================================

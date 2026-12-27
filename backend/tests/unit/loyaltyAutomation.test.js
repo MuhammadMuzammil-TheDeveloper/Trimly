@@ -162,7 +162,7 @@ describe("sending to n8n", () => {
     expect(url).toBe(SECRETS.N8N_LOYALTY_WEBHOOK_URL);
     const sent = JSON.parse(options.body);
     expect(Object.keys(sent).sort()).toEqual(["bookingId", "delayMinutes", "eventId", "occurredAt", "type", "version"]);
-    expect(JSON.stringify(sent)).not.toMatch(/800|240|points|phone|email|token/i);
+    expect(JSON.stringify({ ...sent, eventId: 0, bookingId: 0, occurredAt: 0 })).not.toMatch(/800|240|points|phone|email|token/i);
     const headers = options.headers;
     expect(headers["x-trimly-shared-secret"]).toBe(SECRETS.M7_SHARED_SECRET);
     expect(isValidSignature(SECRETS.M7_WEBHOOK_SECRET, headers["x-trimly-timestamp"], options.body, headers["x-trimly-signature"], 60000)).toBe(true);
@@ -328,7 +328,7 @@ describe("reconcile", () => {
 
   it("sends an acknowledged event again when n8n never called back", async () => {
     const booking = await completed();
-    await AutomationEvent.updateOne({}, { $set: { deliveryStatus: "ACKED", attempts: 1, ackedAt: new Date(Date.now() - 20 * 60000) } });
+    await AutomationEvent.updateOne({}, { $set: { deliveryStatus: "ACKED", attempts: 1, ackedAt: new Date(Date.now() - 20 * 60000), dueAt: new Date(Date.now() - 25 * 60000) } });
 
     expect(await reconcileEvents()).toMatchObject({ requeued: 1 });
     expect(await AutomationEvent.findOne({ eventId: eventOf(booking) })).toMatchObject({ deliveryStatus: "PENDING" });

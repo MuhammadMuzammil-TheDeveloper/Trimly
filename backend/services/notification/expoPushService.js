@@ -54,7 +54,10 @@ const pushData = (notice) => {
   } else if (notice.type !== "BREAK_OVER" && notice.bookingId) {
     data.bookingId = String(notice.bookingId);
     // Lets the owner app open the right salon for a substitute request.
-    if (notice.type === "SUBSTITUTE_NEEDED" && notice.data?.branchId) {
+    if (
+      (notice.type === "SUBSTITUTE_NEEDED" || notice.type === "REVIEW_REQUESTED") &&
+      notice.data?.branchId
+    ) {
       data.branchId = String(notice.data.branchId);
     }
     if (notice.type === "QUEUE_PROMOTED" && notice.data?.queueId) {
@@ -71,6 +74,7 @@ const previews = {
   OFF_PEAK_REQUEST: "Open Trimly to review the booking request.",
   RESCHEDULE_REQUESTED: "Open Trimly to review the proposed time.",
   LOYALTY_EARNED: "Open Trimly to see your loyalty points.",
+  REVIEW_REQUESTED: "Open Trimly to rate your visit.",
 };
 
 export const sendExpoPushNotification = async (notification) => {

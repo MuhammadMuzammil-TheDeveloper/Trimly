@@ -16,6 +16,8 @@ const automationEventSchema = new mongoose.Schema(
     alertId: { type: String, default: null },
     occurredAt: { type: Date, required: true },
     delayMinutes: { type: Number, default: 0 },
+    // occurredAt + delayMinutes. Null on events written before it existed.
+    dueAt: { type: Date, default: null },
 
     // Backend -> n8n
     deliveryStatus: {

@@ -15,6 +15,21 @@ const toPaging = (query = {}) => ({
   limit: Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 10)),
 });
 
+// Additive review fields for one completed booking (same rules as the past
+// bookings list). Not a COMPLETED booking: nothing to review.
+export const reviewFieldsFor = (booking, reviewDoc, now = new Date()) => {
+  const completed = booking.statusId?.name === "COMPLETED";
+  const completedAt = completed ? booking.actualEndTime || booking.updatedAt || null : null;
+  const review = reviewDoc ? toCustomerReview(reviewDoc) : null;
+  const windowMs = REVIEW_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  return {
+    completedAt,
+    review,
+    canReview: completed && !review && (!completedAt || now - new Date(completedAt) <= windowMs),
+    canEditReview: Boolean(review?.canEdit),
+  };
+};
+
 export const toCustomerReview = (review) => {
   const editableUntil = new Date(
     review.createdAt.getTime() + EDIT_WINDOW_HOURS * 60 * 60 * 1000,

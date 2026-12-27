@@ -17,6 +17,8 @@ export const M7 = Object.freeze({
   SIGNATURE_TOLERANCE_MS: 5 * 60 * 1000,
   // An event n8n accepted but never answered for is sent again after this.
   NO_CALLBACK_AFTER_MINUTES: 10,
+  // P4-43: default wait before the review request (D3 of the contract).
+  DEFAULT_REVIEW_DELAY_MINUTES: 120,
 });
 
 // Off by default. When on, the points confirmation is sent through n8n and the
@@ -24,9 +26,20 @@ export const M7 = Object.freeze({
 export const isLoyaltyAutomationEnabled = () =>
   String(process.env.M7_LOYALTY_ENABLED ?? "false").toLowerCase() === "true";
 
+// P4-43: the review request after a completed visit. Separate switch.
+export const isReviewAutomationEnabled = () =>
+  String(process.env.M7_REVIEW_ENABLED ?? "false").toLowerCase() === "true";
+
+// 120 minutes normally; a labelled demo environment may use 2-5.
+export const reviewDelayMinutes = () => {
+  const value = Number(process.env.M7_REVIEW_DELAY_MINUTES);
+  return Number.isFinite(value) && value >= 0 ? value : M7.DEFAULT_REVIEW_DELAY_MINUTES;
+};
+
 // Read each time so tests and restarts see the current values.
 export const automationSettings = () => ({
   webhookUrl: process.env.N8N_LOYALTY_WEBHOOK_URL || "",
+  reviewWebhookUrl: process.env.N8N_REVIEW_WEBHOOK_URL || "",
   // backend -> n8n
   webhookSecret: process.env.M7_WEBHOOK_SECRET || "",
   sharedSecret: process.env.M7_SHARED_SECRET || "",

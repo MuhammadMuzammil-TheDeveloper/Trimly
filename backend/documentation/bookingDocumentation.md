@@ -577,28 +577,6 @@ Already existing: `SUBSTITUTE_NEEDED` and `BOOKING_AUTO_CANCELLED`. The texts ha
 
 Tests: `tests/unit/ownerBarberNotifications.test.js` (7).
 
-### 8A.8 Loyalty confirmation through n8n (M7, P4-44)
-
-**Idea.** The backend decides, n8n only carries the message. n8n never credits points and never writes the message text.
-
-**Flow.**
-1. `finishService` awards the points as before (ledger row `earn:{bookingId}`). If points > 0 the backend stores one `LOYALTY_CREDITED` event in `automationevents` (`eventId = loyalty-credited:{bookingId}`, version 1, `delayMinutes` 0). Unpaid or zero-point visits store nothing.
-2. The event is sent to n8n at once, and again by a cron every 30 seconds while it is due. The request is signed: header `x-trimly-timestamp` (ms), `x-trimly-signature` = hex HMAC-SHA256 of `<timestamp>.<raw body>` with `M7_WEBHOOK_SECRET`, plus `x-trimly-shared-secret`. The body has only `version, eventId, type, bookingId, occurredAt, delayMinutes`.
-3. n8n verifies, answers 202, and calls `POST /api/internal/m7/dispatch` with `{ "version": 1, "eventId": "..." }`, `Authorization: Bearer <M7_SERVICE_TOKEN>` and its own signature (`M7_CALLBACK_SECRET`, same convention). No user token.
-4. The backend rechecks the booking (COMPLETED, remaining cash paid) and the ledger (positive EARN row of the same customer), then creates the `LOYALTY_EARNED` notification (in-app, socket, push). Answer `data.status`: `SENT`, `DUPLICATE` (already sent, also for parallel calls), `SKIPPED` with `reason` (`BOOKING_NOT_COMPLETED`, `VISIT_UNPAID`, `NO_POINTS_CREDITED`, `CUSTOMER_MISMATCH`, `BOOKING_NOT_FOUND`, `FEATURE_DISABLED`) or `TOO_EARLY` with `dueAt` (the due time is `occurredAt + delayMinutes`, never the call time).
-
-**Errors.** 401 `INVALID_SERVICE_TOKEN` / `INVALID_SIGNATURE` (wrong token, secret, body changed, timestamp older than 5 minutes), 400 `VALIDATION_ERROR` / `INVALID_JSON`, 404 `EVENT_NOT_FOUND`, 503 `AUTOMATION_NOT_CONFIGURED`, 500 `DELIVERY_FAILED` (n8n retries).
-
-**Retries.** Sending to n8n: first attempt plus 3 retries (after 30 s, 2 min, 10 min); then `deliveryStatus = FAILED` and one log line. An event n8n accepted but never answered for in 10 minutes is sent again; this is safe because the callback is idempotent. A reconcile job (every 5 minutes) also creates events for EARN rows created after `M7_RECONCILE_FROM` that have none (a crash between the points and the event). Older rows are never replayed; leave the variable empty to switch reconcile off.
-
-**The message.** `LOYALTY_EARNED`, title "Loyalty points added", text with no numbers. `row.data` = `{ bookingId, pointsAwarded, recipientRole: "CUSTOMER" }`. The push has a generic body and flat data (`type, recipientId, recipientRole, notificationId, sentAt, bookingId`) with no points. The app reads the balance when it opens. With the feature on, `BOOKING_COMPLETED` says "Thank you for visiting. Your visit is completed." (no points); with it off, the old text stays and nothing is sent to n8n.
-
-**Settings (repo-root `.env`).** `M7_LOYALTY_ENABLED` (default false), `N8N_LOYALTY_WEBHOOK_URL`, `M7_WEBHOOK_SECRET`, `M7_SHARED_SECRET`, `M7_CALLBACK_SECRET`, `M7_SERVICE_TOKEN`, `M7_RECONCILE_FROM`. n8n reads the same values as `TRIMLY_WEBHOOK_SECRET`, `TRIMLY_SHARED_SECRET`, `TRIMLY_CALLBACK_SECRET`, `TRIMLY_SERVICE_TOKEN`, `TRIMLY_API_URL` from `D:\n8n_project\trimly_env.bat` (not committed). n8n also needs `NODE_FUNCTION_ALLOW_BUILTIN=crypto` and `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Workflow file: `backend/automation/n8n/loyalty-confirmation.workflow.json`. In production use HTTPS and new secrets.
-
-**Known limits.** The event is written right after the points, not in one database transaction (the server has no replica set); the reconcile job covers that gap. n8n has no duplicate filter of its own on purpose: a repeated send is harmless because the backend answers `DUPLICATE`.
-
-Tests: `tests/unit/loyaltyAutomation.test.js` (18).
-
 ## 9. API reference
 
 Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and discovery). All routes require authentication.

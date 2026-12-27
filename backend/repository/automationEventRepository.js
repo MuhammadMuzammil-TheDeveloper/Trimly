@@ -59,6 +59,8 @@ export const markProcessed = async (eventId, fields, now) =>
 
 // n8n accepted the event but never called back: send it again (the callback
 // is safe to repeat, so a second send cannot message the customer twice).
+// An event with a delay is only "late" after its due time plus the grace
+// period, otherwise n8n is still legitimately waiting.
 export const requeueUnanswered = async (ackedBefore, now, maxAttempts) =>
   AutomationEvent.updateMany(
     {
@@ -66,6 +68,7 @@ export const requeueUnanswered = async (ackedBefore, now, maxAttempts) =>
       processedStatus: null,
       ackedAt: { $lt: ackedBefore },
       attempts: { $lt: maxAttempts },
+      $or: [{ dueAt: null }, { dueAt: { $lt: ackedBefore } }],
     },
     { $set: { deliveryStatus: "PENDING", nextAttemptAt: now } },
   );
