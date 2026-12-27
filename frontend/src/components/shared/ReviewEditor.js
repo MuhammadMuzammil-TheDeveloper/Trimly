@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable,
@@ -119,7 +120,7 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
             <View style={styles.stars}>
               {[1, 2, 3, 4, 5].map(star => (
                 <Pressable key={star} accessibilityLabel={star + ' out of 5'} accessibilityRole="radio"
-                  accessibilityState={{ checked: rating === star }} style={styles.star}
+                  accessibilityState={{ checked: rating === star }} style={touch(styles.star)}
                   disabled={busy || uncertain} onPress={() => setRating(star)}>
                   <Ionicons name={star <= rating ? 'star' : 'star-outline'} size={32} color={Colors.secondary} />
                 </Pressable>
@@ -132,7 +133,7 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
             <Text style={styles.count}>{comment.length}/500</Text>
             {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             <Pressable accessibilityRole="button" disabled={!uncertain && disabled}
-              style={[styles.submit, !uncertain && disabled && styles.disabled]}
+              style={touch([styles.submit, !uncertain && disabled && styles.disabled])}
               onPress={uncertain ? dismiss : submit}>
               {busy ? <ActivityIndicator color={Colors.background} /> :
                 <Text style={styles.buttonText}>
@@ -149,18 +150,17 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
 const styles = StyleSheet.create({
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)' },
   container: { flexGrow: 1, justifyContent: 'center', padding: 22 },
-  card: { backgroundColor: Colors.surface, borderRadius: 18, padding: 20 },
+  card: { padding: 20, ...ui.card },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { color: Colors.primary, fontSize: 20, fontWeight: '700' },
   hint: { color: Colors.textSecondary, fontSize: 14, lineHeight: 20, marginTop: 12 },
   stars: { flexDirection: 'row', alignSelf: 'center', marginVertical: 16 },
   star: { padding: 6 },
   label: { fontSize: 13, fontWeight: '600', color: Colors.primary, marginBottom: 9 },
-  input: { minHeight: 110, borderRadius: 10, padding: 12, color: Colors.primary,
-    backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border },
+  input: { padding: 12, color: Colors.primary, ...ui.field },
   count: { textAlign: 'right', color: Colors.textSecondary, marginTop: 5, fontSize: 12 },
   error: { color: Colors.error, fontSize: 14, lineHeight: 20, marginTop: 12 },
-  submit: { borderRadius: 10, padding: 14, alignItems: 'center', marginTop: 18, backgroundColor: Colors.primary },
+  submit: { padding: 14, marginTop: 18, ...ui.action },
   disabled: { opacity: 0.5 },
   buttonText: { color: Colors.background, fontWeight: '700', fontSize: 14 },
 });

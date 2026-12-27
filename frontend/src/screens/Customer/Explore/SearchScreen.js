@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 
 import React, { useRef, useState } from 'react';
 import {
@@ -72,7 +73,7 @@ const SearchScreen = ({ navigation }) => {
 
     return (
       <Pressable
-        style={styles.resultCard}
+        style={touch(styles.resultCard)}
         onPress={() => openSalon(item)}
       >
         <View style={styles.salonImage}>
@@ -132,7 +133,7 @@ const SearchScreen = ({ navigation }) => {
       <View style={styles.header}>
         <Pressable
           onPress={() => navigation.goBack()}
-          style={styles.backButton}
+          style={touch(styles.backButton)}
         >
           <Ionicons
             name="arrow-back"
@@ -159,7 +160,7 @@ const SearchScreen = ({ navigation }) => {
           accessibilityLabel="Search salons by name, area or street"
         />
         <Pressable
-          style={styles.searchButton}
+          style={touch(styles.searchButton)}
           onPress={handleSearch}
           accessibilityRole="button"
           accessibilityLabel="Search"
@@ -228,11 +229,7 @@ const SearchScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    paddingTop: 55,
-  },
+  container: { flex: 1, paddingTop: 55, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -243,12 +240,10 @@ const styles = StyleSheet.create({
   backButton: {
     width: 42,
     height: 42,
-    borderRadius: 13,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
+    ...ui.iconButton,
   },
   eyebrow: {
     color: Colors.secondary,
@@ -263,17 +258,13 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   searchContainer: {
-    minHeight: 55,
     marginHorizontal: 20,
     paddingLeft: 14,
     paddingRight: 6,
-    borderRadius: 15,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    ...ui.field,
   },
   searchInput: {
     flex: 1,
@@ -281,14 +272,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     paddingVertical: 12,
   },
-  searchButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  searchButton: { width: 42, height: 42, ...ui.action },
   resultsHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -313,12 +297,11 @@ const styles = StyleSheet.create({
   },
   resultCard: {
     flexDirection: 'row',
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.border,
     overflow: 'hidden',
     minHeight: 112,
+    ...ui.card,
   },
   salonImage: {
     width: 100,
