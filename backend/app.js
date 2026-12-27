@@ -19,6 +19,7 @@ import whatsappWebhookRoute from "./route/whatsappWebhookRoute.js";
 import chatRoute from "./route/chatRoute.js";
 import notificationRoute from "./route/notificationRoute.js";
 import adminRoute from "./route/adminRoute.js";
+import internalAutomationRoute from "./route/internalAutomationRoute.js";
 
 import {
   startInAppNotificationJob,
@@ -33,6 +34,9 @@ app.use(cors());
 
 // WhatsApp webhook before JSON middleware.
 app.use("/api/webhooks/whatsapp", whatsappWebhookRoute);
+
+// n8n callback. Its signature covers the raw body, so it also comes first.
+app.use("/api/internal/m7", internalAutomationRoute);
 
 app.use(express.json());
 

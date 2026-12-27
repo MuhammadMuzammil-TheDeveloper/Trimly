@@ -49,13 +49,22 @@ const pktDateKey = (date) =>
 const keyToDate = (key) => new Date(`${key}T00:00:00+05:00`);
 
 const getRange = (period) => {
-  const days = PERIOD_DAYS[period];
+  let days = PERIOD_DAYS[period];
   const now = new Date();
   const todayKey = pktDateKey(now);
-  const startKey = pktDateKey(new Date(now.getTime() - (days - 1) * DAY_MS));
+  // The year view draws 12 calendar months, so it starts on the 1st of the month
+  // 11 months back; otherwise the totals would hold visits that no bar shows.
+  let startKey = pktDateKey(new Date(now.getTime() - (days - 1) * DAY_MS));
+  if (period === "year") {
+    const [year, month] = todayKey.split("-").map(Number);
+    startKey = new Date(Date.UTC(year, month - 12, 1)).toISOString().slice(0, 10);
+    days = Math.round((keyToDate(todayKey) - keyToDate(startKey)) / DAY_MS) + 1;
+  }
   // Include tomorrow so next-day / pending requests are counted.
   const to = new Date(keyToDate(todayKey).getTime() + 2 * DAY_MS - 1);
-  return { from: keyToDate(startKey), to, todayKey, startKey, days };
+  // Revenue and visits stop at today, like the bars.
+  const completedTo = new Date(keyToDate(todayKey).getTime() + DAY_MS - 1);
+  return { from: keyToDate(startKey), to, completedTo, startKey, days };
 };
 
 // Group the per-day rows into the bars shown in the chart.
@@ -122,11 +131,12 @@ const buildStatistics = async ({ filter, period }) => {
   const nameById = new Map(statuses.map((s) => [String(s._id), s.name]));
   const completed = statuses.find((s) => s.name === "COMPLETED");
 
-  const { from, to, startKey, days } = getRange(period);
+  const { from, to, completedTo, startKey, days } = getRange(period);
   const result = await statisticsRepository.aggregateBookingStatistics({
     filter,
     from,
     to,
+    completedTo,
     completedStatusId: completed?._id || null,
   });
 
@@ -138,8 +148,8 @@ const buildStatistics = async ({ filter, period }) => {
   const count = (name) => counts[name] || 0;
 
   const totalAppointments = Object.values(counts).reduce((a, b) => a + b, 0);
-  const completedAppointments = count("COMPLETED");
-  const totals = result?.totals?.[0] || { revenue: 0, customers: [] };
+  const totals = result?.totals?.[0] || { revenue: 0, appointments: 0, customers: [] };
+  const completedAppointments = totals.appointments;
   const lost =
     count("CANCELLED") + count("REJECTED") + count("NO_SHOW") + count("EXPIRED");
   const finished = completedAppointments + lost;
@@ -227,6 +237,7 @@ export const getOwnerBarberStatistics = async (
 
   return {
     ...stripInternal(stats),
+    branchId: String(branch._id),
     barber: { _id: barber._id, name: barber.userId?.name || "Unknown" },
     rating: { average: barber.avgRating || 0, count: barber.ratingCount || 0 },
   };
@@ -247,6 +258,8 @@ export const getSalonStatistics = async (ownerId, branchId, period = "week") => 
 
   return {
     ...stripInternal(stats),
+    // Lets the app confirm the reply belongs to the salon it asked about.
+    branchId: String(branch._id),
     topBarbers: stats._byBarber.map((b) => ({
       id: String(b._id),
       name: nameById.get(String(b._id)) || "Unknown",

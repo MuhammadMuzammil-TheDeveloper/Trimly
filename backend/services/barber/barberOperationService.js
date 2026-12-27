@@ -15,6 +15,11 @@ import {
 } from "../../config/bookingRules.js";
 import { karachiDateString, karachiMinutes } from "../../utils/karachiTime.js";
 import {
+  deliverEventNow,
+  recordLoyaltyCredited,
+  recordVisitCompleted,
+} from "../automation/automationEventService.js";
+import {
   emitBookingStatusChanged,
   notifyBookingNoShow,
   notifyOwnerNoShow,
@@ -166,6 +171,15 @@ const finishService = async (barberUserId, bookingId, { customerPaid } = {}) => 
       bookingId: booking._id,
       totalAmount: booking.totalAmount,
     });
+    // M7: store the event for n8n (does nothing while the feature is off).
+    if (pointsEarned > 0) {
+      const event = await recordLoyaltyCredited(booking._id);
+      if (event) {
+        deliverEventNow(event.eventId).catch((error) =>
+          console.error("M7 send error:", error.message),
+        );
+      }
+    }
   }
 
   // Chat becomes read-only: let both participants refresh their inbox.
@@ -177,7 +191,14 @@ const finishService = async (barberUserId, bookingId, { customerPaid } = {}) => 
     remainingAmount,
   });
 
-  // TODO: Trigger n8n webhook for review request (FYP-2)
+  // M7 (P4-43): the review request is sent later by n8n (does nothing while
+  // the feature is off). Paid or unpaid, the customer may review the visit.
+  const visitEvent = await recordVisitCompleted(booking._id, completedAt ? new Date(completedAt) : new Date());
+  if (visitEvent) {
+    deliverEventNow(visitEvent.eventId).catch((error) =>
+      console.error("M7 send error:", error.message),
+    );
+  }
 
   return {
     bookingId,

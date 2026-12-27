@@ -4,6 +4,8 @@ import { checkCancellationEligibility } from "./cancellationEligibilityService.j
 import { getRefundStatus } from "./refundStatusService.js";
 import { findBookingsByCustomer } from "../../repository/bookingRepository.js";
 import { findBookingByIdAndCustomer } from "../../repository/bookingRepository.js";
+import { findReviewByBookingId } from "../../repository/reviewRepository.js";
+import { reviewFieldsFor } from "../review/reviewService.js";
 
 
 export const getMyBookings = async (userId, query = {}) => {
@@ -89,6 +91,8 @@ export const getBookingById = async (userId, bookingId) => {
           }
         : null,
     refund,
+    // Additive (M7): lets the app open the review screen from a notification.
+    ...reviewFieldsFor(booking, status === "COMPLETED" ? await findReviewByBookingId(bookingId) : null),
   };
 };
 

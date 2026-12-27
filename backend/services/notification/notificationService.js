@@ -7,6 +7,7 @@ import * as notificationRepository from "../../repository/notificationRepository
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as branchRepository from "../../repository/branchRepository.js";
+import { isLoyaltyAutomationEnabled } from "../../config/automation.js";
 import { getRebookInfo } from "../booking/rebookService.js";
 import { getIO } from "../../config/socket.js";
 import { sendExpoPushNotification } from "./expoPushService.js";
@@ -228,14 +229,16 @@ const sendNow = async (userId, bookingId, type, title, message, data) => {
         status: "SENT",
         sentAt: new Date(),
       });
-    if (!created) return;
+    if (!created) return { created: false };
 
     const plain = notification.toObject();
     emitNotification(plain);
     emitStatusChange(userId, bookingId, type);
     await sendExpoPushNotification(plain);
+    return { created: true, notificationId: notification._id };
   } catch (error) {
     console.error(`${type} notification error:`, error.message);
+    return { created: false, failed: true };
   }
 };
 
@@ -845,9 +848,44 @@ export const notifyBookingCompleted = (
     "BOOKING_COMPLETED",
     "Visit completed",
     remainingPaid
-      ? `Thank you for visiting. You earned ${pointsAwarded} loyalty points.`
+      ? isLoyaltyAutomationEnabled()
+        // The points arrive in their own message (LOYALTY_EARNED).
+        ? "Thank you for visiting. Your visit is completed."
+        : `Thank you for visiting. You earned ${pointsAwarded} loyalty points.`
       : `Your visit is completed. PKR ${remainingAmount} is still unpaid, so no loyalty points were added.`,
     { ...bookingData(booking), pointsAwarded, remainingPaid, remainingAmount },
+  );
+
+// M7: the points confirmation that n8n asks the backend to send. The push
+// and the lock screen never show the point value.
+export const notifyLoyaltyEarned = ({ customerId, bookingId, pointsAwarded }) =>
+  sendNow(
+    customerId,
+    bookingId,
+    "LOYALTY_EARNED",
+    "Loyalty points added",
+    "Your visit earned loyalty points. Open Trimly to see your balance.",
+    {
+      bookingId: String(bookingId),
+      pointsAwarded,
+      recipientRole: "CUSTOMER",
+    },
+  );
+
+// M7 (P4-43): asks the customer to review a completed visit. Generic text:
+// no salon, barber, code or review text on the lock screen.
+export const notifyReviewRequested = ({ customerId, bookingId, branchId }) =>
+  sendNow(
+    customerId,
+    bookingId,
+    "REVIEW_REQUESTED",
+    "How was your visit?",
+    "Your visit is done. Open Trimly to rate it.",
+    {
+      bookingId: String(bookingId),
+      branchId: branchId ? String(branchId) : undefined,
+      recipientRole: "CUSTOMER",
+    },
   );
 
 // ======================================

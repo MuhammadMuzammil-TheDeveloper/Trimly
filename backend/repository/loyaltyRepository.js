@@ -34,3 +34,16 @@ export const debitCachedBalance = async (customerId, points) =>
 
 export const creditCachedBalance = async (customerId, points) =>
   User.updateOne({ _id: customerId }, { $inc: { loyaltyPoints: points } });
+
+// EARN rows with points since a date, oldest first (for the M7 reconcile job).
+export const findEarnEntriesSince = async (since, limit = 200) =>
+  LoyaltyEntry.find({
+    type: "EARN",
+    points: { $gt: 0 },
+    bookingId: { $ne: null },
+    createdAt: { $gte: since },
+  })
+    .sort({ createdAt: 1 })
+    .limit(limit)
+    .select("bookingId key")
+    .lean();

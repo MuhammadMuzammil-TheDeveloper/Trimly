@@ -62,6 +62,10 @@ const notificationSchema = new mongoose.Schema(
         "OWNER_BOOKING_CANCELLED",
         "OWNER_BOOKING_NO_SHOW",
         "OWNER_OFF_PEAK_DECLINED",
+        // M7 automation: the points of a completed visit, sent through n8n.
+        "LOYALTY_EARNED",
+        // M7 automation: ask the customer to review a completed visit.
+        "REVIEW_REQUESTED",
       ],
       required: true,
     },

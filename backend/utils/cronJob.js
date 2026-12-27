@@ -9,6 +9,10 @@ import { expireReschedules } from "../services/booking/barberRescheduleService.j
 import { processUnassignedBookings } from "../services/booking/unassignedBookingService.js";
 import { autoMarkNoShows } from "../services/barber/barberOperationService.js";
 import {
+  deliverDueEvents,
+  reconcileEvents,
+} from "../services/automation/automationEventService.js";
+import {
   notifyOffPeakCancelled,
   notifyOwnerOffPeakDeclined,
 } from "../services/notification/notificationService.js";
@@ -27,6 +31,22 @@ export const startCronJobs = () => {
       console.error("Queue cron error:", error);
     } finally {
       running = false;
+    }
+  });
+
+  // M7 automation: send due events to n8n and repair missed ones.
+  cron.schedule("*/30 * * * * *", async () => {
+    try {
+      await deliverDueEvents();
+    } catch (error) {
+      console.error("M7 delivery cron error:", error.message);
+    }
+  });
+  cron.schedule("*/5 * * * *", async () => {
+    try {
+      await reconcileEvents();
+    } catch (error) {
+      console.error("M7 reconcile cron error:", error.message);
     }
   });
 
