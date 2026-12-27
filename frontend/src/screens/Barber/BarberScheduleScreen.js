@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 
 import React, { useEffect, useMemo, useState } from 'react';
 
@@ -489,11 +490,11 @@ const BarberScheduleScreen = ({ navigation }) => {
     return (
       <Pressable
         key={dayName}
-        style={[
+        style={touch([
           styles.dayRow,
           isToday && styles.dayRowToday,
           !isLast && styles.dayRowDivider,
-        ]}
+        ])}
         onPress={() => openEditor(dayName)}
       >
         <View style={[styles.dayBadge, isToday && styles.dayBadgeToday]}>
@@ -540,7 +541,7 @@ const BarberScheduleScreen = ({ navigation }) => {
     return (
       <View style={styles.panel}>
         <Pressable
-          style={styles.linkRow}
+          style={touch(styles.linkRow)}
           onPress={() => setRequestsOpen((open) => !open)}
         >
           <View style={styles.linkIcon}>
@@ -650,7 +651,7 @@ const BarberScheduleScreen = ({ navigation }) => {
 
     return (
       <Pressable
-        style={[styles.timeField, isActive && styles.timeFieldActive]}
+        style={touch([styles.timeField, isActive && styles.timeFieldActive])}
         onPress={() => setActiveField(isActive ? null : field)}
       >
         <Text style={styles.timeFieldLabel}>{label}</Text>
@@ -688,11 +689,11 @@ const BarberScheduleScreen = ({ navigation }) => {
                 <Pressable
                   key={option}
                   disabled={disabled}
-                  style={[
+                  style={touch([
                     styles.optionChip,
                     selected && styles.optionChipSelected,
                     disabled && styles.optionChipDisabled,
-                  ]}
+                  ])}
                   onPress={() => {
                     updateForm({ [activeField]: option });
                     setActiveField(null);
@@ -806,7 +807,7 @@ const BarberScheduleScreen = ({ navigation }) => {
         {renderRequests()}
 
         <View style={styles.panel}>
-          <Pressable style={styles.linkRow} onPress={handleAddLeave}>
+          <Pressable style={touch(styles.linkRow)} onPress={handleAddLeave}>
             <View style={styles.linkIcon}>
               <Ionicons
                 name="calendar-clear-outline"
@@ -853,10 +854,10 @@ const BarberScheduleScreen = ({ navigation }) => {
             </View>
 
             <Pressable
-              style={[
+              style={touch([
                 styles.submitButton,
                 scheduleRequestSubmitting && styles.disabledButton,
-              ]}
+              ])}
               onPress={handleSubmitRequest}
               disabled={scheduleRequestSubmitting}
             >
@@ -880,7 +881,7 @@ const BarberScheduleScreen = ({ navigation }) => {
         onRequestClose={closeEditor}
       >
         <View style={styles.modalOverlay}>
-          <Pressable style={styles.modalBackdrop} onPress={closeEditor} />
+          <Pressable style={touch(styles.modalBackdrop)} onPress={closeEditor} />
 
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
@@ -888,7 +889,7 @@ const BarberScheduleScreen = ({ navigation }) => {
                 {selectedDay ? formatDay(selectedDay) : ''}
               </Text>
 
-              <Pressable style={styles.closeButton} onPress={closeEditor}>
+              <Pressable style={touch(styles.closeButton)} onPress={closeEditor}>
                 <Ionicons name="close" size={22} color={Colors.text} />
               </Pressable>
             </View>
@@ -960,10 +961,10 @@ const BarberScheduleScreen = ({ navigation }) => {
                   return (
                     <Pressable
                       key={dayName}
-                      style={[
+                      style={touch([
                         styles.applyChip,
                         selected && styles.applyChipSelected,
-                      ]}
+                      ])}
                       onPress={() => toggleApplyDay(dayName)}
                     >
                       <Text
@@ -984,7 +985,7 @@ const BarberScheduleScreen = ({ navigation }) => {
                 <Text style={styles.formError}>{formError}</Text>
               ) : null}
 
-              <Pressable style={styles.saveButton} onPress={saveDayChanges}>
+              <Pressable style={touch(styles.saveButton)} onPress={saveDayChanges}>
                 <Text style={styles.saveButtonText}>Save changes</Text>
               </Pressable>
 
@@ -1007,17 +1008,9 @@ export default BarberScheduleScreen;
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
 
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', ...ui.canvas },
 
   loadingText: {
     marginTop: 12,
@@ -1036,12 +1029,7 @@ const styles = StyleSheet.create({
   },
 
   // Hero
-  hero: {
-    backgroundColor: Colors.primary,
-    borderRadius: 20,
-    padding: 18,
-    marginBottom: 14,
-  },
+  hero: { borderRadius: 20, padding: 18, marginBottom: 14, ...ui.hero },
 
   heroTitle: {
     color: Colors.textLight,
@@ -1096,14 +1084,7 @@ const styles = StyleSheet.create({
   },
 
   // Panels
-  panel: {
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: 12,
-    overflow: 'hidden',
-  },
+  panel: { borderWidth: 1, borderColor: Colors.border, marginBottom: 12, overflow: 'hidden', ...ui.card },
 
   hint: {
     color: Colors.textMuted,
@@ -1281,14 +1262,7 @@ const styles = StyleSheet.create({
   },
 
   // Errors
-  errorContainer: {
-    backgroundColor: Colors.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.error,
-    padding: 12,
-    marginBottom: 12,
-  },
+  errorContainer: { borderWidth: 1, borderColor: Colors.error, padding: 12, marginBottom: 12, ...ui.card },
 
   errorText: {
     color: Colors.error,
@@ -1347,11 +1321,12 @@ const styles = StyleSheet.create({
   submitButton: {
     minWidth: 150,
     height: 44,
-    borderRadius: 12,
     backgroundColor: Colors.accent,
     alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 16,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   submitButtonText: {
@@ -1375,15 +1350,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)',
   },
 
-  modalContent: {
-    backgroundColor: Colors.background,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    paddingHorizontal: 18,
-    paddingTop: 16,
-    paddingBottom: 24,
-    maxHeight: '90%',
-  },
+  modalContent: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 24, maxHeight: '90%', ...ui.sheet },
 
   modalHeader: {
     flexDirection: 'row',
@@ -1435,15 +1402,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
 
-  timeField: {
-    flex: 1,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-  },
+  timeField: { flex: 1, paddingVertical: 10, paddingHorizontal: 14, ...ui.field },
 
   timeFieldActive: {
     borderColor: Colors.secondary,
@@ -1560,14 +1519,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
 
-  saveButton: {
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 16,
-  },
+  saveButton: { height: 48, marginTop: 16, ...ui.action },
 
   saveButtonText: {
     color: Colors.accent,

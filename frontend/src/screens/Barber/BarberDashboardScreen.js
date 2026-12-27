@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, StatusBar, RefreshControl, ActivityIndicator, Switch } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -254,7 +255,7 @@ export default function BarberDashboardScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.primary },
-  scroll: { flex: 1, backgroundColor: Colors.background },
+  scroll: { flex: 1, ...ui.canvas },
   content: { padding: 18, paddingBottom: 40 },
 
   greeting: { color: Colors.text, fontSize: 26, fontWeight: '700', fontFamily: 'serif', marginTop: 2 },
@@ -268,25 +269,19 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   spaced: { marginTop: 22 },
 
-  availability: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, padding: 14, borderRadius: 16,
-    backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border,
-  },
+  availability: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, padding: 14, ...ui.ticket },
   availabilityText: { flex: 1 },
   availabilityTitle: { color: Colors.text, fontSize: 15, fontWeight: '700', marginBottom: 2 },
 
   statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 16 },
-  breakButton: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16,
-    borderRadius: 22, backgroundColor: Colors.primary,
-  },
+  breakButton: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, ...ui.action },
   breakButtonText: { color: Colors.accent, fontSize: 13, fontWeight: '800' },
 
-  retry: { minHeight: 44, minWidth: 120, marginTop: 12, paddingHorizontal: 20, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },
+  retry: { minWidth: 120, marginTop: 12, paddingHorizontal: 20, ...ui.action },
   retryText: { color: Colors.accent, fontSize: 14, fontWeight: '800' },
   stale: { marginTop: 16, minHeight: 44, paddingVertical: 4, justifyContent: 'center' },
 
-  card: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 18, padding: 16 },
+  card: { borderWidth: 1, borderColor: Colors.border, padding: 16, ...ui.card },
   cardTitle: { color: Colors.text, fontSize: 16, fontWeight: '700', marginBottom: 3 },
   cardBody: { marginTop: 14 },
   legend: { flexDirection: 'row', gap: 16, marginTop: 14 },
@@ -296,14 +291,20 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 26, marginBottom: 12 },
   sectionTitle: { color: Colors.text, fontSize: 18, fontWeight: '700', fontFamily: 'serif' },
 
-  request: { backgroundColor: Colors.primary, borderRadius: 16, padding: 16, marginTop: 18 },
+  request: { borderRadius: 16, padding: 16, marginTop: 18, ...ui.glass },
   requestTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
   requestName: { flex: 1, color: Colors.white, fontSize: 18, fontWeight: '700', marginRight: 10 },
   requestTimer: { color: Colors.accent, fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
   requestText: { color: Colors.white, opacity: 0.75, fontSize: 13, marginTop: 3 },
   requestBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 },
   requestAmount: { color: Colors.white, fontSize: 17, fontWeight: '700' },
-  requestButton: { backgroundColor: Colors.accent, borderRadius: 10, minHeight: 44, paddingHorizontal: 18, justifyContent: 'center' },
+  requestButton: {
+    backgroundColor: Colors.accent,
+    paddingHorizontal: 18,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
+  },
   requestButtonText: { color: Colors.primary, fontSize: 13, fontWeight: '800' },
 
   slots: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3 },

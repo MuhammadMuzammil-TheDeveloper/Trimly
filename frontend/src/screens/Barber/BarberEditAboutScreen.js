@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StatusBar,
@@ -81,7 +82,7 @@ export default function BarberEditAboutScreen({ navigation }) {
       <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} disabled={saving}
-          onPress={() => navigation.goBack()} style={styles.back}>
+          onPress={() => navigation.goBack()} style={touch(styles.back)}>
           <Ionicons name="arrow-back" size={22} color={Colors.textLight} />
         </Pressable>
         <Text style={styles.title}>About & specialties</Text>
@@ -110,7 +111,7 @@ export default function BarberEditAboutScreen({ navigation }) {
             <View style={styles.chips}>
               {specialties.map(item => (
                 <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Remove ${item}`}
-                  disabled={saving || uncertain} onPress={() => remove(item)} style={styles.chip}>
+                  disabled={saving || uncertain} onPress={() => remove(item)} style={touch(styles.chip)}>
                   <Text style={styles.chipText}>{item}</Text>
                   <Ionicons name="close" size={14} color={Colors.primary} />
                 </Pressable>
@@ -131,7 +132,7 @@ export default function BarberEditAboutScreen({ navigation }) {
                 accessibilityLabel="New specialty"
               />
               <Pressable accessibilityRole="button" accessibilityLabel="Add specialty"
-                disabled={saving || uncertain} onPress={add} style={styles.addButton}>
+                disabled={saving || uncertain} onPress={add} style={touch(styles.addButton)}>
                 <Ionicons name="add" size={22} color={Colors.white} />
               </Pressable>
             </View>
@@ -142,12 +143,12 @@ export default function BarberEditAboutScreen({ navigation }) {
 
         <View style={styles.bar}>
           {uncertain ? (
-            <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.save}>
+            <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={touch(styles.save)}>
               <Text style={styles.saveText}>Back to profile</Text>
             </Pressable>
           ) : (
             <Pressable accessibilityRole="button" disabled={saving || (!changed && !draft.trim())} onPress={save}
-              style={[styles.save, (saving || (!changed && !draft.trim())) && styles.dim]}>
+              style={touch([styles.save, (saving || (!changed && !draft.trim())) && styles.dim])}>
               {saving ? <ActivityIndicator color={Colors.white} /> : <Text style={styles.saveText}>Save changes</Text>}
             </Pressable>
           )}
@@ -159,21 +160,22 @@ export default function BarberEditAboutScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  safe: { flex: 1, backgroundColor: Colors.background },
+  safe: { flex: 1, ...ui.canvas },
   header: {
-    backgroundColor: Colors.primary, height: 58, paddingHorizontal: 16, flexDirection: 'row',
-    alignItems: 'center', justifyContent: 'space-between',
+    height: 58,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    ...ui.glass,
   },
   back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 16, fontWeight: '600', color: Colors.textLight },
   body: { padding: 20 },
-  card: { backgroundColor: Colors.surface, borderRadius: 20, padding: 20 },
+  card: { padding: 20, ...ui.card },
   label: { fontSize: 13, fontWeight: '700', color: Colors.primary, marginBottom: 8 },
   gap: { marginTop: 22 },
-  input: {
-    borderWidth: 1, borderColor: Colors.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12,
-    fontSize: 15, color: Colors.text, backgroundColor: Colors.white,
-  },
+  input: { paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: Colors.text, ...ui.field },
   bio: { minHeight: 120 },
   count: { alignSelf: 'flex-end', marginTop: 6, fontSize: 12, color: Colors.textMuted },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
@@ -184,12 +186,10 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13, color: Colors.primary, fontWeight: '600' },
   muted: { fontSize: 13, color: Colors.textMuted },
   addRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  addButton: {
-    width: 46, height: 46, borderRadius: 12, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center',
-  },
+  addButton: { width: 46, height: 46, ...ui.action },
   error: { marginTop: 14, color: Colors.error, fontSize: 13 },
   bar: { padding: 16, backgroundColor: Colors.surface, borderTopWidth: 1, borderTopColor: Colors.border },
-  save: { height: 50, borderRadius: 14, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
+  save: { height: 50, ...ui.action },
   saveText: { color: Colors.white, fontSize: 15, fontWeight: '700' },
   dim: { opacity: 0.45 },
 });

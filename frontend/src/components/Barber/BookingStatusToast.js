@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -142,7 +143,7 @@ export default function BookingStatusToast() {
 
   return (
     <Pressable
-      style={[styles.toast, { bottom: insets.bottom + 84 }]}
+      style={touch([styles.toast, { bottom: insets.bottom + 84 }])}
       onPress={() => setToast(null)}
     >
       <Ionicons name={toast.icon} size={22} color={toast.color} />
@@ -159,14 +160,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: Colors.primary,
     borderRadius: 14,
-    borderWidth: 1,
     borderColor: Colors.borderDark,
     paddingVertical: 13,
     paddingHorizontal: 14,
     zIndex: 1000,
     elevation: 1000,
+    ...ui.glass,
   },
 
   text: {

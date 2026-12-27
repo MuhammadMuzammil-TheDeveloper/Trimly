@@ -1,3 +1,4 @@
+import { ui } from '../../../theme/luxury';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -207,7 +208,7 @@ export default function StatisticsScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+  container: { flex: 1, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -241,24 +242,11 @@ const styles = StyleSheet.create({
   periodText: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary },
   periodTextActive: { color: Colors.accent },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  metric: {
-    width: '48%',
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
+  metric: { width: '48%', padding: 14, borderWidth: 1, borderColor: Colors.border, ...ui.card },
   metricValue: { fontSize: 18, fontWeight: '700', color: Colors.text, marginTop: 8 },
   metricLabel: { fontSize: 12, color: Colors.textSecondary, marginTop: 2 },
   sectionTitle: { fontSize: 15, fontWeight: '700', color: Colors.text, marginTop: 22, marginBottom: 10 },
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
+  card: { padding: 14, borderWidth: 1, borderColor: Colors.border, ...ui.card },
   chart: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
   barColumn: { flex: 1, alignItems: 'center' },
   barTrack: { height: 110, justifyContent: 'flex-end' },
@@ -270,6 +258,6 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 13, color: Colors.textMuted, textAlign: 'center', paddingVertical: 6 },
   state: { alignItems: 'center', paddingVertical: 50, gap: 10 },
   stateText: { fontSize: 14, color: Colors.textSecondary, textAlign: 'center' },
-  retryButton: { backgroundColor: Colors.primary, borderRadius: 10, paddingHorizontal: 18, paddingVertical: 10 },
+  retryButton: { paddingHorizontal: 18, paddingVertical: 10, ...ui.action },
   retryText: { color: Colors.accent, fontWeight: '700' },
 });

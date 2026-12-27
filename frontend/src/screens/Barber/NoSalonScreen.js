@@ -1,3 +1,5 @@
+import { ui } from '../../theme/luxury';
+import { authColors as COLORS } from '../../theme/auth';
 import React from 'react';
 import {
   View,
@@ -12,17 +14,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import useAuthStore from '../../store/useAuthStore';
-
-const COLORS = {
-  background: '#F5F3ED',
-  dark: '#181614',
-  gold: '#E5C583',
-  goldDark: '#B99A5B',
-  white: '#FFFFFF',
-  text: '#24211D',
-  textSecondary: '#77716A',
-  border: '#E9E5DC',
-};
 
 const STEPS = [
   'Share your registered phone number with the salon owner.',
@@ -76,10 +67,10 @@ const NoSalonScreen = ({ navigation, onRefresh, refreshing }) => {
           activeOpacity={0.85}
         >
           {refreshing ? (
-            <ActivityIndicator color={COLORS.dark} />
+            <ActivityIndicator color={ui.c.onAction} />
           ) : (
             <>
-              <Ionicons name="refresh" size={18} color={COLORS.dark} />
+              <Ionicons name="refresh" size={18} color={ui.c.onAction} />
               <Text style={styles.primaryText}>Check again</Text>
             </>
           )}
@@ -99,15 +90,7 @@ const NoSalonScreen = ({ navigation, onRefresh, refreshing }) => {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
-  hero: {
-    backgroundColor: COLORS.dark,
-    paddingHorizontal: 25,
-    paddingTop: 30,
-    paddingBottom: 48,
-    borderBottomLeftRadius: 30,
-    borderBottomRightRadius: 30,
-    overflow: 'hidden',
-  },
+  hero: { paddingHorizontal: 25, paddingTop: 30, paddingBottom: 48, overflow: 'hidden', ...ui.hero },
   orbit: {
     position: 'absolute',
     width: 210,
@@ -172,11 +155,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     minHeight: 52,
-    backgroundColor: '#FCFBF8',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
     paddingHorizontal: 15,
+    ...ui.ticket,
   },
   phone: { color: COLORS.text, fontSize: 16, fontWeight: '700', letterSpacing: 1 },
   stepRow: { flexDirection: 'row', gap: 12, marginBottom: 12 },
@@ -190,18 +170,9 @@ const styles = StyleSheet.create({
   },
   stepNumber: { color: COLORS.dark, fontSize: 12, fontWeight: '700' },
   stepText: { flex: 1, color: COLORS.text, fontSize: 13, lineHeight: 19 },
-  primaryButton: {
-    minHeight: 54,
-    backgroundColor: COLORS.gold,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 14,
-  },
+  primaryButton: { flexDirection: 'row', gap: 10, marginTop: 14, ...ui.action },
   disabled: { opacity: 0.6 },
-  primaryText: { color: COLORS.dark, fontSize: 15, fontWeight: '700' },
+  primaryText: { color: COLORS.dark, fontSize: 15, fontWeight: '700', ...ui.actionText },
   logoutButton: { alignSelf: 'center', marginTop: 18, padding: 6 },
   logoutText: { color: COLORS.goldDark, fontSize: 14, fontWeight: '700' },
 });

@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 import {
   View,
   Text,
@@ -440,10 +441,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
 
-  scrollView: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  scrollView: { flex: 1, ...ui.canvas },
 
   scrollContent: {
     paddingBottom: 30,
@@ -455,9 +453,7 @@ const styles = StyleSheet.create({
 
   // Hero
   hero: {
-    backgroundColor: Colors.primary,
     borderRadius: 26,
-    borderWidth: 1,
     borderColor: Colors.borderDark,
     marginHorizontal: 16,
     marginTop: 16,
@@ -465,6 +461,7 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 56,
     overflow: 'hidden',
+    ...ui.hero,
   },
 
   orbitalRingOuter: {
@@ -615,12 +612,13 @@ const styles = StyleSheet.create({
   editButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: Colors.accent,
     paddingVertical: 12,
     paddingHorizontal: 28,
-    borderRadius: 14,
     gap: 7,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   editButtonText: {
@@ -697,13 +695,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
 
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
+  card: { padding: 16, borderWidth: 1, borderColor: Colors.border, ...ui.card },
 
   cardHeader: {
     flexDirection: 'row',
@@ -881,15 +873,14 @@ const styles = StyleSheet.create({
   },
 
   logoutCard: {
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: '#F2D8D8',
-    borderRadius: 16,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 20,
     marginBottom: 20,
+    ...ui.card,
   },
 
   logoutIcon: {

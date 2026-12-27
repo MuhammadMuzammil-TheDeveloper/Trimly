@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 
 import React from 'react';
 import {
@@ -78,12 +79,12 @@ const styles = StyleSheet.create({
   header: {
     height: 56,
     paddingHorizontal: 18,
-    backgroundColor: Colors.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderDark,
+    ...ui.hero,
   },
 
   brandRow: {

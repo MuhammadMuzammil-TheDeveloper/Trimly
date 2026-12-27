@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 
 import React from 'react';
 import {
@@ -76,7 +77,7 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
 
   return (
     <Pressable
-      style={styles.card}
+      style={touch(styles.card)}
       onPress={onPress}
       disabled={!onPress}
     >
@@ -142,14 +143,7 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
 };
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E8E2DA',
-  },
+  card: { padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#E8E2DA', ...ui.card },
 
   risk: {
     marginTop: 10,

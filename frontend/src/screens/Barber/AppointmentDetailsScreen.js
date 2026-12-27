@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -605,20 +606,17 @@ const InfoRow = ({ icon, label, value, highlight }) => (
 /* Styles */
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  safeArea: { flex: 1, ...ui.canvas },
 
   header: {
     height: 56,
     paddingHorizontal: 16,
-    backgroundColor: Colors.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderDark,
+    ...ui.glass,
   },
 
   headerTitle: {
@@ -663,14 +661,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
 
-  card: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 14,
-    padding: 16,
-    marginBottom: 14,
-  },
+  card: { borderWidth: 1, borderColor: Colors.border, padding: 16, marginBottom: 14, ...ui.card },
 
   sectionTitle: {
     color: Colors.text,
@@ -831,13 +822,13 @@ const styles = StyleSheet.create({
 
   primaryButton: {
     flex: 1,
-    minHeight: 48,
     backgroundColor: Colors.accent,
-    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 8,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   primaryText: {
@@ -848,13 +839,13 @@ const styles = StyleSheet.create({
 
   rejectButton: {
     flex: 0.8,
-    minHeight: 48,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.error,
-    borderRadius: 12,
     alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   rejectText: {
@@ -880,13 +871,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
 
-  paymentBox: {
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 14,
-  },
+  paymentBox: { padding: 14, ...ui.ticket },
 
   paidBox: {
     borderColor: Colors.success,

@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -232,11 +233,11 @@ const LeaveModal = ({ navigation }) => {
 
     return (
       <Pressable
-        style={[
+        style={touch([
           styles.timeField,
           isActive && styles.timeFieldActive,
           fullDay && styles.timeFieldDisabled,
-        ]}
+        ])}
         onPress={() => setActiveField(isActive ? null : field)}
         disabled={fullDay}
       >
@@ -267,11 +268,11 @@ const LeaveModal = ({ navigation }) => {
                 <Pressable
                   key={option}
                   disabled={disabled}
-                  style={[
+                  style={touch([
                     styles.optionChip,
                     selected && styles.optionChipSelected,
                     disabled && styles.optionChipDisabled,
-                  ]}
+                  ])}
                   onPress={() => handlePickTime(activeField, option)}
                 >
                   <Text
@@ -319,7 +320,7 @@ const LeaveModal = ({ navigation }) => {
         </View>
 
         <Pressable
-          style={styles.deleteButton}
+          style={touch(styles.deleteButton)}
           onPress={() => handleDeleteLeave(item._id)}
           disabled={isDeleting}
         >
@@ -341,7 +342,7 @@ const LeaveModal = ({ navigation }) => {
 
       {/* Header */}
       <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={() => navigation.goBack()}>
+        <Pressable style={touch(styles.backButton)} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={21} color={Colors.accent} />
         </Pressable>
 
@@ -377,7 +378,7 @@ const LeaveModal = ({ navigation }) => {
                 return (
                   <Pressable
                     key={option.key}
-                    style={[styles.dateChip, selected && styles.dateChipSelected]}
+                    style={touch([styles.dateChip, selected && styles.dateChipSelected])}
                     onPress={() => {
                       setLeaveDate(option.key);
                       setFormError('');
@@ -447,7 +448,7 @@ const LeaveModal = ({ navigation }) => {
             {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
             <Pressable
-              style={[styles.addButton, leaveSubmitting && styles.disabledButton]}
+              style={touch([styles.addButton, leaveSubmitting && styles.disabledButton])}
               onPress={handleAddLeave}
               disabled={leaveSubmitting}
             >
@@ -510,10 +511,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
 
-  body: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  body: { flex: 1, ...ui.canvas },
 
   // Header
   header: {
@@ -521,9 +519,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 18,
     paddingVertical: 14,
-    backgroundColor: Colors.primary,
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderDark,
+    ...ui.glass,
   },
 
   backButton: {
@@ -557,13 +555,7 @@ const styles = StyleSheet.create({
   },
 
   // Form card
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 16,
-  },
+  card: { borderWidth: 1, borderColor: Colors.border, padding: 16, ...ui.card },
 
   cardTitle: {
     color: Colors.text,
@@ -659,15 +651,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
 
-  timeField: {
-    flex: 1,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-  },
+  timeField: { flex: 1, paddingVertical: 10, paddingHorizontal: 14, ...ui.field },
 
   timeFieldActive: {
     borderColor: Colors.secondary,
@@ -737,17 +721,7 @@ const styles = StyleSheet.create({
   },
 
   // Reason
-  reasonInput: {
-    minHeight: 74,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    color: Colors.text,
-    fontSize: 14,
-  },
+  reasonInput: { paddingHorizontal: 14, paddingVertical: 10, color: Colors.text, fontSize: 14, ...ui.field },
 
   formError: {
     color: Colors.error,
@@ -758,12 +732,13 @@ const styles = StyleSheet.create({
   addButton: {
     height: 50,
     backgroundColor: Colors.accent,
-    borderRadius: 13,
     marginTop: 18,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 6,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   addButtonText: {
@@ -810,12 +785,11 @@ const styles = StyleSheet.create({
   leaveCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: 12,
     marginBottom: 10,
+    ...ui.card,
   },
 
   leaveIcon: {
@@ -865,14 +839,7 @@ const styles = StyleSheet.create({
     marginTop: 30,
   },
 
-  emptyContainer: {
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 26,
-    alignItems: 'center',
-  },
+  emptyContainer: { borderWidth: 1, borderColor: Colors.border, padding: 26, alignItems: 'center', ...ui.card },
 
   emptyTitle: {
     color: Colors.text,

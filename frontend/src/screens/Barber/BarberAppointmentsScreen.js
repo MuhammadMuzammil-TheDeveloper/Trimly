@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 import React from 'react';
 import {
   View,
@@ -408,16 +409,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
 
-  retryButton: {
-    minHeight: 44,
-    minWidth: 120,
-    marginTop: 14,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-  },
+  retryButton: { minWidth: 120, marginTop: 14, paddingHorizontal: 20, ...ui.action },
   retryText: {
     color: Colors.accent,
     fontSize: 14,
@@ -436,12 +428,12 @@ const styles = StyleSheet.create({
   header: {
     height: 56,
     paddingHorizontal: 18,
-    backgroundColor: Colors.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderDark,
+    ...ui.glass,
   },
 
   brandRow: {
@@ -498,10 +490,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  scrollView: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  scrollView: { flex: 1, ...ui.canvas },
 
   scrollContent: {
     paddingHorizontal: 14,
@@ -525,12 +514,11 @@ const styles = StyleSheet.create({
 
   tabs: {
     flexDirection: 'row',
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 14,
     padding: 4,
     marginBottom: 18,
+    ...ui.card,
   },
 
   tab: {
@@ -556,15 +544,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  card: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 14,
-    elevation: 2,
-  },
+  card: { borderWidth: 1, borderColor: Colors.border, padding: 14, marginBottom: 14, elevation: 2, ...ui.card },
 
   cardTop: {
     flexDirection: 'row',
@@ -607,12 +587,11 @@ const styles = StyleSheet.create({
   timeBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceSecondary,
-    borderRadius: 11,
     paddingVertical: 11,
     paddingHorizontal: 12,
     marginTop: 14,
     marginBottom: 12,
+    ...ui.ticket,
   },
 
   timeText: {
@@ -644,11 +623,12 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: Colors.accent,
-    borderRadius: 12,
     paddingVertical: 13,
     gap: 7,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   primaryButtonText: {
@@ -660,12 +640,13 @@ const styles = StyleSheet.create({
   secondaryButton: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: Colors.background,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 12,
     paddingVertical: 13,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   fullWidthButton: {
@@ -694,14 +675,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  emptyCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 18,
-    padding: 28,
-    alignItems: 'center',
-  },
+  emptyCard: { borderWidth: 1, borderColor: Colors.border, padding: 28, alignItems: 'center', ...ui.card },
 
   emptyTitle: {
     color: Colors.text,
