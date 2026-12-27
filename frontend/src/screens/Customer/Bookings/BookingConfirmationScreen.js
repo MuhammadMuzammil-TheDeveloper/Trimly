@@ -1,7 +1,8 @@
+import { ui } from '../../../theme/luxury';
 
 import React from 'react';
 import {
-    View,
+    View, ScrollView,
     Text,
     StyleSheet,
     TouchableOpacity,
@@ -34,22 +35,21 @@ const BookingConfirmationScreen = () => {
 
     return (
         <SafeAreaView style={styles.container}>
-            <View style={styles.content}>
+            <ScrollView contentContainerStyle={styles.content}>
                 <View style={styles.successIcon}>
                     <Ionicons
                         name="checkmark"
                         size={48}
-                        color={Colors.background}
+                        color={ui.c.onSuccess}
                     />
                 </View>
 
                 <Text style={styles.heading}>
-                    Booking Confirmed!
+                    Booking confirmed
                 </Text>
 
                 <Text style={styles.subtitle}>
-                    Your deposit has been paid successfully.
-                    Your appointment is now confirmed.
+                    Your deposit is paid. Show this code at the salon.
                 </Text>
 
                 <View style={styles.codeCard}>
@@ -67,7 +67,7 @@ const BookingConfirmationScreen = () => {
                 </View>
 
                 <TouchableOpacity
-                    style={styles.button}
+                    accessibilityRole="button" style={styles.button}
                     onPress={handleViewBookings}
                 >
                     <Text style={styles.buttonText}>
@@ -80,97 +80,40 @@ const BookingConfirmationScreen = () => {
                         color={Colors.white}
                     />
                 </TouchableOpacity>
-            </View>
+            </ScrollView>
         </SafeAreaView>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: Colors.background,
-    },
+    container: { flex: 1, ...ui.canvas },
 
-    content: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        padding: 25,
-    },
+    content: { flexGrow: 1, ...ui.center, padding: 24 },
 
     successIcon: {
-        width: 90,
-        height: 90,
-        borderRadius: 45,
-        backgroundColor: Colors.secondary,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: 25,
+      ...ui.center,
+      backgroundColor: ui.c.success,
+      width: 80,
+      height: 80,
+      borderRadius: 40,
+      marginBottom: 18,
     },
 
-    heading: {
-        fontSize: 25,
-        fontWeight: '700',
-        color: Colors.primary,
-        textAlign: 'center',
-    },
+    heading: { color: Colors.primary, textAlign: 'center', ...ui.type.title },
 
-    subtitle: {
-        fontSize: 13,
-        color: Colors.textSecondary,
-        textAlign: 'center',
-        lineHeight: 21,
-        marginTop: 12,
-        marginBottom: 30,
-    },
+    subtitle: { color: Colors.textSecondary, textAlign: 'center', marginTop: 12, marginBottom: 30, ...ui.type.body },
 
-    codeCard: {
-        width: '100%',
-        backgroundColor: Colors.surface,
-        borderWidth: 1,
-        borderColor: Colors.border,
-        borderRadius: 15,
-        padding: 22,
-        alignItems: 'center',
-        marginBottom: 25,
-    },
+    codeCard: { width: '100%', padding: 22, alignItems: 'center', marginBottom: 25, ...ui.ticket },
 
-    codeLabel: {
-        fontSize: 10,
-        fontWeight: '700',
-        letterSpacing: 1.5,
-        color: Colors.textMuted,
-    },
+    codeLabel: ui.kicker,
 
-    code: {
-        fontSize: 21,
-        fontWeight: '800',
-        color: Colors.secondary,
-        marginTop: 12,
-    },
+    code: { ...ui.heading, letterSpacing: 2, marginTop: 12 },
 
-    codeHint: {
-        fontSize: 11,
-        color: Colors.textMuted,
-        marginTop: 9,
-    },
+    codeHint: { marginTop: 9, ...ui.muted },
 
-    button: {
-        width: '100%',
-        height: 53,
-        backgroundColor: Colors.primary,
-        borderRadius: 11,
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-        gap: 10,
-    },
+    button: { width: '100%', flexDirection: 'row', gap: 10, ...ui.action },
 
-    buttonText: {
-        fontSize: 14,
-        fontWeight: '700',
-        color: Colors.white,
-    },
+    buttonText: ui.actionText,
 });
 
 export default BookingConfirmationScreen;

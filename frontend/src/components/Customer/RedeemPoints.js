@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -41,7 +42,7 @@ export default function RedeemPoints({ redemption: r, onCheck, offPeak, disabled
       {r.summaryError ? (
         <>
           <Text style={styles.error}>{r.summaryError}</Text>
-          <Pressable accessibilityRole="button" disabled={disabled} onPress={r.reload} hitSlop={6} style={styles.link}>
+          <Pressable accessibilityRole="button" disabled={disabled} onPress={r.reload} hitSlop={6} style={touch(styles.link)}>
             <Text style={styles.linkText}>Try again</Text>
           </Pressable>
         </>
@@ -90,7 +91,7 @@ export default function RedeemPoints({ redemption: r, onCheck, offPeak, disabled
       {r.points > 0 && (
         <>
           {(!known || r.points > max) && <Text style={styles.muted}>{r.points} points are still selected.</Text>}
-          <Pressable accessibilityRole="button" disabled={disabled} onPress={r.clear} hitSlop={6} style={styles.link}>
+          <Pressable accessibilityRole="button" disabled={disabled} onPress={r.clear} hitSlop={6} style={touch(styles.link)}>
             <Text style={styles.linkText}>Don't use points</Text>
           </Pressable>
         </>
@@ -109,23 +110,23 @@ function Row({ label, value, bold }) {
 }
 
 const styles = StyleSheet.create({
-  card: { marginTop: 16, padding: 16, borderRadius: 18, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, gap: 8 },
+  card: { marginTop: 16, padding: 16, gap: 8, ...ui.ticket },
   top: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   title: { fontSize: 16, fontWeight: '800', color: Colors.text },
   muted: { fontSize: 13, color: Colors.textSecondary, lineHeight: 18, flexShrink: 1 },
   small: { fontSize: 12, color: Colors.textSecondary, marginTop: 4 },
   error: { fontSize: 13, color: Colors.error, lineHeight: 18 },
-  stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18, marginVertical: 4 },
-  step: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.accent },
+  stepper: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginVertical: 4 },
+  step: { ...ui.iconButton, backgroundColor: ui.c.warning },
   dim: { opacity: 0.45 },
-  points: { minWidth: 110, textAlign: 'center', fontSize: 17, fontWeight: '800', color: Colors.text },
-  check: { minHeight: 46, borderRadius: 14, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
-  checkText: { color: Colors.textLight, fontWeight: '700' },
-  quote: { padding: 12, borderRadius: 14, backgroundColor: Colors.background, gap: 6 },
+  points: { flexShrink: 1, textAlign: 'center', fontSize: 17, fontWeight: '800', color: Colors.text },
+  check: { ...ui.action },
+  checkText: ui.actionText,
+  quote: { padding: 12, gap: 6, ...ui.card },
   row: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   rowLabel: { fontSize: 13, color: Colors.textSecondary, flexShrink: 1 },
   rowValue: { fontSize: 13, color: Colors.text },
   bold: { fontWeight: '800', color: Colors.text },
-  link: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
-  linkText: { color: Colors.secondary, fontWeight: '700' },
+  link: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center' },
+  linkText: ui.kicker,
 });

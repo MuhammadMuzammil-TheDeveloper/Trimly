@@ -1,5 +1,7 @@
+import { ui, touch } from '../../../theme/luxury';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import React from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
 import formatDuration from '../../../utils/formatDuration';
@@ -43,41 +45,18 @@ const BookingReviewScreen = ({ navigation, route }) => {
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-          disabled={isSubmitting}
-        >
-          <Ionicons
-            name="arrow-back"
-            size={22}
-            color={Colors.primary}
-          />
+      <StatusBar barStyle="light-content" backgroundColor={ui.c.chrome} />
+      <SafeAreaView edges={['top']} style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" style={touch(styles.backButton)}
+          onPress={() => navigation.goBack()} disabled={isSubmitting}>
+          <Ionicons name="arrow-back" size={23} color={ui.c.onChrome} />
         </Pressable>
-
-        <View>
-          <Text style={styles.eyebrow}>ALMOST THERE</Text>
-          <Text style={styles.headerTitle}>Review booking</Text>
-        </View>
-      </View>
-
+        <Text style={styles.headerTitle} accessibilityRole="header">Review booking</Text>
+      </SafeAreaView>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Confirmation heading */}
-        <View style={styles.intro}>
-          <Text style={styles.introTitle}>
-            Your appointment,{'\n'}your way.
-          </Text>
-
-          <Text style={styles.introSubtitle}>
-            Review everything before confirming your booking.
-          </Text>
-        </View>
-
         {/* Salon */}
         <View style={styles.card}>
           <Text style={styles.cardEyebrow}>SALON</Text>
@@ -87,7 +66,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="storefront-outline"
                 size={22}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
             </View>
 
@@ -117,7 +96,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="person-outline"
                 size={19}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
             </View>
 
@@ -136,7 +115,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="calendar-outline"
                 size={19}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
             </View>
 
@@ -155,7 +134,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="time-outline"
                 size={19}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
             </View>
 
@@ -174,19 +153,17 @@ const BookingReviewScreen = ({ navigation, route }) => {
         {/* Selected services */}
         <View style={styles.servicesSection}>
           <View style={styles.servicesHeading}>
-            <View>
+
+            <View style={{ flex: 1 }}>
               <Text style={styles.sectionTitle}>
                 Selected services
               </Text>
 
-              <Text style={styles.sectionSubtitle}>
-                {selectedServices.length} services selected
-              </Text>
             </View>
 
             <Pressable
               onPress={() => navigation.goBack()}
-              style={styles.editButton}
+              style={touch(styles.editButton)}
               disabled={isSubmitting}
             >
               <Text style={styles.editButtonText}>Edit</Text>
@@ -231,9 +208,10 @@ const BookingReviewScreen = ({ navigation, route }) => {
                   </Text>
 
                   <Pressable
-                    onPress={() => removeService(serviceId)}
+                    accessibilityLabel={'Remove ' + (service.name || 'service')} accessibilityRole="button"
+                  onPress={() => removeService(serviceId)}
                     hitSlop={10}
-                    style={styles.removeButton}
+                    style={touch(styles.removeButton)}
                     disabled={isSubmitting || submitted}
                   >
                     <Ionicons
@@ -300,7 +278,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
           )}
           {!joiningQueue && !display && !submitted && (
             priceQuote.loading
-              ? <ActivityIndicator color={Colors.secondary} />
+              ? <ActivityIndicator color={ui.c.goldOnCard} />
               : <Pressable onPress={priceQuote.retry} accessibilityRole="button">
                 <Text style={styles.secondaryText}>{priceQuote.error || 'The price has not been confirmed.'} Tap to try again.</Text>
               </Pressable>
@@ -328,7 +306,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
           <Ionicons
             name="information-circle-outline"
             size={18}
-            color={Colors.secondary}
+            color={ui.c.goldOnCard}
           />
 
           <Text style={styles.noteText}>
@@ -341,7 +319,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
         </View>
         {selectedSlot?.endsAfterClosing ? (
           <View style={styles.note}>
-            <Ionicons name="alert-circle-outline" size={18} color={Colors.secondary} />
+            <Ionicons name="alert-circle-outline" size={18} color={ui.c.goldOnCard} />
             <Text style={styles.noteText}>This slot is at the end of the barber's working day. The barber may decline this request.</Text>
           </View>
         ) : null}
@@ -349,24 +327,24 @@ const BookingReviewScreen = ({ navigation, route }) => {
 
       {/* Bottom confirmation bar */}
       <View style={styles.bottomBar}>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <Text style={styles.bottomLabel}>{quote ? 'TOTAL AFTER POINTS' : 'TOTAL AMOUNT'}</Text>
           <Text style={styles.bottomPrice}>
             Rs. {formatAmount(display ? display.totalAmount : totalAmount)}
           </Text>
         </View>
 
-        <Pressable
-          style={[
+        <Pressable accessibilityRole="button"
+          style={touch([
             styles.confirmButton,
             confirmDisabled && styles.disabledButton,
-          ]}
+          ])}
           disabled={confirmDisabled}
           onPress={confirm}
         >
           {isSubmitting ? (
             <ActivityIndicator
-              color={Colors.white}
+              color={ui.c.onAction}
               size="small"
             />
           ) : (
@@ -378,7 +356,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="arrow-forward"
                 size={17}
-                color={Colors.white}
+                color={ui.c.onAction}
               />
             </>
           )}
@@ -405,12 +383,12 @@ const BookingReviewScreen = ({ navigation, route }) => {
         onRequestClose={() => {}}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.successModal}>
+          <ScrollView style={styles.successModal} contentContainerStyle={{ alignItems: "center" }}>
             <View style={styles.successIconContainer}>
               <Ionicons
                 name="checkmark"
                 size={34}
-                color={Colors.white}
+                color={ui.c.onAction}
               />
             </View>
 
@@ -419,7 +397,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
             </Text>
 
             <Text style={styles.successTitle}>
-              You're one step{'\n'}closer to looking sharp.
+              {bookingConfirmation?.status === 'CONFIRMED' ? 'Booking confirmed' : 'Request sent'}
             </Text>
 
             <Text style={styles.successDescription}>
@@ -461,7 +439,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="time-outline"
                 size={18}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
 
               <Text style={styles.acceptanceText}>
@@ -477,7 +455,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
             </View>
 
             <Pressable
-              style={styles.modalButton}
+              style={touch(styles.modalButton)}
               onPress={navigateToBookings}
             >
               <Text style={styles.modalButtonText}>
@@ -487,14 +465,11 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="arrow-forward"
                 size={18}
-                color={Colors.white}
+                color={ui.c.onAction}
               />
             </Pressable>
 
-            <Text style={styles.modalFooter}>
-              THANK YOU FOR CHOOSING TRIMLY
-            </Text>
-          </View>
+            </ScrollView>
         </View>
       </Modal>
     </View>
@@ -502,70 +477,20 @@ const BookingReviewScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 55,
-    paddingBottom: 18,
+    ...ui.hero,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    gap: 8,
   },
-  backButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: Colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  eyebrow: {
-    color: Colors.secondary,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 2,
-  },
-  headerTitle: {
-    color: Colors.primary,
-    fontSize: 23,
-    fontWeight: '700',
-    marginTop: 3,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 35,
-  },
-  intro: {
-    marginBottom: 23,
-  },
-  introTitle: {
-    fontSize: 28,
-    lineHeight: 35,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-  introSubtitle: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 8,
-    lineHeight: 20,
-  },
-  card: {
-    backgroundColor: Colors.white,
-    padding: 17,
-    borderRadius: 15,
-    marginBottom: 15,
-  },
-  cardEyebrow: {
-    color: Colors.textSecondary,
-    fontSize: 10,
-    letterSpacing: 1.5,
-    fontWeight: '700',
-    marginBottom: 16,
-  },
+  backButton: ui.iconButton,
+  headerTitle: { ...ui.type.heading, color: ui.c.onChrome, flexShrink: 1 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 32 },
+  card: { padding: 17, marginBottom: 15, ...ui.card },
+  cardEyebrow: { marginBottom: 16, ...ui.kicker },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -582,16 +507,8 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: 13,
   },
-  primaryText: {
-    color: Colors.primary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  secondaryText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
-  },
+  primaryText: { color: Colors.primary, ...ui.type.subheading },
+  secondaryText: { marginTop: 4, ...ui.muted },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -609,18 +526,8 @@ const styles = StyleSheet.create({
   detailContent: {
     flex: 1,
   },
-  detailLabel: {
-    color: Colors.textSecondary,
-    fontSize: 9,
-    letterSpacing: 1,
-    fontWeight: '700',
-  },
-  detailValue: {
-    color: Colors.primary,
-    fontSize: 13,
-    fontWeight: '600',
-    marginTop: 4,
-  },
+  detailLabel: ui.muted,
+  detailValue: { marginTop: 4, ...ui.label },
   detailDivider: {
     height: 1,
     backgroundColor: Colors.border,
@@ -637,57 +544,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 14,
   },
-  sectionTitle: {
-    color: Colors.primary,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  sectionSubtitle: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
-  },
+  sectionTitle: ui.heading,
+  sectionSubtitle: { ...ui.muted, marginVertical: 6 },
   editButton: {
     paddingHorizontal: 15,
     paddingVertical: 8,
     backgroundColor: Colors.surfaceSecondary,
-    borderRadius: 20,
+    ...ui.iconButton,
   },
-  editButtonText: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  serviceCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.white,
-    padding: 15,
-    borderRadius: 12,
-    marginBottom: 9,
-  },
+  editButtonText: ui.label,
+  serviceCard: { flexDirection: 'row', alignItems: 'center', padding: 15, marginBottom: 9, ...ui.card },
   serviceInfo: {
     flex: 1,
   },
-  serviceName: {
-    color: Colors.primary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  serviceDuration: {
-    color: Colors.textSecondary,
-    fontSize: 11,
-    marginTop: 5,
-  },
-  servicePrice: {
-    color: Colors.primary,
-    fontSize: 13,
-    fontWeight: '700',
-    marginRight: 12,
-  },
-  removeButton: {
-    padding: 3,
-  },
+  serviceName: ui.label,
+  serviceDuration: { marginTop: 5, ...ui.muted },
+  servicePrice: { marginRight: 12, ...ui.label, maxWidth: "40%" },
+  removeButton: ui.iconButton,
   emptyServices: {
     backgroundColor: Colors.white,
     borderRadius: 12,
@@ -699,31 +572,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: 12,
   },
-  priceCard: {
-    backgroundColor: Colors.surfaceSecondary,
-    padding: 18,
-    borderRadius: 15,
-  },
-  priceCardTitle: {
-    color: Colors.primary,
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 18,
-  },
+  priceCard: { padding: 18, ...ui.ticket },
+  priceCardTitle: { color: Colors.primary, marginBottom: 18, ...ui.type.subheading },
   priceRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 14,
   },
-  priceLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-  },
-  priceValue: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  priceLabel: { ...ui.muted, flex: 1 },
+  priceValue: { ...ui.label, maxWidth: "55%", textAlign: "right" },
   priceDivider: {
     height: 1,
     backgroundColor: Colors.border,
@@ -750,54 +607,29 @@ const styles = StyleSheet.create({
     marginTop: 18,
     marginBottom: 10,
   },
-  noteText: {
-    flex: 1,
-    color: Colors.textSecondary,
-    fontSize: 11,
-    lineHeight: 17,
-    marginLeft: 8,
-  },
+  noteText: { flex: 1, marginLeft: 8, ...ui.muted },
   bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    paddingBottom: 25,
-    backgroundColor: Colors.white,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 12,
+    gap: 8,
+    backgroundColor: ui.c.surface,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderColor: ui.c.cardDivider,
   },
-  bottomLabel: {
-    color: Colors.textSecondary,
-    fontSize: 9,
-    letterSpacing: 1,
-    fontWeight: '700',
-  },
-  bottomPrice: {
-    color: Colors.primary,
-    fontSize: 19,
-    fontWeight: '700',
-    marginTop: 3,
-  },
+  bottomLabel: ui.muted,
+  bottomPrice: { ...ui.type.subheading, color: ui.c.onCard },
   confirmButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 19,
-    paddingVertical: 15,
-    borderRadius: 10,
-    gap: 9,
+    ...ui.action,
+    flexDirection: "row",
+    maxWidth: "56%",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
   },
-  disabledButton: {
-    opacity: 0.4,
-  },
-  confirmButtonText: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  disabledButton: { opacity: 0.48 },
+  confirmButtonText: ui.actionText,
 
   // Success modal
   modalOverlay: {
@@ -810,12 +642,11 @@ const styles = StyleSheet.create({
   successModal: {
     width: '100%',
     maxWidth: 420,
-    backgroundColor: Colors.background,
-    borderRadius: 22,
     paddingHorizontal: 24,
     paddingTop: 30,
     paddingBottom: 22,
-    alignItems: 'center',
+    ...ui.ticket,
+    maxHeight: "92%",
   },
   successIconContainer: {
     width: 66,
@@ -826,13 +657,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 22,
   },
-  successEyebrow: {
-    color: Colors.secondary,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 2,
-    marginBottom: 12,
-  },
+  successEyebrow: { marginBottom: 12, ...ui.kicker },
   successTitle: {
     color: Colors.primary,
     fontSize: 25,
@@ -840,26 +665,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
   },
-  successDescription: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: 'center',
-    marginTop: 12,
-    marginBottom: 23,
-  },
+  successDescription: { color: Colors.textSecondary, textAlign: 'center', marginTop: 12, marginBottom: 23, ...ui.type.body },
   confirmationCard: {
     width: '100%',
     backgroundColor: Colors.white,
     borderRadius: 14,
     padding: 17,
   },
-  confirmationLabel: {
-    color: Colors.textSecondary,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-  },
+  confirmationLabel: ui.muted,
   appointmentCode: {
     color: Colors.primary,
     fontSize: 21,
@@ -876,15 +689,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
+   flexWrap: "wrap", gap: 6 },
   pendingBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF3DC',
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: 20,
     gap: 6,
+    backgroundColor: ui.c.warning,
   },
   pendingDot: {
     width: 6,
@@ -892,12 +705,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#C58A28',
   },
-  pendingText: {
-    color: '#95651C',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
+  pendingText: { letterSpacing: 0.5, ...ui.type.caption, color: ui.c.onWarning },
   acceptanceNote: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -905,35 +713,9 @@ const styles = StyleSheet.create({
     marginBottom: 22,
     paddingHorizontal: 4,
   },
-  acceptanceText: {
-    flex: 1,
-    color: Colors.textSecondary,
-    fontSize: 11,
-    lineHeight: 17,
-    marginLeft: 9,
-  },
-  modalButton: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-    borderRadius: 11,
-    paddingVertical: 16,
-    gap: 10,
-  },
-  modalButtonText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  modalFooter: {
-    color: Colors.textSecondary,
-    fontSize: 8,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-    marginTop: 20,
-  },
+  acceptanceText: { flex: 1, marginLeft: 9, ...ui.muted },
+  modalButton: { width: '100%', flexDirection: 'row', paddingVertical: 16, gap: 10, ...ui.action },
+  modalButtonText: ui.actionText,
 });
 
 export default BookingReviewScreen;

@@ -1,5 +1,7 @@
+import { ui, touch } from '../../../theme/luxury';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../../constants/Colors';
 import useBookingSelection, { canBook } from '../../../hooks/useBookingSelection';
@@ -53,29 +55,14 @@ const BookingDetailsScreen = ({ navigation, route }) => {
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-        >
-          <Ionicons
-            name="arrow-back"
-            size={22}
-            color={Colors.primary}
-          />
+      <StatusBar barStyle="light-content" backgroundColor={ui.c.chrome} />
+      <SafeAreaView edges={['top']} style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" style={touch(styles.backButton)}
+          onPress={() => navigation.goBack()} >
+          <Ionicons name="arrow-back" size={23} color={ui.c.onChrome} />
         </Pressable>
-
-        <View>
-          <Text style={styles.headerEyebrow}>
-            YOUR APPOINTMENT
-          </Text>
-          <Text style={styles.headerTitle}>
-            Booking details
-          </Text>
-        </View>
-      </View>
-
+        <Text style={styles.headerTitle} accessibilityRole="header">Booking details</Text>
+      </SafeAreaView>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -86,7 +73,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
             <Ionicons
               name="storefront-outline"
               size={22}
-              color={Colors.secondary}
+              color={ui.c.goldOnCard}
             />
           </View>
 
@@ -104,7 +91,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
           </View>
 
           <Text style={styles.serviceCount}>
-            {selectedServices.length} services
+            {selectedServices.length} {selectedServices.length === 1 ? 'service' : 'services'}
           </Text>
         </View>
 
@@ -124,19 +111,17 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               <Text style={styles.stepNumberText}>01</Text>
             </View>
 
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.sectionTitle}>
                 Choose your barber
               </Text>
-              <Text style={styles.sectionSubtitle}>
-                Who would you like to book with?
-              </Text>
+
             </View>
           </View>
 
           {loadingBarbers ? (
             <ActivityIndicator
-              color={Colors.secondary}
+              color={ui.c.goldOnCard}
               style={styles.loader}
             />
           ) : barberError ? (
@@ -164,19 +149,20 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                 {(index === 0 || heading(barbers[index - 1]) !== heading(barber))
                   ? <Text style={styles.sectionSubtitle}>{heading(barber)}</Text> : null}
                 <Pressable
+                  accessibilityRole="radio" accessibilityState={{ checked: isSelected, disabled: !isAvailable }}
                   disabled={!isAvailable}
-                  style={[
+                  style={touch([
                     styles.barberCard,
                     isSelected && styles.selectedCard,
                     !isAvailable && styles.unavailableCard,
-                  ]}
+                  ])}
                   onPress={() => handleBarberSelect(barber)}
                 >
                   <View style={styles.barberAvatar}>
                     <Ionicons
                       name="person-outline"
                       size={23}
-                      color={Colors.secondary}
+                      color={ui.c.goldOnCard}
                     />
                   </View>
 
@@ -197,7 +183,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                           <Ionicons
                             name="star"
                             size={12}
-                            color={Colors.secondary}
+                            color={ui.c.goldOnCard}
                           />
                           <Text style={styles.ratingText}>
                             {barber.avgRating.toFixed(1)}
@@ -258,13 +244,11 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               <Text style={styles.stepNumberText}>02</Text>
             </View>
 
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.sectionTitle}>
                 Choose a date
               </Text>
-              <Text style={styles.sectionSubtitle}>
-                Select an available appointment date.
-              </Text>
+
             </View>
           </View>
 
@@ -282,7 +266,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
             </Text>
           ) : loadingDates ? (
             <ActivityIndicator
-              color={Colors.secondary}
+              color={ui.c.goldOnCard}
               style={styles.loader}
             />
           ) : dateError ? (
@@ -306,11 +290,11 @@ const BookingDetailsScreen = ({ navigation, route }) => {
 
                 return (
                   <Pressable
-                    key={date}
-                    style={[
+                    key={date} accessibilityRole="button" accessibilityState={{ selected: isSelected }}
+                    style={touch([
                       styles.dateCard,
                       isSelected && styles.selectedDateCard,
-                    ]}
+                    ])}
                     onPress={() => handleDateSelect(date)}
                   >
                     <Text
@@ -355,8 +339,8 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                 <Text style={styles.sectionSubtitle}>These dates have no listed openings. Tap one to check for a queue.</Text>
                 <ScrollView horizontal contentContainerStyle={styles.dateList}>
                   {otherDates.map(day => (
-                      <Pressable key={day} accessibilityRole="button" onPress={() => handleDateSelect(day)}
-                        style={[styles.dateCard, selectedDate === day && styles.selectedDateCard]}>
+                      <Pressable key={day} accessibilityState={{ selected: selectedDate === day }} accessibilityRole="button" onPress={() => handleDateSelect(day)}
+                        style={touch([styles.dateCard, selectedDate === day && styles.selectedDateCard])}>
                         <Text style={[styles.dateMonth, selectedDate === day && styles.selectedDateText]}>
                           {formatDate(day).month}
                         </Text>
@@ -378,13 +362,11 @@ const BookingDetailsScreen = ({ navigation, route }) => {
               <Text style={styles.stepNumberText}>03</Text>
             </View>
 
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.sectionTitle}>
                 Choose a time
               </Text>
-              <Text style={styles.sectionSubtitle}>
-                Pick your preferred available time.
-              </Text>
+
             </View>
           </View>
 
@@ -394,7 +376,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
             </Text>
           ) : loadingSlots ? (
             <ActivityIndicator
-              color={Colors.secondary}
+              color={ui.c.goldOnCard}
               style={styles.loader}
             />
           ) : slotError ? (
@@ -423,11 +405,12 @@ const BookingDetailsScreen = ({ navigation, route }) => {
                 return (
                   <Pressable
                     key={`${slot.startTime}-${slot.endTime}`}
-                    style={[
+                    style={touch([
                       styles.slotCard,
                       !slot.isAvailable && !slot.canJoinQueue && styles.unavailableCard,
                       isSelected && styles.selectedSlotCard,
-                    ]}
+                    ])}
+                    accessibilityState={{ selected: isSelected, disabled: !slot.isAvailable && !slot.canJoinQueue }}
                     disabled={!slot.isAvailable && !slot.canJoinQueue}
                     accessibilityRole="button"
                     onPress={() => handleSlotSelect(slot)}
@@ -528,7 +511,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
 
       {/* Bottom bar */}
       <View style={styles.bottomBar}>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <Text style={styles.bottomLabel}>
             ESTIMATED TOTAL
           </Text>
@@ -537,11 +520,11 @@ const BookingDetailsScreen = ({ navigation, route }) => {
           </Text>
         </View>
 
-        <Pressable
-          style={[
+        <Pressable accessibilityRole="button"
+          style={touch([
             styles.continueButton,
             !canContinue && styles.disabledButton,
-          ]}
+          ])}
           disabled={!canContinue}
           onPress={handleContinue}
         >
@@ -551,7 +534,7 @@ const BookingDetailsScreen = ({ navigation, route }) => {
           <Ionicons
             name="arrow-forward"
             size={17}
-            color={Colors.white}
+            color={ui.c.onAction}
           />
         </Pressable>
       </View>
@@ -560,50 +543,19 @@ const BookingDetailsScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 55,
-    paddingBottom: 18,
+    ...ui.hero,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    gap: 8,
   },
-  backButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: Colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  headerEyebrow: {
-    fontSize: 10,
-    letterSpacing: 2,
-    color: Colors.secondary,
-    fontWeight: '700',
-  },
-  headerTitle: {
-    fontSize: 23,
-    color: Colors.primary,
-    fontWeight: '700',
-    marginTop: 3,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 35,
-  },
-  salonCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.white,
-    padding: 15,
-    borderRadius: 14,
-    marginBottom: 27,
-  },
+  backButton: ui.iconButton,
+  headerTitle: { ...ui.type.heading, color: ui.c.onChrome, flexShrink: 1 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 32 },
+  salonCard: { flexDirection: 'row', alignItems: 'center', padding: 15, marginBottom: 27, ...ui.card },
   salonIcon: {
     width: 44,
     height: 44,
@@ -616,24 +568,10 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: 12,
   },
-  salonName: {
-    color: Colors.primary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  salonLocation: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
-  },
-  serviceCount: {
-    color: Colors.primary,
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  section: {
-    marginBottom: 30,
-  },
+  salonName: { ...ui.label },
+  salonLocation: { marginTop: 4, ...ui.muted },
+  serviceCount: { ...ui.muted, maxWidth: "32%" },
+  section: { marginBottom: 16 },
   sectionHeading: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -642,27 +580,20 @@ const styles = StyleSheet.create({
   stepNumber: {
     width: 38,
     height: 38,
-    borderRadius: 12,
     backgroundColor: Colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
+    ...ui.center,
+    borderRadius: ui.radius.pill,
   },
   stepNumberText: {
     color: Colors.white,
     fontSize: 12,
     fontWeight: '700',
   },
-  sectionTitle: {
-    color: Colors.primary,
-    fontSize: 17,
-    fontWeight: '700',
-  },
-  sectionSubtitle: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
-  },
+  sectionTitle: ui.heading,
+  sectionSubtitle: { ...ui.muted, marginVertical: 6 },
   loader: {
     marginVertical: 22,
   },
@@ -671,39 +602,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     paddingVertical: 15,
   },
-  helperText: {
-    color: Colors.textMuted,
-    fontSize: 13,
-    paddingVertical: 12,
-  },
-  errorCard: {
-    backgroundColor: Colors.surfaceSecondary,
-    padding: 13,
-    borderRadius: 10,
-    marginBottom: 20,
-  },
-  errorText: {
-    color: Colors.primary,
-    fontSize: 12,
-    lineHeight: 18,
-  },
+  helperText: { paddingVertical: 12, ...ui.muted },
+  errorCard: { backgroundColor: ui.c.error, padding: 14, borderRadius: 14 },
+  errorText: { ...ui.type.body, color: ui.c.onError },
   barberCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.white,
     padding: 13,
-    borderRadius: 14,
     borderWidth: 1,
     borderColor: Colors.border,
     marginBottom: 10,
+    ...ui.card,
   },
-  selectedCard: {
-    borderColor: Colors.secondary,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  unavailableCard: {
-    opacity: 0.5,
-  },
+  selectedCard: { backgroundColor: ui.c.card, borderColor: ui.c.goldOnCard },
+  unavailableCard: { backgroundColor: ui.c.background, borderColor: ui.c.cardDivider },
   barberAvatar: {
     width: 46,
     height: 46,
@@ -716,16 +628,8 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: 12,
   },
-  barberName: {
-    color: Colors.primary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  barberSpeciality: {
-    color: Colors.textSecondary,
-    fontSize: 11,
-    marginTop: 4,
-  },
+  barberName: ui.label,
+  barberSpeciality: { marginTop: 4, ...ui.muted },
   barberMeta: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -738,23 +642,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
   },
-  ratingText: {
-    color: Colors.primary,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  ratingCount: {
-    color: Colors.textSecondary,
-    fontSize: 10,
-  },
+  ratingText: { ...ui.label },
+  ratingCount: { ...ui.muted },
   availabilityText: {
-    color: '#287A4B',
-    fontSize: 10,
-    fontWeight: '600',
+    ...ui.type.caption,
+    color: ui.c.onSuccess,
+    backgroundColor: ui.c.success,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    overflow: "hidden",
   },
-  unavailableText: {
-    color: '#A14A43',
-  },
+  unavailableText: { color: ui.c.onError, backgroundColor: ui.c.error },
   radioCircle: {
     width: 21,
     height: 21,
@@ -773,37 +672,29 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: Colors.secondary,
   },
-  dateList: {
-    paddingRight: 5,
-  },
+  dateList: { paddingVertical: 8, paddingHorizontal: 3 },
   dateCard: {
-    width: 65,
     paddingVertical: 13,
     alignItems: 'center',
-    backgroundColor: Colors.white,
-    borderRadius: 13,
     borderWidth: 1,
     borderColor: Colors.border,
     marginRight: 9,
+    ...ui.card,
+    minWidth: 65,
+    paddingHorizontal: 8,
   },
   selectedDateCard: {
     backgroundColor: Colors.primary,
     borderColor: Colors.primary,
   },
-  dateDay: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-  },
+  dateDay: ui.muted,
   dateNumber: {
     fontSize: 21,
     fontWeight: '700',
     color: Colors.primary,
     marginVertical: 5,
   },
-  dateMonth: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-  },
+  dateMonth: ui.muted,
   selectedDateText: {
     color: Colors.white,
   },
@@ -812,104 +703,52 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
   },
-  slotCard: {
-    minWidth: '30%',
-    paddingHorizontal: 13,
-    paddingVertical: 13,
-    alignItems: 'center',
-    backgroundColor: Colors.white,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
+  slotCard: { ...ui.field, ...ui.center, minWidth: "30%", padding: 10 },
   selectedSlotCard: {
     backgroundColor: Colors.primary,
     borderColor: Colors.primary,
   },
-  slotText: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  slotText: { ...ui.type.caption, fontWeight: "700", color: ui.c.onCard },
   selectedSlotText: {
     color: Colors.white,
   },
-  summaryCard: {
-    backgroundColor: Colors.surfaceSecondary,
-    borderRadius: 14,
-    padding: 17,
-    marginBottom: 10,
-  },
-  summaryTitle: {
-    color: Colors.primary,
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 15,
-  },
+  summaryCard: { padding: 17, marginBottom: 10, ...ui.ticket },
+  summaryTitle: { color: Colors.primary, marginBottom: 15, ...ui.type.subheading },
   summaryRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 12,
   },
-  summaryLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-  },
-  summaryValue: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '600',
-    flexShrink: 1,
-    textAlign: 'right',
-    marginLeft: 12,
-  },
+  summaryLabel: ui.muted,
+  summaryValue: { flexShrink: 1, textAlign: 'right', marginLeft: 12, ...ui.label },
   summaryPrice: {
     color: Colors.primary,
     fontSize: 14,
     fontWeight: '700',
   },
   bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    paddingBottom: 25,
-    backgroundColor: Colors.white,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 12,
+    gap: 8,
+    backgroundColor: ui.c.surface,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderColor: ui.c.cardDivider,
   },
-  bottomLabel: {
-    color: Colors.textSecondary,
-    fontSize: 9,
-    letterSpacing: 1,
-    fontWeight: '700',
-  },
-  bottomPrice: {
-    color: Colors.primary,
-    fontSize: 19,
-    fontWeight: '700',
-    marginTop: 3,
-  },
+  bottomLabel: ui.muted,
+  bottomPrice: { ...ui.type.subheading, color: ui.c.onCard },
   continueButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 22,
-    paddingVertical: 15,
-    borderRadius: 10,
-    gap: 10,
+    ...ui.action,
+    flexDirection: "row",
+    maxWidth: "56%",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
   },
-  disabledButton: {
-    opacity: 0.4,
-  },
-  continueButtonText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
+  disabledButton: { opacity: 0.48 },
+  continueButtonText: ui.actionText,
 });
 
 export default BookingDetailsScreen;
