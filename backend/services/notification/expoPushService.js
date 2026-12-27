@@ -51,6 +51,10 @@ const pushData = (notice) => {
   if (notice.sentAt) data.sentAt = new Date(notice.sentAt).toISOString();
   if (notice.type === "QUEUE_SLOT_TAKEN" || notice.type === "QUEUE_EXPIRED") {
     if (notice.bookingId) data.queueId = String(notice.bookingId);
+  } else if (notice.type === "SENTIMENT_ALERT") {
+    // bookingId is the alert id here, not a booking.
+    if (notice.data?.branchId) data.branchId = String(notice.data.branchId);
+    if (notice.data?.alertId) data.alertId = String(notice.data.alertId);
   } else if (notice.type !== "BREAK_OVER" && notice.bookingId) {
     data.bookingId = String(notice.bookingId);
     // Lets the owner app open the right salon for a substitute request.
@@ -75,6 +79,7 @@ const previews = {
   RESCHEDULE_REQUESTED: "Open Trimly to review the proposed time.",
   LOYALTY_EARNED: "Open Trimly to see your loyalty points.",
   REVIEW_REQUESTED: "Open Trimly to rate your visit.",
+  SENTIMENT_ALERT: "Open Trimly to see your salon's review trend.",
 };
 
 export const sendExpoPushNotification = async (notification) => {
