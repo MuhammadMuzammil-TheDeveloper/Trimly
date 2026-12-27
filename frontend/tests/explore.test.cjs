@@ -93,7 +93,7 @@ function hookRuntime() {
 
 // Render presentational children with their own hook slots. Stateful flows stay mounted in the host.
 const screenRuntime = hookRuntime();
-const PURE = ['Feedback', 'ScreenHeader', 'SearchField', 'ActionButton', 'SalonRow', 'SalonPreview', 'PhotoHero', 'BarberCard', 'ServiceRow', 'FavoriteCard', 'Notice', 'RoundButton'];
+const PURE = ['Feedback', 'SegmentedTabs', 'ScreenHeader', 'SearchField', 'ActionButton', 'SalonRow', 'SalonPreview', 'PhotoHero', 'BarberCard', 'ServiceRow', 'FavoriteCard', 'Notice', 'RoundButton'];
 function expand(node) {
   if (Array.isArray(node)) return node.map(expand);
   if (!node || typeof node !== 'object') return node;
@@ -767,3 +767,32 @@ test('a preview combines the address once and leaves unknown opening hours unspe
   assert.doesNotMatch(copy, /Open|Closed/);
   view.unmount();
 }));
+
+test('service press feedback leaves selection unchanged until a tap, then enables Continue', async () => {
+  const h = await details({});
+  try {
+    const first = await h.tree();
+    const row = all(first, 'Pressable').find(n => n.props.accessibilityRole === 'checkbox');
+    assert.equal(row.props.accessibilityState.checked, false);
+    assert.ok(row.props.style({ pressed: true }).at(-1).opacity < 1);
+    assert.equal(pressText(first, 'Continue').props.disabled, true);
+    row.props.onPress();
+    const next = await h.tree();
+    assert.equal(all(next, 'Pressable').find(n => n.props.accessibilityRole === 'checkbox').props.accessibilityState.checked, true);
+    assert.equal(pressText(next, 'Continue').props.disabled, false);
+  } finally { h.close(); }
+});
+
+test('favourites tabs keep their counts and selected state when changing lists', async () => {
+  const h = await screen('FavoritesScreen', {}, saved());
+  try {
+    const tabs = tree => all(tree, 'Pressable').filter(n => n.props.accessibilityRole === 'tab');
+    const before = tabs(await h.tree());
+    assert.match(words(before[0]), /Salons \(1\)/);
+    assert.deepEqual(before.map(t => t.props.accessibilityState.selected), [true, false]);
+    before[1].props.onPress();
+    const after = tabs(await h.tree());
+    assert.deepEqual(after.map(t => t.props.accessibilityState.selected), [false, true]);
+    assert.deepEqual(after.map(words), before.map(words));
+  } finally { h.close(); }
+});

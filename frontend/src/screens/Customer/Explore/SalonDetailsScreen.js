@@ -1,17 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
+  ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StatusBar, Text, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import Colors from '../../../constants/Colors';
+import { useThemedStyles } from '../../../theme/useTheme';
 import salonService from '../../../services/salonService';
 import bookingService, { rankBarbers } from '../../../services/bookingService';
 import BarberCard, { barberName } from '../../../components/Customer/BarberCard';
 import SalonGallery from '../../../components/Customer/SalonGallery';
-import { CLOSED, OPEN } from '../../../components/Customer/SalonRow';
 import ReviewList from '../../../components/shared/ReviewList';
 import useFavorites from '../../../hooks/useFavorites';
 import { rememberPhotos } from '../../../hooks/useSalonPhotos';
@@ -26,8 +25,9 @@ const SALON_TYPES = { MEN: 'For men', WOMEN: 'For women', UNISEX: 'For men and w
 const rupees = value => `Rs. ${(Number(value) || 0).toLocaleString()}`;
 
 function ServiceRow({ service, selected, onPress }) {
+  const styles = useThemedStyles(makeStyles);
   return (
-    <Pressable style={[styles.service, selected && styles.serviceSelected]} onPress={onPress} accessibilityRole="checkbox"
+    <Pressable style={({ pressed }) => [styles.service, selected && styles.serviceSelected, pressed && styles.pressed]} onPress={onPress} accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
       accessibilityLabel={`${service.name}, ${rupees(service.price)}, ${formatDuration(service.durationMinutes)}`}>
       <View style={styles.flex}>
@@ -37,17 +37,18 @@ function ServiceRow({ service, selected, onPress }) {
       </View>
       <Text style={styles.price}>{rupees(service.price)}</Text>
       <Ionicons name={selected ? 'checkmark-circle' : 'add-circle-outline'} size={27}
-        color={selected ? Colors.primary : Colors.textSecondary} />
+        color={selected ? styles.name.color : styles.detail.color} />
     </Pressable>
   );
 }
 
 function Notice({ text, action, onPress }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.noticeBox}>
       <Text style={styles.body}>{text}</Text>
       {!!action && (
-        <Pressable style={styles.noticeButton} onPress={onPress} accessibilityRole="button">
+        <Pressable style={({ pressed }) => [styles.noticeButton, pressed && styles.pressed]} onPress={onPress} accessibilityRole="button">
           <Text style={styles.noticeAction}>{action}</Text>
         </Pressable>
       )}
@@ -56,6 +57,7 @@ function Notice({ text, action, onPress }) {
 }
 
 const SalonDetailsScreen = ({ navigation, route }) => {
+  const styles = useThemedStyles(makeStyles);
   const { branchId, preselectServiceId, preselectBarberId: suggestedBarberId } = route.params || {};
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -206,9 +208,9 @@ const SalonDetailsScreen = ({ navigation, route }) => {
   };
 
   const back = (
-    <Pressable style={[styles.round, styles.back, { top: insets.top + 10 }]} onPress={() => navigation.goBack()}
+    <Pressable style={({ pressed }) => [styles.round, styles.back, { top: insets.top + 10 }, pressed && styles.pressed]} onPress={() => navigation.goBack()}
       accessibilityRole="button" accessibilityLabel="Go back">
-      <Ionicons name="arrow-back" size={22} color={Colors.primary} />
+      <Ionicons name="arrow-back" size={22} color={styles.backIcon.color} />
     </Pressable>
   );
 
@@ -218,14 +220,14 @@ const SalonDetailsScreen = ({ navigation, route }) => {
         {back}
         {loading ? (
           <>
-            <ActivityIndicator size="large" color={Colors.secondary} />
+            <ActivityIndicator size="large" color={styles.gold.color} />
             <Text style={styles.body}>Loading the salon…</Text>
           </>
         ) : (
           <>
             <Text style={styles.sectionTitle}>The salon could not be loaded</Text>
             <Text style={[styles.body, styles.centred]}>{error}</Text>
-            <Pressable style={styles.button} onPress={() => load()} accessibilityRole="button">
+            <Pressable style={({ pressed }) => [styles.button, pressed && styles.pressed]} onPress={() => load()} accessibilityRole="button">
               <Text style={styles.buttonText}>Try again</Text>
             </Pressable>
           </>
@@ -243,33 +245,34 @@ const SalonDetailsScreen = ({ navigation, route }) => {
 
   return (
     <View style={styles.container}>
+      <StatusBar barStyle="light-content" />
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}
-        refreshControl={<RefreshControl refreshing={refreshing} tintColor={Colors.secondary} colors={[Colors.secondary]}
+        refreshControl={<RefreshControl refreshing={refreshing} tintColor={styles.gold.color} colors={[styles.gold.color]}
           progressViewOffset={insets.top} onRefresh={() => { setRefreshing(true); load(true); }} />}>
         <SalonGallery key={branchId} name={salon.name} photos={photos} />
 
         <View style={styles.intro}>
           <View style={styles.nameLine}>
             <Text style={styles.name} accessibilityRole="header">{salon.name}</Text>
-            <Pressable style={[styles.round, styles.save]} onPress={() => savedSalons.toggle(branchId)} disabled={savedSalons.isBusy(branchId)}
+            <Pressable style={({ pressed }) => [styles.round, styles.save, pressed && styles.pressed]} onPress={() => savedSalons.toggle(branchId)} disabled={savedSalons.isBusy(branchId)}
               accessibilityRole="button" accessibilityState={{ busy: savedSalons.isBusy(branchId) }}
               accessibilityLabel={`${saved ? 'Remove from favourites' : 'Save to favourites'}: ${salon.name}`}>
-              {savedSalons.isBusy(branchId) ? <ActivityIndicator size="small" color={Colors.secondary} />
-                : <Ionicons name={saved ? 'heart' : 'heart-outline'} size={23} color={saved ? CLOSED : Colors.primary} />}
+              {savedSalons.isBusy(branchId) ? <ActivityIndicator size="small" color={styles.gold.color} />
+                : <Ionicons name={saved ? 'heart' : 'heart-outline'} size={23} color={saved ? styles.saved.color : styles.name.color} />}
             </Pressable>
           </View>
           <View style={styles.statusLine}>
-            <Text style={[styles.openState, { color: salon.isOpen ? OPEN : CLOSED }]}>{salon.isOpen ? 'Open' : 'Closed'}</Text>
-            <Pressable style={styles.reviews} accessibilityRole="button"
+            <Text style={[styles.openState, salon.isOpen ? styles.open : styles.closed]}>{salon.isOpen ? 'Open' : 'Closed'}</Text>
+            <Pressable style={({ pressed }) => [styles.reviews, pressed && styles.pressed]} accessibilityRole="button"
               accessibilityLabel={`Salon reviews: ${ratingLabel(salon.avgRating, salon.ratingCount)}`}
               onPress={() => setReviewList({ kind: 'salon', id: branchId, title: salon.name, branchId, account })}>
-              <Ionicons name="star" size={16} color={Colors.secondary} />
+              <Ionicons name="star" size={16} color={styles.gold.color} />
               <Text style={styles.reviewsText}>{ratingLabel(salon.avgRating, salon.ratingCount)}</Text>
-              <Ionicons name="chevron-forward" size={15} color={Colors.textSecondary} />
+              <Ionicons name="chevron-forward" size={15} color={styles.detail.color} />
             </Pressable>
           </View>
           <View style={styles.address}>
-            <Ionicons name="location-outline" size={18} color={Colors.textSecondary} />
+            <Ionicons name="location-outline" size={18} color={styles.detail.color} />
             <Text style={[styles.body, styles.flex]}>{salonAddress(salon)}</Text>
           </View>
           {!!salon.description && <Text style={styles.body}>{salon.description}</Text>}
@@ -295,7 +298,7 @@ const SalonDetailsScreen = ({ navigation, route }) => {
         <View style={styles.section}>
           <Text style={styles.sectionTitle} accessibilityRole="header">Barbers</Text>
           {groups.some(group => group.rows.some(row => row.isAvailable)) && (
-            <Text style={styles.body}>Choose a barber now, or pick one with your time in the next step.</Text>
+            <Text style={styles.body}>Choose now or when you pick a time.</Text>
           )}
           {groups.map(group => (
             <View key={group.key} style={styles.group}>
@@ -311,7 +314,7 @@ const SalonDetailsScreen = ({ navigation, route }) => {
               })}
             </View>
           ))}
-          {!groups.length && (team.loading ? <ActivityIndicator style={styles.group} color={Colors.secondary} />
+          {!groups.length && (team.loading ? <ActivityIndicator style={styles.group} color={styles.gold.color} />
             : team.error ? <Notice text={team.error} action="Load the team again" onPress={loadTeam} />
               : <Notice text="No barber is taking bookings here right now." />)}
         </View>
@@ -335,7 +338,7 @@ const SalonDetailsScreen = ({ navigation, route }) => {
             </>
           ) : <Text style={styles.barText} maxFontSizeMultiplier={1.3}>Choose a service to book</Text>}
         </View>
-        <Pressable style={[styles.button, styles.barButton, !selectedServices.length && styles.buttonOff]} onPress={handleContinue}
+        <Pressable style={({ pressed }) => [styles.button, styles.barButton, !selectedServices.length && styles.buttonOff, pressed && styles.pressed]} onPress={handleContinue}
           disabled={!selectedServices.length} accessibilityRole="button" accessibilityState={{ disabled: !selectedServices.length }}>
           <Text style={[styles.buttonText, styles.barButtonText]} maxFontSizeMultiplier={1.3}>Continue</Text>
         </Pressable>
@@ -344,55 +347,56 @@ const SalonDetailsScreen = ({ navigation, route }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
+const makeStyles = ({ colors: c, typography: t, spacing: p, luxury, radius: r, minTouchSize }) => ({
+  container: { flex: 1, backgroundColor: luxury.canvas },
   flex: { flex: 1 },
-  scroll: { paddingBottom: 28 },
-  state: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 28, backgroundColor: Colors.background },
+  scroll: { paddingBottom: p.xl },
+  state: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: p.md, padding: p.xl, backgroundColor: luxury.canvas },
   centred: { textAlign: 'center' },
-
-  round: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface },
-  back: { position: 'absolute', left: 16, elevation: 3, shadowColor: Colors.black, shadowOpacity: 0.15, shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 } },
-
-  intro: { marginTop: -24, paddingHorizontal: 20, paddingTop: 22, gap: 10, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    backgroundColor: Colors.background },
-  nameLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  name: { flex: 1, fontSize: 27, lineHeight: 34, fontWeight: '700', fontFamily: 'serif', color: Colors.text },
-  save: { marginTop: -4 },
-  statusLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16 },
-  openState: { fontSize: 15, fontWeight: '700' },
-  reviews: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
-  reviewsText: { fontSize: 15, fontWeight: '600', color: Colors.text },
-  address: { flexDirection: 'row', gap: 8 },
-  body: { fontSize: 15, lineHeight: 22, color: Colors.text },
-  detail: { marginTop: 2, fontSize: 13, lineHeight: 19, color: Colors.textSecondary },
-
-  section: { paddingHorizontal: 20, paddingTop: 30 },
-  sectionTitle: { fontSize: 21, lineHeight: 28, fontWeight: '700', color: Colors.text },
-  group: { marginTop: 16, gap: 10 },
-  groupTitle: { fontSize: 15, fontWeight: '700', color: Colors.textSecondary },
-  serviceList: { borderRadius: 18, overflow: 'hidden', backgroundColor: Colors.surface },
-  service: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 72, paddingHorizontal: 16, paddingVertical: 13,
-    borderBottomWidth: 1, borderBottomColor: Colors.background },
-  serviceSelected: { backgroundColor: '#F7E9D3' },
-  serviceName: { fontSize: 16, fontWeight: '600', color: Colors.text },
-  price: { fontSize: 15, fontWeight: '700', color: Colors.text },
-
-  noticeBox: { marginTop: 14, padding: 18, gap: 8, borderRadius: 18, backgroundColor: Colors.surface },
-  noticeButton: { minHeight: 44, justifyContent: 'center' },
-  noticeAction: { fontSize: 15, fontWeight: '700', color: Colors.text, textDecorationLine: 'underline' },
-
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 20, paddingVertical: 12,
-    borderTopWidth: 1, borderTopColor: Colors.border, backgroundColor: Colors.surface },
-  total: { fontSize: 19, fontWeight: '700', color: Colors.text },
-  barText: { fontSize: 13, lineHeight: 18, color: Colors.textSecondary },
-  button: { minHeight: 50, paddingHorizontal: 26, paddingVertical: 12, borderRadius: 16, alignItems: 'center',
-    justifyContent: 'center', backgroundColor: Colors.primary },
-  barButton: { minWidth: 136 },
+  pressed: { opacity: 0.68 },
+  round: { ...luxury.panel, width: minTouchSize, height: minTouchSize, borderRadius: r.pill,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: luxury.paper },
+  back: { position: 'absolute', left: p.lg, backgroundColor: c.photoShade },
+  backIcon: { color: c.onPhoto },
+  gold: { color: c.goldOnCard },
+  saved: { color: c.favourite },
+  intro: { marginTop: -24, padding: p.lg, marginHorizontal: p.md, gap: p.sm,
+    borderRadius: r.card, backgroundColor: luxury.paper, ...luxury.raised },
+  nameLine: { flexDirection: 'row', alignItems: 'center', gap: p.sm },
+  name: { ...t.heading, flex: 1, color: c.onCard },
+  save: { backgroundColor: c.card },
+  statusLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: p.md },
+  openState: { ...t.caption, paddingHorizontal: p.md, paddingVertical: p.xs, borderRadius: r.pill, overflow: 'hidden' },
+  open: { color: c.onSuccess, backgroundColor: c.success },
+  closed: { color: c.onError, backgroundColor: c.error },
+  reviews: { flexDirection: 'row', alignItems: 'center', gap: p.xs, minHeight: minTouchSize, maxWidth: '100%' },
+  reviewsText: { ...t.label, flexShrink: 1, color: c.onCard },
+  address: { flexDirection: 'row', gap: p.sm },
+  body: { ...t.body, color: c.onCardMuted },
+  detail: { ...t.caption, color: c.onCardMuted },
+  section: { paddingHorizontal: p.lg, paddingTop: p.xl, gap: p.sm },
+  sectionTitle: { ...t.heading, color: c.onCard },
+  group: { gap: p.sm, marginTop: p.sm },
+  groupTitle: { ...t.label, color: c.onCardMuted },
+  serviceList: { ...luxury.panel, borderRadius: r.card, overflow: 'hidden', backgroundColor: luxury.paper },
+  service: { flexDirection: 'row', alignItems: 'center', gap: p.sm, minHeight: 72,
+    paddingHorizontal: p.lg, paddingVertical: p.md, borderBottomWidth: 1, borderBottomColor: luxury.canvas },
+  serviceSelected: { backgroundColor: c.card, borderStartWidth: 3, borderStartColor: luxury.gold },
+  serviceName: { ...t.label, color: c.onCard },
+  price: { ...t.label, maxWidth: '40%', color: c.onCard, textAlign: 'right' },
+  noticeBox: { marginTop: p.sm, padding: p.lg, gap: p.sm, borderRadius: r.card, backgroundColor: luxury.paper },
+  noticeButton: { minHeight: minTouchSize, justifyContent: 'center' },
+  noticeAction: { ...t.label, color: c.onCard, textDecorationLine: 'underline' },
+  bar: { flexDirection: 'row', alignItems: 'center', gap: p.sm, paddingHorizontal: p.lg,
+    paddingVertical: p.md, borderTopWidth: 1, borderTopColor: c.cardDivider, backgroundColor: luxury.paper },
+  total: { ...t.subheading, color: c.onCard },
+  barText: { ...t.caption, color: c.onCardMuted },
+  button: { minHeight: minTouchSize, paddingHorizontal: p.lg, paddingVertical: p.md, borderRadius: r.pill,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: c.action },
+  barButton: { minWidth: '40%', maxWidth: '50%' },
   barButtonText: { textAlign: 'center' },
-  buttonOff: { opacity: 0.45 },
-  buttonText: { fontSize: 16, fontWeight: '700', color: Colors.accent },
+  buttonOff: { opacity: 0.5 },
+  buttonText: { ...t.label, color: c.onAction },
 });
 
 export default SalonDetailsScreen;
