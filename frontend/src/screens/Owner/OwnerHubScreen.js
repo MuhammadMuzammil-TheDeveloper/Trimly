@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useState } from 'react';
 import {
   View,
@@ -97,7 +98,7 @@ const SectionHeader = ({ title, action, onPress }) => (
     <Text style={styles.sectionTitle}>{title}</Text>
 
     {action ? (
-      <Pressable onPress={onPress} style={styles.sectionAction}>
+      <Pressable onPress={onPress} style={touch(styles.sectionAction)}>
         <Text style={styles.sectionActionText}>{action}</Text>
         <Ionicons
           name="chevron-forward"
@@ -196,7 +197,7 @@ const OwnerHubScreen = () => {
             <Text style={styles.brand}>Trimly</Text>
 
             <View style={styles.headerRight}>
-              <Pressable accessibilityLabel="Notifications" onPress={() => navigation.navigate('Notifications')} style={styles.headerIcon}>
+              <Pressable accessibilityLabel="Notifications" onPress={() => navigation.navigate('Notifications')} style={touch(styles.headerIcon)}>
                 <Ionicons
                   name="notifications-outline"
                   size={21}
@@ -216,7 +217,7 @@ const OwnerHubScreen = () => {
           <Text style={styles.ownerName}>{ownerName}</Text>
 
           <Pressable
-            style={styles.salonPill}
+            style={touch(styles.salonPill)}
             disabled={!several && !salonsError}
             onPress={salonsError ? reloadSalons : () => setSwitching(true)}
             accessibilityRole={several || salonsError ? 'button' : 'text'}
@@ -236,7 +237,7 @@ const OwnerHubScreen = () => {
           </Pressable>
 
           <Pressable
-            style={styles.analyticsLink}
+            style={touch(styles.analyticsLink)}
             onPress={() => navigation.navigate('OwnerAnalytics')}
           >
             <Ionicons name="stats-chart-outline" size={16} color={Colors.accent} />
@@ -250,7 +251,7 @@ const OwnerHubScreen = () => {
 
         {/* P4-39: quieter upcoming days and suggested discounts */}
         <Pressable
-          style={styles.quietCard}
+          style={touch(styles.quietCard)}
           accessibilityRole="button"
           onPress={() => navigation.navigate('OwnerDiscountSuggestions')}
         >
@@ -266,7 +267,7 @@ const OwnerHubScreen = () => {
 
         {/* Barbers' requests to change their working hours */}
         <Pressable
-          style={styles.quietCard}
+          style={touch(styles.quietCard)}
           accessibilityRole="button"
           onPress={() => navigation.navigate('OwnerScheduleRequests')}
         >
@@ -462,19 +463,11 @@ const OwnerHubScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  safeArea: { flex: 1, ...ui.canvas },
   scrollContent: {
     paddingBottom: 35,
   },
-  header: {
-    backgroundColor: Colors.backgroundDark,
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 25,
-  },
+  header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 25, ...ui.glass },
   headerTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -537,10 +530,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     padding: 14,
     minHeight: 64,
-    borderRadius: 16,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
+    ...ui.ticket,
   },
   quietIcon: {
     width: 40,
@@ -614,26 +604,24 @@ const styles = StyleSheet.create({
   },
   stateContainer: {
     minHeight: 110,
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 9,
+    ...ui.card,
   },
   stateText: {
     color: Colors.textMuted,
     fontSize: 12,
   },
   emptyState: {
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 15,
     paddingHorizontal: 20,
     paddingVertical: 23,
     alignItems: 'center',
+    ...ui.card,
   },
   emptyIcon: {
     width: 48,
@@ -656,15 +644,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 6,
   },
-  errorState: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 15,
-    padding: 17,
-    alignItems: 'center',
-    gap: 9,
-  },
+  errorState: { borderWidth: 1, borderColor: Colors.border, padding: 17, alignItems: 'center', gap: 9, ...ui.card },
   errorText: {
     color: Colors.textSecondary,
     fontSize: 12,
@@ -678,13 +658,7 @@ const styles = StyleSheet.create({
   list: {
     gap: 11,
   },
-  bookingCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 15,
-  },
+  bookingCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, ...ui.card },
   bookingTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -741,13 +715,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
   },
   reviewScope: { marginBottom: 10, color: Colors.textSecondary, fontSize: 13 },
-  reviewCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 15,
-  },
+  reviewCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, ...ui.card },
   reviewTop: {
     flexDirection: 'row',
     alignItems: 'center',

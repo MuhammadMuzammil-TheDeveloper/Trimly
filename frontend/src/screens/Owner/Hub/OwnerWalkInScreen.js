@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 
 import React, { useState } from 'react';
 import {
@@ -67,7 +68,7 @@ const OwnerWalkInScreen = ({ navigation }) => {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <Pressable
-          style={styles.backButton}
+          style={touch(styles.backButton)}
           onPress={() => navigation.goBack()}
         >
           <Ionicons name="arrow-back" size={22} color={Colors.text} />
@@ -161,7 +162,7 @@ const OwnerWalkInScreen = ({ navigation }) => {
           </Text>
         </View>
 
-        <Pressable style={styles.submitButton} onPress={handleSubmit}>
+        <Pressable style={touch(styles.submitButton)} onPress={handleSubmit}>
           <Text style={styles.submitText}>Create Walk-in</Text>
           <Ionicons name="arrow-forward" size={18} color={Colors.white} />
         </Pressable>
@@ -171,10 +172,7 @@ const OwnerWalkInScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -225,16 +223,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginBottom: 8,
   },
-  input: {
-    minHeight: 50,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    color: Colors.text,
-    fontSize: 14,
-  },
+  input: { paddingHorizontal: 14, color: Colors.text, fontSize: 14, ...ui.field },
   multilineInput: {
     minHeight: 90,
     paddingTop: 14,
@@ -262,15 +251,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
-  submitButton: {
-    height: 54,
-    backgroundColor: Colors.primary,
-    borderRadius: 14,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 10,
-  },
+  submitButton: { height: 54, flexDirection: 'row', gap: 10, ...ui.action },
   submitText: {
     color: Colors.white,
     fontSize: 15,

@@ -1,3 +1,4 @@
+import { ui } from '../../../theme/luxury';
 
 import React, { useState } from 'react';
 import {
@@ -328,10 +329,7 @@ const OwnerAnalyticsScreen = ({
 export default OwnerAnalyticsScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -428,15 +426,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 24,
   },
-  metricCard: {
-    width: '48%',
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
+  metricCard: { width: '48%', padding: 16, marginBottom: 12, borderWidth: 1, borderColor: Colors.border, ...ui.card },
   metricIcon: {
     width: 36,
     height: 36,
@@ -456,14 +446,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 5,
   },
-  section: {
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
+  section: { padding: 16, marginBottom: 16, borderWidth: 1, borderColor: Colors.border, ...ui.card },
   chart: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -577,13 +560,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     lineHeight: 19,
   },
-  retryButton: {
-    marginTop: 18,
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 22,
-    paddingVertical: 11,
-    borderRadius: 10,
-  },
+  retryButton: { marginTop: 18, paddingHorizontal: 22, paddingVertical: 11, ...ui.action },
   tallButton: {
     minHeight: 48,
     justifyContent: 'center',
@@ -591,6 +568,9 @@ const styles = StyleSheet.create({
   secondButton: {
     marginTop: 6,
     backgroundColor: Colors.transparent,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
   secondButtonText: {
     color: Colors.text,

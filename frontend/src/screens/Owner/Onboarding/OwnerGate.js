@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -41,19 +42,19 @@ export default function OwnerGate({ operating, onboarding }) {
       <View style={styles.box} accessibilityRole="alert">
         <Text style={styles.title}>We could not load your salons</Text>
         <Text style={styles.text}>{salons.error || applications.error || 'Check your connection and try again.'}</Text>
-        <Pressable accessibilityRole="button" style={styles.primary} onPress={load}><Text style={styles.primaryText}>Retry</Text></Pressable>
-        <Pressable accessibilityRole="button" style={styles.ghost} onPress={logout}><Text style={styles.ghostText}>Sign out</Text></Pressable>
+        <Pressable accessibilityRole="button" style={touch(styles.primary)} onPress={load}><Text style={styles.primaryText}>Retry</Text></Pressable>
+        <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={logout}><Text style={styles.ghostText}>Sign out</Text></Pressable>
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, backgroundColor: Colors.background, justifyContent: 'center', padding: 24 },
+  center: { flex: 1, justifyContent: 'center', padding: 24, ...ui.canvas },
   box: { gap: 12 },
   title: { fontSize: 22, fontWeight: '800', color: Colors.primary },
   text: { color: Colors.textSecondary, lineHeight: 21 },
-  primary: { minHeight: 52, borderRadius: 14, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
+  primary: { ...ui.action },
   primaryText: { color: Colors.textLight, fontWeight: '700' },
   ghost: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   ghostText: { color: Colors.textSecondary, fontWeight: '600' },

@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 import React, { useMemo } from 'react';
 import {
   ActivityIndicator, FlatList, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView,
@@ -45,12 +46,12 @@ export default function SalonApplicationFormScreen() {
   return (
     <SafeAreaView style={styles.fill} edges={['top', 'bottom']}>
       <View style={styles.bar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.icon} disabled={working}
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={touch(styles.icon)} disabled={working}
           onPress={() => (step > 1 ? setStep(step - 1) : navigation.goBack())}>
           <Ionicons name="arrow-back" size={24} color={Colors.primary} />
         </Pressable>
         <Text style={styles.barTitle} accessibilityRole="header">Step {step} of {STEPS.length}</Text>
-        <Pressable accessibilityRole="button" style={styles.save} disabled={working} onPress={saveAndExit}>
+        <Pressable accessibilityRole="button" style={touch(styles.save)} disabled={working} onPress={saveAndExit}>
           <Text style={styles.saveText}>Save & exit</Text>
         </Pressable>
       </View>
@@ -72,21 +73,21 @@ export default function SalonApplicationFormScreen() {
           {!!conflict && (
             <View style={styles.warn} accessibilityRole="alert">
               <Text style={styles.warnText}>This application changed on another device. Choose which version to keep.</Text>
-              <Pressable accessibilityRole="button" style={styles.ghost} onPress={keepMine}><Text style={styles.ghostText}>Keep my edits</Text></Pressable>
-              <Pressable accessibilityRole="button" style={styles.ghost} onPress={useTheirs}><Text style={styles.ghostText}>Use the saved version</Text></Pressable>
+              <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={keepMine}><Text style={styles.ghostText}>Keep my edits</Text></Pressable>
+              <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={useTheirs}><Text style={styles.ghostText}>Use the saved version</Text></Pressable>
             </View>
           )}
           {conflictFailed && (
             <View style={styles.warn} accessibilityRole="alert">
               <Text style={styles.warnText}>This application changed elsewhere and the latest copy could not be loaded.</Text>
-              <Pressable accessibilityRole="button" style={styles.ghost} onPress={reloadConflict}><Text style={styles.ghostText}>Try again</Text></Pressable>
+              <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={reloadConflict}><Text style={styles.ghostText}>Try again</Text></Pressable>
             </View>
           )}
           {!!banner && <View style={styles.warn} accessibilityRole="alert"><Text style={styles.warnText}>{banner}</Text>
-            {limit && <Pressable accessibilityRole="button" style={styles.ghost} onPress={() => navigation.navigate('OwnerApplications')}><Text style={styles.ghostText}>Open My salons</Text></Pressable>}
+            {limit && <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={() => navigation.navigate('OwnerApplications')}><Text style={styles.ghostText}>Open My salons</Text></Pressable>}
             {choice && <>
-              <Pressable accessibilityRole="button" style={styles.ghost} onPress={checkEarlier}><Text style={styles.ghostText}>Check my earlier salon</Text></Pressable>
-              <Pressable accessibilityRole="button" style={styles.ghost} onPress={startNew}><Text style={styles.ghostText}>Start this as a new salon</Text></Pressable>
+              <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={checkEarlier}><Text style={styles.ghostText}>Check my earlier salon</Text></Pressable>
+              <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={startNew}><Text style={styles.ghostText}>Start this as a new salon</Text></Pressable>
             </>}
           </View>}
 
@@ -106,7 +107,7 @@ export default function SalonApplicationFormScreen() {
                   const on = values.salonType === type.value;
                   return (
                     <Pressable key={type.value} accessibilityRole="radio" accessibilityState={{ selected: on }}
-                      onPress={() => set('salonType', type.value)} style={[styles.choice, on && styles.choiceOn]}>
+                      onPress={() => set('salonType', type.value)} style={touch([styles.choice, on && styles.choiceOn])}>
                       <Ionicons name={type.icon} size={22} color={on ? Colors.textLight : Colors.primary} />
                       <Text style={[styles.choiceText, on && { color: Colors.textLight }]}>{type.label}</Text>
                     </Pressable>
@@ -128,7 +129,7 @@ export default function SalonApplicationFormScreen() {
               placeholder="Shop, building, street" maxLength={300} multiline {...spot('address')} />
             <View {...spot('location')}>
               <Text style={styles.label}>Map pin</Text>
-              <Pressable accessibilityRole="button" style={[styles.pin, errors.location && styles.pinError]} onPress={() => setMapOpen(true)}>
+              <Pressable accessibilityRole="button" style={touch([styles.pin, errors.location && styles.pinError])} onPress={() => setMapOpen(true)}>
                 <Ionicons name={values.location ? 'location' : 'location-outline'} size={22} color={Colors.secondary} />
                 <Text style={styles.pinText}>{values.location ? `Pin set · ${pinText(values.location)}` : 'Drop a pin on the map'}</Text>
                 <Text style={styles.link}>{values.location ? 'Change' : 'Open map'}</Text>
@@ -150,12 +151,12 @@ export default function SalonApplicationFormScreen() {
                       {entry && !entry.isClosed && (
                         <View style={styles.row}>
                           <Pressable accessibilityRole="button" accessibilityLabel={`${DAY_LABEL[day]} opens at ${time12(entry.openTime)}`}
-                            style={styles.time} onPress={() => setPicker({ day, which: 'openTime' })}>
+                            style={touch(styles.time)} onPress={() => setPicker({ day, which: 'openTime' })}>
                             <Text style={styles.timeText}>{time12(entry.openTime)}</Text>
                           </Pressable>
                           <Text style={styles.hint}>to</Text>
                           <Pressable accessibilityRole="button" accessibilityLabel={`${DAY_LABEL[day]} closes at ${time12(entry.closeTime)}`}
-                            style={styles.time} onPress={() => setPicker({ day, which: 'closeTime' })}>
+                            style={touch(styles.time)} onPress={() => setPicker({ day, which: 'closeTime' })}>
                             <Text style={styles.timeText}>{time12(entry.closeTime)}</Text>
                           </Pressable>
                         </View>
@@ -193,14 +194,14 @@ export default function SalonApplicationFormScreen() {
               <PhotoOp op={ops.STOREFRONT} onRetry={() => ops.STOREFRONT?.asset && sendPhoto(ops.STOREFRONT.asset, 'STOREFRONT')} busy={working} />
               {!!errors.photo && <Text style={styles.error}>{errors.photo}</Text>}
               <View style={styles.row}>
-                <Pressable accessibilityRole="button" disabled={working} style={[styles.ghost, styles.grow]} onPress={() => pickPhotos('STOREFRONT', 'camera')}>
+                <Pressable accessibilityRole="button" disabled={working} style={touch([styles.ghost, styles.grow])} onPress={() => pickPhotos('STOREFRONT', 'camera')}>
                   <Ionicons name="camera-outline" size={18} color={Colors.primary} /><Text style={styles.ghostText}>{app?.hasStorefront ? 'Replace: camera' : 'Camera'}</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" disabled={working} style={[styles.ghost, styles.grow]} onPress={() => pickPhotos('STOREFRONT', 'library')}>
+                <Pressable accessibilityRole="button" disabled={working} style={touch([styles.ghost, styles.grow])} onPress={() => pickPhotos('STOREFRONT', 'library')}>
                   <Ionicons name="images-outline" size={18} color={Colors.primary} /><Text style={styles.ghostText}>{app?.hasStorefront ? 'Replace: gallery' : 'Gallery'}</Text>
                 </Pressable>
               </View>
-              {!!app?.hasStorefront && <Pressable accessibilityRole="button" disabled={working} style={styles.ghost}
+              {!!app?.hasStorefront && <Pressable accessibilityRole="button" disabled={working} style={touch(styles.ghost)}
                 onPress={() => confirmRemove(app.storefrontAssetId, 'storefront photo', 'You will not be able to submit until you add a new storefront photo.')}>
                 <Text style={styles.dangerText}>Remove storefront photo</Text></Pressable>}
               <Text style={styles.hint}>JPEG, PNG or WebP, up to 5 MB. A replacement keeps the saved photo until the new one is confirmed.</Text>
@@ -211,9 +212,9 @@ export default function SalonApplicationFormScreen() {
               {app?.photos?.cover ? <PublicPhoto url={app.photos.cover.url} label="Cover photo" /> : <Text style={styles.hint}>No cover photo yet.</Text>}
               <PhotoOp op={ops.COVER} onRetry={() => ops.COVER?.asset && sendPhoto(ops.COVER.asset, 'COVER')} busy={working} />
               <View style={styles.row}>
-                <Pressable accessibilityRole="button" disabled={working} style={[styles.ghost, styles.grow]} onPress={() => pickPhotos('COVER', 'library')}>
+                <Pressable accessibilityRole="button" disabled={working} style={touch([styles.ghost, styles.grow])} onPress={() => pickPhotos('COVER', 'library')}>
                   <Text style={styles.ghostText}>{app?.photos?.cover ? 'Replace cover' : 'Add cover'}</Text></Pressable>
-                {!!app?.photos?.cover && <Pressable accessibilityRole="button" disabled={working} style={[styles.ghost, styles.grow]}
+                {!!app?.photos?.cover && <Pressable accessibilityRole="button" disabled={working} style={touch([styles.ghost, styles.grow])}
                   onPress={() => confirmRemove(app.photos.cover.assetId, 'cover photo')}><Text style={styles.dangerText}>Remove</Text></Pressable>}
               </View>
             </View>
@@ -225,13 +226,13 @@ export default function SalonApplicationFormScreen() {
                   <View key={item.assetId} style={styles.thumb}>
                     <PublicPhoto url={item.url} label={`Gallery photo ${index + 1}`} small />
                     <Pressable accessibilityRole="button" accessibilityLabel={`Remove gallery photo ${index + 1}`} disabled={working} hitSlop={6}
-                      style={styles.thumbX} onPress={() => confirmRemove(item.assetId, 'gallery photo')}>
+                      style={touch(styles.thumbX)} onPress={() => confirmRemove(item.assetId, 'gallery photo')}>
                       <Ionicons name="close" size={16} color={Colors.white} /></Pressable>
                   </View>
                 ))}
               </View>
               <PhotoOp op={ops.GALLERY} onRetry={() => ops.GALLERY?.asset && sendPhoto(ops.GALLERY.asset, 'GALLERY')} busy={working} />
-              <Pressable accessibilityRole="button" disabled={working || (app?.photos?.gallery?.length || 0) >= MAX_GALLERY} style={[styles.ghost, ((app?.photos?.gallery?.length || 0) >= MAX_GALLERY) && { opacity: 0.5 }]}
+              <Pressable accessibilityRole="button" disabled={working || (app?.photos?.gallery?.length || 0) >= MAX_GALLERY} style={touch([styles.ghost, ((app?.photos?.gallery?.length || 0) >= MAX_GALLERY) && { opacity: 0.5 }])}
                 onPress={() => pickPhotos('GALLERY', 'library')}>
                 <Ionicons name="add" size={18} color={Colors.primary} /><Text style={styles.ghostText}>{(app?.photos?.gallery?.length || 0) >= MAX_GALLERY ? 'Gallery is full' : 'Add to gallery'}</Text>
               </Pressable>
@@ -241,7 +242,7 @@ export default function SalonApplicationFormScreen() {
               <Text style={styles.label}>Amenities (optional, up to {MAX_AMENITIES})</Text>
               <View style={styles.row}>
                 {values.amenities.map(item => (
-                  <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Remove ${item}`} style={styles.chip}
+                  <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Remove ${item}`} style={touch(styles.chip)}
                     onPress={() => set('amenities', values.amenities.filter(x => x !== item))}>
                     <Text style={styles.chipText}>{item}</Text><Ionicons name="close" size={14} color={Colors.primary} /></Pressable>
                 ))}
@@ -249,7 +250,7 @@ export default function SalonApplicationFormScreen() {
               <View style={styles.row}>
                 <TextInput value={amenityText} onChangeText={setAmenityText} maxLength={40} placeholder="e.g. Air conditioning" accessibilityLabel="New amenity"
                   placeholderTextColor={Colors.textMuted} style={[styles.input, styles.grow]} onSubmitEditing={addAmenity} />
-                <Pressable accessibilityRole="button" style={styles.ghost} onPress={addAmenity}><Text style={styles.ghostText}>Add</Text></Pressable>
+                <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={addAmenity}><Text style={styles.ghostText}>Add</Text></Pressable>
               </View>
               {!!errors.amenities && <Text style={styles.error}>{errors.amenities}</Text>}
             </View>
@@ -280,7 +281,7 @@ export default function SalonApplicationFormScreen() {
 
         <View style={styles.footer}>
           <Pressable accessibilityRole="button" disabled={working || (step === 4 && !app?.hasStorefront)} onPress={step === 4 ? submit : next}
-            style={[styles.primary, (working || (step === 4 && !app?.hasStorefront)) && { opacity: 0.6 }]}>
+            style={touch([styles.primary, (working || (step === 4 && !app?.hasStorefront)) && { opacity: 0.6 }])}>
             {working ? <ActivityIndicator color={Colors.textLight} />
               : <Text style={styles.primaryText}>{step === 4 ? (app?.status === STATUS.REJECTED ? 'Resubmit for review' : 'Submit application') : 'Continue'}</Text>}
           </Pressable>
@@ -302,7 +303,7 @@ function PrivatePhoto({ applicationId, assetId, account, stillHere }) {
   if (state.loading) return <ActivityIndicator color={Colors.secondary} />;
   if (state.failed) {
     return <View style={styles.center}><Text style={styles.hint}>The preview is unavailable. Your photo is still saved.</Text>
-      <Pressable accessibilityRole="button" style={styles.ghost} onPress={state.retry}><Text style={styles.ghostText}>Retry preview</Text></Pressable></View>;
+      <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={state.retry}><Text style={styles.ghostText}>Retry preview</Text></Pressable></View>;
   }
   return <Image source={{ uri: state.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" accessibilityLabel="Your private storefront photo" />;
 }
@@ -314,15 +315,15 @@ function PhotoOp({ op, onRetry, busy }) {
   if (!op) return null;
   if (op.state === 'uploading') return <Text style={styles.status} accessibilityLiveRegion="polite">Uploading…</Text>;
   return <View accessibilityRole="alert" style={{ gap: 6 }}><Text style={styles.error}>{op.message}</Text>
-    {!!op.asset && <Pressable accessibilityRole="button" disabled={busy} style={styles.ghost} onPress={onRetry}><Text style={styles.ghostText}>Retry this photo</Text></Pressable>}</View>;
+    {!!op.asset && <Pressable accessibilityRole="button" disabled={busy} style={touch(styles.ghost)} onPress={onRetry}><Text style={styles.ghostText}>Retry this photo</Text></Pressable>}</View>;
 }
 function Shell({ children }) { return <SafeAreaView style={styles.fill}><View style={styles.body}>{children}</View></SafeAreaView>; }
-function Link({ text, onPress }) { return <Pressable accessibilityRole="button" style={styles.ghost} onPress={onPress}><Text style={styles.ghostText}>{text}</Text></Pressable>; }
+function Link({ text, onPress }) { return <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={onPress}><Text style={styles.ghostText}>{text}</Text></Pressable>; }
 function Notice({ text, action, onAction }) {
   return <View style={styles.warn} accessibilityRole="alert"><Text style={styles.warnText}>{text}</Text><Link text={action} onPress={onAction} /></View>;
 }
 function Seg({ label, on, onPress }) {
-  return <Pressable accessibilityRole="radio" accessibilityState={{ selected: !!on }} onPress={onPress} style={[styles.seg, on && styles.segOn]}>
+  return <Pressable accessibilityRole="radio" accessibilityState={{ selected: !!on }} onPress={onPress} style={touch([styles.seg, on && styles.segOn])}>
     <Text style={[styles.segText, on && { color: Colors.textLight }]}>{label}</Text></Pressable>;
 }
 function Field({ label, error, multiline, ...props }) {
@@ -355,12 +356,12 @@ function TimeModal({ picker, values, onClose, onPick }) {
   const slots = useMemo(() => (current && !TIME_SLOTS.includes(current) ? [current, ...TIME_SLOTS] : TIME_SLOTS), [current]);
   return (
     <Modal visible={!!picker} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.sheetBack} onPress={onClose} accessibilityLabel="Close time picker" />
+      <Pressable style={touch(styles.sheetBack)} onPress={onClose} accessibilityLabel="Close time picker" />
       <View style={styles.sheet}>
         <Text style={styles.label}>{picker ? `${DAY_LABEL[picker.day]} ${picker.which === 'openTime' ? 'opens' : 'closes'}` : ''}</Text>
         <FlatList data={slots} keyExtractor={item => item} initialNumToRender={20}
           renderItem={({ item }) => (
-            <Pressable accessibilityRole="button" style={[styles.slot, item === current && styles.slotOn]} onPress={() => onPick(item)}>
+            <Pressable accessibilityRole="button" style={touch([styles.slot, item === current && styles.slotOn])} onPress={() => onPick(item)}>
               <Text style={[styles.slotText, item === current && { color: Colors.textLight }]}>{time12(item)}</Text>
             </Pressable>
           )} />
@@ -370,7 +371,7 @@ function TimeModal({ picker, values, onClose, onPick }) {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: Colors.background },
+  fill: { flex: 1, ...ui.canvas },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
   icon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   barTitle: { fontSize: 14, fontWeight: '600', color: Colors.textSecondary },
@@ -383,8 +384,7 @@ const styles = StyleSheet.create({
   heading: { fontSize: 26, fontWeight: '800', color: Colors.primary },
   hint: { color: Colors.textSecondary, lineHeight: 21 },
   label: { fontSize: 15, fontWeight: '600', color: Colors.primary, marginBottom: 6 },
-  input: { minHeight: 52, borderRadius: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface,
-    paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: Colors.text },
+  input: { paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: Colors.text, ...ui.field },
   inputError: { borderColor: Colors.error },
   error: { color: Colors.error, marginTop: 6, lineHeight: 19 },
   row: { flexDirection: 'row', gap: 10, alignItems: 'center', flexWrap: 'wrap' },
@@ -405,8 +405,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14 },
   segOn: { backgroundColor: Colors.primary, borderColor: Colors.primary },
   segText: { fontWeight: '600', color: Colors.primary },
-  time: { minHeight: 44, minWidth: 96, borderRadius: 10, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface,
-    alignItems: 'center', justifyContent: 'center' },
+  time: { minWidth: 96, alignItems: 'center', justifyContent: 'center', ...ui.field },
   timeText: { color: Colors.text, fontWeight: '600' },
   privacy: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: 12, backgroundColor: Colors.surfaceSecondary, marginBottom: 12 },
   privacyText: { flex: 1, color: Colors.text, lineHeight: 20 },
@@ -415,21 +414,32 @@ const styles = StyleSheet.create({
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(23,21,19,0.6)', alignItems: 'center', justifyContent: 'center', gap: 8 },
   scrimText: { color: Colors.white, fontWeight: '600' },
   status: { color: Colors.textSecondary, marginBottom: 10 },
-  ghost: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface,
-    flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16, marginTop: 6 },
+  ghost: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    marginTop: 6,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
+  },
   ghostText: { color: Colors.primary, fontWeight: '600' },
   warn: { padding: 14, borderRadius: 12, backgroundColor: '#FBEAE8', borderWidth: 1, borderColor: Colors.error, gap: 8, flexDirection: 'column' },
   warnText: { color: Colors.text, lineHeight: 20 },
-  card: { backgroundColor: Colors.surface, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: Colors.border, gap: 6 },
+  card: { padding: 16, borderWidth: 1, borderColor: Colors.border, gap: 6, ...ui.card },
   cardHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sum: { flexDirection: 'row', gap: 12 },
   sumKey: { width: 104, color: Colors.textSecondary },
   sumValue: { flex: 1, color: Colors.text },
-  footer: { padding: 16, paddingTop: 8, borderTopWidth: 1, borderColor: Colors.border, backgroundColor: Colors.background },
-  primary: { minHeight: 54, borderRadius: 14, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
+  footer: { padding: 16, paddingTop: 8, borderTopWidth: 1, borderColor: Colors.border, ...ui.canvas },
+  primary: { ...ui.action },
   primaryText: { color: Colors.textLight, fontSize: 16, fontWeight: '700' },
   sheetBack: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
-  sheet: { maxHeight: '55%', backgroundColor: Colors.background, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16 },
+  sheet: { maxHeight: '55%', padding: 16, ...ui.sheet },
   slot: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10 },
   slotOn: { backgroundColor: Colors.primary },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

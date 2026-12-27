@@ -1,3 +1,4 @@
+import { ui } from '../../../theme/luxury';
 
 import React, { useMemo, useRef, useState } from 'react';
 import {
@@ -467,10 +468,7 @@ const ReviewContent = ({
 export default OwnerReviewsScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -504,16 +502,7 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     flexGrow: 1,
   },
-  ratingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: 20,
-  },
+  ratingCard: { flexDirection: 'row', alignItems: 'center', padding: 18, marginBottom: 20, ...ui.ticket },
   ratingMain: {
     alignItems: 'center',
     minWidth: 105,
@@ -560,14 +549,7 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     marginBottom: 22,
   },
-  alertCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.warning,
-    padding: 16,
-    marginBottom: 20,
-  },
+  alertCard: { padding: 16, marginBottom: 20, ...ui.ticket },
   alertTop: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -656,14 +638,7 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginBottom: 13,
   },
-  reviewCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
-    padding: 16,
-    marginBottom: 13,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
+  reviewCard: { padding: 16, marginBottom: 13, borderWidth: 1, borderColor: Colors.border, ...ui.card },
   reviewHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -778,13 +753,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 7,
   },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: 10,
-    paddingHorizontal: 22,
-    paddingVertical: 11,
-    marginTop: 17,
-  },
+  retryButton: { paddingHorizontal: 22, paddingVertical: 11, marginTop: 17, ...ui.action },
   retryText: {
     color: Colors.textLight,
     fontWeight: '600',
@@ -829,29 +798,14 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 4,
   },
-  replyInput: {
-    minHeight: 125,
-    backgroundColor: Colors.background,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 14,
-    fontSize: 13,
-    color: Colors.text,
-  },
+  replyInput: { padding: 14, fontSize: 13, color: Colors.text, ...ui.field },
   characterCount: {
     fontSize: 10,
     color: Colors.textMuted,
     textAlign: 'right',
     marginTop: 7,
   },
-  submitButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: 12,
-    paddingVertical: 15,
-    alignItems: 'center',
-    marginTop: 17,
-  },
+  submitButton: { paddingVertical: 15, marginTop: 17, ...ui.action },
   disabledButton: {
     opacity: 0.45,
   },

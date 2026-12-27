@@ -1,3 +1,4 @@
+import { ui } from '../../../theme/luxury';
 import React, { useEffect } from 'react';
 import {
   ActivityIndicator, KeyboardAvoidingView, Modal, Platform, RefreshControl, ScrollView, StatusBar,
@@ -699,19 +700,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollContent: {
-    flexGrow: 1,
-    backgroundColor: Colors.background,
-    paddingHorizontal: 18,
-    paddingTop: 22,
-    paddingBottom: 35,
-  },
-  summaryCard: {
-    backgroundColor: Colors.primary,
-    borderRadius: 19,
-    padding: 20,
-    marginBottom: 27,
-  },
+  scrollContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 22, paddingBottom: 35, ...ui.canvas },
+  summaryCard: { borderRadius: 19, padding: 20, marginBottom: 27, ...ui.glass },
   summaryTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -782,15 +772,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 4,
   },
-  addButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: 11,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
+  addButton: { paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', gap: 4, ...ui.action },
   addButtonText: {
     color: Colors.white,
     fontSize: 11,
@@ -798,9 +780,13 @@ const styles = StyleSheet.create({
   },
   salonPicker: { gap: 8, marginBottom: 16 },
   salonRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    padding: 12, borderRadius: 14, borderWidth: 1,
-    borderColor: Colors.border, backgroundColor: Colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...ui.card,
   },
   selectedSalon: { borderColor: Colors.secondary },
   categoryWarning: { gap: 10, alignItems: 'center', marginBottom: 14 },
@@ -831,13 +817,7 @@ const styles = StyleSheet.create({
   serviceList: {
     gap: 11,
   },
-  serviceCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 16,
-    padding: 15,
-  },
+  serviceCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, ...ui.card },
   serviceTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -939,14 +919,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   stateContainer: {
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: 28,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
+    ...ui.card,
   },
   stateTitle: {
     color: Colors.text,
@@ -965,13 +944,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
   },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 9,
-    marginTop: 4,
-  },
+  retryButton: { paddingHorizontal: 18, paddingVertical: 10, marginTop: 4, ...ui.action },
   retryButtonText: {
     color: Colors.white,
     fontSize: 11,
@@ -1004,22 +977,8 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'flex-end',
   },
-  modalContent: {
-    backgroundColor: Colors.background,
-    borderTopLeftRadius: 25,
-    borderTopRightRadius: 25,
-    paddingHorizontal: 22,
-    paddingTop: 12,
-    paddingBottom: 28,
-  },
-  priceModalContent: {
-    backgroundColor: Colors.background,
-    borderTopLeftRadius: 25,
-    borderTopRightRadius: 25,
-    paddingHorizontal: 22,
-    paddingTop: 12,
-    paddingBottom: 28,
-  },
+  modalContent: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 28, ...ui.sheet },
+  priceModalContent: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 28, ...ui.sheet },
   editingServiceName: {
     color: Colors.textSecondary,
     fontSize: 11,
@@ -1066,17 +1025,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
     marginBottom: 8,
   },
-  input: {
-    height: 48,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 11,
-    paddingHorizontal: 13,
-    color: Colors.text,
-    fontSize: 13,
-    marginBottom: 8,
-  },
+  input: { height: 48, paddingHorizontal: 13, color: Colors.text, fontSize: 13, marginBottom: 8, ...ui.field },
   inputError: {
     borderColor: Colors.error,
   },
@@ -1120,16 +1069,7 @@ const styles = StyleSheet.create({
   inputColumn: {
     flex: 1,
   },
-  submitButton: {
-    minHeight: 50,
-    backgroundColor: Colors.primary,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    marginTop: 4,
-  },
+  submitButton: { flexDirection: 'row', gap: 9, marginTop: 4, ...ui.action },
   submitButtonDisabled: {
     opacity: 0.6,
   },

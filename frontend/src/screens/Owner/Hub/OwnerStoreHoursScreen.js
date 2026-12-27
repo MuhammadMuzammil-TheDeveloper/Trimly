@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 import React, { useState } from 'react';
 import {
   View,
@@ -54,7 +55,7 @@ const OwnerStoreHoursScreen = ({ navigation }) => {
     body = (
       <View style={styles.state}>
         <Text style={styles.stateText}>{error}</Text>
-        <Pressable style={styles.retry} onPress={reload} accessibilityRole="button">
+        <Pressable style={touch(styles.retry)} onPress={reload} accessibilityRole="button">
           <Text style={styles.retryText}>Try again</Text>
         </Pressable>
       </View>
@@ -81,7 +82,7 @@ const OwnerStoreHoursScreen = ({ navigation }) => {
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
         <Pressable
-          style={styles.backButton}
+          style={touch(styles.backButton)}
           onPress={() => navigation.goBack()}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -94,7 +95,7 @@ const OwnerStoreHoursScreen = ({ navigation }) => {
           <Text style={styles.headerSubtitle} numberOfLines={1}>{active?.name || 'Your salon'}</Text>
         </View>
         {several && (
-          <Pressable style={styles.change} onPress={() => setSwitching(true)} accessibilityRole="button"
+          <Pressable style={touch(styles.change)} onPress={() => setSwitching(true)} accessibilityRole="button"
             accessibilityLabel="Change salon">
             <Text style={styles.changeText}>Change salon</Text>
           </Pressable>
@@ -119,10 +120,7 @@ const OwnerStoreHoursScreen = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -179,14 +177,7 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginVertical: 24,
   },
-  retry: {
-    minHeight: 46,
-    paddingHorizontal: 22,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-  },
+  retry: { paddingHorizontal: 22, ...ui.action },
   retryText: {
     color: Colors.accent,
     fontSize: 14,
@@ -197,12 +188,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     minHeight: 56,
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
     paddingHorizontal: 16,
     borderWidth: 1,
     borderColor: Colors.border,
     marginBottom: 10,
+    ...ui.card,
   },
   dayName: {
     fontSize: 15,

@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 
 import React, { useCallback, useState } from 'react';
 import {
@@ -191,10 +192,14 @@ const BarberScheduleModal = ({ navigation }) => {
               </Text>
 
               {scheduleEditing && <Pressable
-                style={[
+                accessibilityRole="switch"
+                accessibilityLabel={day.dayOfWeek}
+                accessibilityState={{ checked: day.isWorkingDay }}
+                hitSlop={10}
+                style={touch([
                   styles.toggle,
                   day.isWorkingDay && styles.toggleActive,
-                ]}
+                ])}
                 onPress={() =>
                   updateDay(
                     day.dayOfWeek,
@@ -237,17 +242,17 @@ const BarberScheduleModal = ({ navigation }) => {
 
       <View style={styles.footer}>
         <Pressable
-          style={styles.cancelButton}
+          style={touch(styles.cancelButton)}
           onPress={() => navigation.goBack()}
         >
           <Text style={styles.cancelText}>{scheduleEditing ? 'Cancel' : 'Close'}</Text>
         </Pressable>
 
         {scheduleEditing && <Pressable
-          style={[
+          style={touch([
             styles.saveButton,
             actionLoading && styles.disabledButton,
-          ]}
+          ])}
           onPress={handleSave}
           disabled={actionLoading || !!loadError || action.uncertain}
         >
@@ -263,10 +268,7 @@ const BarberScheduleModal = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   content: {
     padding: 20,
     paddingBottom: 25,
@@ -284,14 +286,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 5,
   },
-  dayCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 13,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 15,
-    marginBottom: 12,
-  },
+  dayCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, marginBottom: 12, ...ui.card },
   dayHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -336,16 +331,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginBottom: 6,
   },
-  timeInput: {
-    height: 43,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 9,
-    paddingHorizontal: 11,
-    fontSize: 13,
-    color: Colors.text,
-    backgroundColor: Colors.background,
-  },
+  timeInput: { height: 43, paddingHorizontal: 11, fontSize: 13, color: Colors.text, ...ui.field },
   breakHeader: {
     marginTop: 14,
     marginBottom: 9,
@@ -380,14 +366,7 @@ const styles = StyleSheet.create({
     color: Colors.text,
     fontWeight: '600',
   },
-  saveButton: {
-    flex: 1.5,
-    height: 49,
-    backgroundColor: Colors.primary,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  saveButton: { flex: 1.5, height: 49, ...ui.action },
   saveText: {
     color: Colors.white,
     fontWeight: '700',
@@ -395,12 +374,7 @@ const styles = StyleSheet.create({
   disabledButton: {
     opacity: 0.6,
   },
-  centerState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.background,
-  },
+  centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', ...ui.canvas },
   loadingText: {
     color: Colors.textSecondary,
     marginTop: 12,

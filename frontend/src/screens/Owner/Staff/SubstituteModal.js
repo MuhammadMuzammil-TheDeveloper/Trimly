@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable,
   ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -58,7 +59,7 @@ export default function SubstituteModal({ scope, booking, close, refresh }) {
                 const disabled = row.available !== true || locked;
                 return (
                   <Pressable key={row.barberProfileId} accessibilityRole="radio" accessibilityState={{ checked: selected, disabled }}
-                    disabled={disabled} style={[styles.row, styles.person, selected && styles.selected]}
+                    disabled={disabled} style={touch([styles.row, styles.person, selected && styles.selected])}
                     onPress={() => { setSelectedId(row.barberProfileId); action.clearError(); }}>
                     <Ionicons name={selected ? 'radio-button-on' : 'radio-button-off'} size={20}
                       color={disabled ? Colors.textMuted : Colors.primary} />
@@ -77,16 +78,16 @@ export default function SubstituteModal({ scope, booking, close, refresh }) {
               {!Number.isFinite(booking.depositAmount) && <Text style={styles.danger}>Deposit unavailable. Refresh this booking.</Text>}
               {!!action.error && <Text style={styles.danger}>{action.error}</Text>}
               {!action.uncertain && <>
-                <Pressable disabled={!ready || !option} style={[styles.primary, (!ready || !option) && styles.dim]}
+                <Pressable disabled={!ready || !option} style={touch([styles.primary, (!ready || !option) && styles.dim])}
                   onPress={() => confirm(option)}>
                   <Text style={styles.white}>{action.busy ? 'Checking…' : 'Assign substitute'}</Text>
                 </Pressable>
-                <Pressable disabled={!ready} style={[styles.cancel, !ready && styles.dim]} onPress={() => confirm(null)}>
+                <Pressable disabled={!ready} style={touch([styles.cancel, !ready && styles.dim])} onPress={() => confirm(null)}>
                   <Text style={styles.danger}>Cancel booking and refund deposit</Text>
                 </Pressable>
               </>}
             </>}
-            {!action.busy && (!!error || !!action.error) && <Pressable style={styles.primary} onPress={refresh}>
+            {!action.busy && (!!error || !!action.error) && <Pressable style={touch(styles.primary)} onPress={refresh}>
               <Text style={styles.white}>Refresh bookings</Text>
             </Pressable>}
           </ScrollView>
@@ -98,7 +99,7 @@ export default function SubstituteModal({ scope, booking, close, refresh }) {
 
 const styles = StyleSheet.create({
   shade: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet: { maxHeight: '90%', padding: 20, backgroundColor: Colors.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22 },
+  sheet: { maxHeight: '90%', padding: 20, ...ui.sheet },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
   grow: { flex: 1 },
   title: { fontSize: 20, color: Colors.text, fontWeight: '700' },
@@ -106,9 +107,9 @@ const styles = StyleSheet.create({
   label: { color: Colors.text, fontWeight: '600', fontSize: 15 },
   muted: { color: Colors.textSecondary, lineHeight: 19, fontSize: 13 },
   person: { borderWidth: 1, borderColor: Colors.border, borderRadius: 12, padding: 12 },
-  selected: { borderColor: Colors.secondary, backgroundColor: Colors.background },
-  input: { backgroundColor: Colors.background, padding: 12, borderRadius: 10, minHeight: 62, color: Colors.text },
-  primary: { backgroundColor: Colors.primary, padding: 15, alignItems: 'center', borderRadius: 12 },
+  selected: { ...ui.ticket },
+  input: { padding: 12, color: Colors.text, ...ui.field },
+  primary: { padding: 15, ...ui.action },
   cancel: { alignItems: 'center', paddingVertical: 13 },
   danger: { color: Colors.error, fontWeight: '600' },
   white: { color: Colors.white, fontWeight: '700' },

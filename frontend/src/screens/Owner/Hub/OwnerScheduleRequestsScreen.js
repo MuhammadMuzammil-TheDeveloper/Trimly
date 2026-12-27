@@ -92,7 +92,7 @@ export default function OwnerScheduleRequestsScreen({ navigation }) {
         <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => navigation.goBack()}>
           <Ionicons name="chevron-back" size={24} color={Colors.textLight} />
         </Pressable>
-        <Text style={[ui.heading, styles.title]} numberOfLines={1}>Schedule requests</Text>
+        <Text style={[ui.barTitle, styles.title]} numberOfLines={1}>Schedule requests</Text>
         <View style={styles.side} />
       </View>
 
@@ -176,8 +176,8 @@ const styles = StyleSheet.create({
   choice: {
     paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, borderWidth: 1, borderColor: Colors.surfaceDarkSecondary,
   },
-  approveOn: { backgroundColor: Colors.success, borderColor: Colors.success },
-  rejectOn: { backgroundColor: Colors.error, borderColor: Colors.error },
+  approveOn: { backgroundColor: '#28543B', borderColor: '#28543B' },
+  rejectOn: { backgroundColor: '#942D20', borderColor: '#942D20' },
   choiceOnText: { color: Colors.white, fontWeight: '700', fontSize: 13 },
   bulk: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 8 },
 });

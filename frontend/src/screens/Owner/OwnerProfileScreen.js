@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 
 import React from 'react';
 import {
@@ -535,7 +536,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    backgroundColor: Colors.backgroundDark,
+    ...ui.glass,
   },
 
   headerIconButton: {
@@ -548,10 +549,7 @@ const styles = StyleSheet.create({
     color: Colors.white,
   },
 
-  scrollView: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  scrollView: { flex: 1, ...ui.canvas },
 
   scrollContent: {
     paddingBottom: 28,
@@ -681,16 +679,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  storeInfoCard: {
-    backgroundColor: Colors.surface,
-    marginHorizontal: 14,
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    elevation: 2,
-  },
+  storeInfoCard: { marginHorizontal: 14, padding: 16, marginBottom: 16, elevation: 2, ...ui.ticket },
 
   storeInfoHeaderRow: {
     flexDirection: 'row',
@@ -811,14 +800,7 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
   },
 
-  operatingHoursCard: {
-    backgroundColor: Colors.surfaceDark,
-    marginHorizontal: 14,
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 16,
-    elevation: 4,
-  },
+  operatingHoursCard: { marginHorizontal: 14, borderRadius: 18, padding: 16, marginBottom: 16, elevation: 4, ...ui.glass },
 
   operatingHoursHeader: {
     flexDirection: 'row',
@@ -887,14 +869,7 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
   },
 
-  servicesCard: {
-    backgroundColor: '#A85A32',
-    marginHorizontal: 14,
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 16,
-    elevation: 3,
-  },
+  servicesCard: { marginHorizontal: 14, borderRadius: 18, padding: 16, marginBottom: 16, elevation: 3, ...ui.glass },
 
   servicesTopRow: {
     flexDirection: 'row',
@@ -951,13 +926,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
 
-  barbersCard: {
-    backgroundColor: Colors.surfaceDark,
-    marginHorizontal: 14,
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 20,
-  },
+  barbersCard: { marginHorizontal: 14, borderRadius: 18, padding: 16, marginBottom: 20, ...ui.glass },
 
   barbersTopRow: {
     flexDirection: 'row',
@@ -1039,13 +1008,12 @@ const styles = StyleSheet.create({
   },
 
   galleryCard: {
-    backgroundColor: Colors.surface,
     marginHorizontal: 14,
-    borderRadius: 18,
     padding: 16,
     marginBottom: 15,
     borderWidth: 1,
     borderColor: Colors.border,
+    ...ui.card,
   },
 
   galleryHeader: {
@@ -1125,14 +1093,13 @@ const styles = StyleSheet.create({
   },
 
   logoutCard: {
-    backgroundColor: Colors.surface,
     marginHorizontal: 14,
-    borderRadius: 16,
     padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#FEE2E2',
+    ...ui.card,
   },
 
   logoutIconBox: {

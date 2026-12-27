@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 
 import React, { useMemo, useState } from 'react';
 import {
@@ -95,7 +96,7 @@ const OwnerAppointmentsScreen = ({ navigation, route }) => {
       <View style={styles.header}>
         <Pressable
           onPress={() => navigation.goBack()}
-          style={styles.backButton}
+          style={touch(styles.backButton)}
         >
           <Ionicons name="arrow-back" size={21} color={Colors.text} />
         </Pressable>
@@ -135,10 +136,10 @@ const OwnerAppointmentsScreen = ({ navigation, route }) => {
             <Pressable
               key={filter}
               onPress={() => setActiveFilter(filter)}
-              style={[
+              style={touch([
                 styles.filterButton,
                 selected && styles.filterButtonActive,
-              ]}
+              ])}
             >
               <Text
                 style={[
@@ -248,10 +249,7 @@ const OwnerAppointmentsScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  safeArea: { flex: 1, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -289,11 +287,8 @@ const styles = StyleSheet.create({
     marginTop: 17,
     paddingHorizontal: 13,
     height: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
     gap: 9,
+    ...ui.field,
   },
   searchInput: {
     flex: 1,
@@ -310,10 +305,12 @@ const styles = StyleSheet.create({
   filterButton: {
     paddingHorizontal: 15,
     paddingVertical: 9,
-    borderRadius: 20,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
   filterButtonActive: {
     backgroundColor: Colors.primary,
@@ -349,14 +346,7 @@ const styles = StyleSheet.create({
     paddingBottom: 35,
     flexGrow: 1,
   },
-  appointmentCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 15,
-    marginBottom: 11,
-  },
+  appointmentCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, marginBottom: 11, ...ui.card },
   pressed: {
     opacity: 0.78,
   },
