@@ -1,3 +1,4 @@
+import { ui } from '../../../theme/luxury';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert, View, Text, TextInput, Modal, TouchableOpacity, ActivityIndicator, StyleSheet,
@@ -297,13 +298,13 @@ const styles = StyleSheet.create({
   },
   buttonText: { color: Colors.error, fontSize: 13, fontWeight: '700', marginLeft: 8 },
   backdrop: { flex: 1, backgroundColor: 'rgba(23,21,19,0.55)', justifyContent: 'center', padding: 22 },
-  sheet: { backgroundColor: Colors.surface, borderRadius: 16, padding: 20 },
+  sheet: { borderRadius: 16, padding: 20, ...ui.sheet },
   title: { fontSize: 18, fontWeight: '700', color: Colors.primary, marginBottom: 12 },
   body: { fontSize: 13, lineHeight: 19, color: Colors.text },
   refund: { fontSize: 12, color: Colors.textSecondary, marginTop: 10 },
   note: { fontSize: 12, color: Colors.textSecondary, marginTop: 8 },
-  terms: { backgroundColor: Colors.background, borderRadius: 10, padding: 12, marginBottom: 12 },
-  warn: { backgroundColor: '#F8E8E6' },
+  terms: { padding: 12, marginBottom: 12, ...ui.ticket },
+  warn: { backgroundColor: ui.c.error },
   spinner: { marginVertical: 18 },
   error: { color: Colors.error, fontSize: 12, marginBottom: 10 },
   label: { fontSize: 11, fontWeight: '700', color: Colors.textSecondary, marginBottom: 6 },
@@ -311,11 +312,16 @@ const styles = StyleSheet.create({
     minHeight: 72, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, padding: 10,
     color: Colors.text, textAlignVertical: 'top', marginBottom: 12,
   },
-  primary: {
-    backgroundColor: Colors.primary, borderRadius: 10, paddingVertical: 13, alignItems: 'center', marginTop: 16,
-  },
+  primary: { paddingVertical: 13, marginTop: 16, ...ui.action },
   primaryText: { color: Colors.background, fontSize: 13, fontWeight: '700' },
-  danger: { backgroundColor: Colors.error, borderRadius: 10, paddingVertical: 13, alignItems: 'center' },
+  danger: {
+    paddingVertical: 13,
+    alignItems: 'center',
+    minHeight: ui.minTouchSize,
+    borderRadius: ui.radius.pill,
+    justifyContent: "center",
+    backgroundColor: ui.c.onError,
+  },
   dangerText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
   disabled: { opacity: 0.45 },
   secondary: { paddingVertical: 12, alignItems: 'center' },

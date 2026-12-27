@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React from 'react';
 import {
   KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View,
@@ -24,9 +25,9 @@ export default function DepositSheet({ visible, amount, busy = false, onClose, o
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
-      <Pressable style={styles.backdrop} onPress={close} accessibilityLabel="Close payment">
+      <Pressable style={touch(styles.backdrop)} onPress={close} accessibilityLabel="Close payment">
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.wrap}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
+          <Pressable style={touch(styles.sheet)} onPress={() => {}}>
             <View style={styles.handle} />
             <Text style={styles.title}>Pay the deposit</Text>
             <Text style={styles.amount}>{money(amount)}</Text>
@@ -44,7 +45,7 @@ export default function DepositSheet({ visible, amount, busy = false, onClose, o
             </ScrollView>
 
             <Pressable accessibilityRole="button" disabled={busy} onPress={pay}
-              style={[styles.pay, busy && styles.dim]}>
+              style={touch([styles.pay, busy && styles.dim])}>
               <Ionicons name="lock-closed" size={16} color={Colors.accent} />
               <Text style={styles.payText}>Pay {money(amount)} and send request</Text>
             </Pressable>
@@ -58,21 +59,22 @@ export default function DepositSheet({ visible, amount, busy = false, onClose, o
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
   wrap: { width: '100%' },
-  sheet: {
-    backgroundColor: Colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, maxHeight: '92%',
+  sheet: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, maxHeight: '92%', ...ui.sheet },
+  handle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 14,
+    backgroundColor: ui.c.cardDivider,
   },
-  handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: Colors.border, marginBottom: 14 },
   title: { color: Colors.text, fontSize: 20, fontWeight: '700', fontFamily: 'serif' },
   amount: { color: Colors.textGold, fontSize: 30, fontWeight: '800', marginVertical: 6 },
   muted: { color: Colors.textSecondary, fontSize: 12, lineHeight: 18 },
   form: { marginTop: 14 },
   notice: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14 },
   noticeText: { color: Colors.textSecondary, fontSize: 12, flex: 1 },
-  pay: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: 14,
-    backgroundColor: Colors.primary, marginTop: 16,
-  },
+  pay: { flexDirection: 'row', gap: 8, marginTop: 16, ...ui.action },
   payText: { color: Colors.accent, fontSize: 15, fontWeight: '800' },
   dim: { opacity: 0.5 },
 });

@@ -1,3 +1,4 @@
+import { ui } from '../../../theme/luxury';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StatusBar } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -240,16 +241,16 @@ const PaymentScreen = () => {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.primary },
   flex: { flex: 1 },
-  body: { flex: 1, backgroundColor: Colors.background },
+  body: { flex: 1, ...ui.canvas },
   content: { padding: 18, paddingBottom: 24 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 25, backgroundColor: Colors.background },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 25, ...ui.canvas },
 
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 16 },
   headerTitle: { color: Colors.white, fontSize: 19, fontWeight: '700', fontFamily: 'serif' },
   secure: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   secureText: { color: Colors.accent, fontSize: 12, fontWeight: '700' },
 
-  hero: { backgroundColor: Colors.primary, borderRadius: 18, padding: 20, alignItems: 'center' },
+  hero: { borderRadius: 18, padding: 20, alignItems: 'center', ...ui.hero },
   heroLabel: { color: Colors.white, opacity: 0.7, fontSize: 13 },
   heroAmount: { color: Colors.white, fontSize: 36, fontWeight: '800', marginVertical: 6 },
   timer: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6, marginTop: 4 },
@@ -257,14 +258,14 @@ const styles = StyleSheet.create({
   timerText: { color: Colors.accent, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
 
   section: { color: Colors.text, fontSize: 17, fontWeight: '700', marginTop: 24, marginBottom: 12 },
-  card: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 16, padding: 16 },
+  card: { borderWidth: 1, borderColor: Colors.border, padding: 16, ...ui.card },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },
   muted: { color: Colors.textSecondary, fontSize: 12 },
   value: { color: Colors.text, fontSize: 14, fontWeight: '600' },
   valueBold: { fontSize: 16, fontWeight: '800', color: Colors.textGold },
   divider: { height: 1, backgroundColor: Colors.border, marginVertical: 10 },
 
-  preview: { backgroundColor: Colors.primary, borderRadius: 16, padding: 18, marginBottom: 14 },
+  preview: { borderRadius: 16, padding: 18, marginBottom: 14, ...ui.glass },
   previewTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brand: { color: Colors.white, fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
   previewNumber: { color: Colors.white, fontSize: 20, fontWeight: '600', letterSpacing: 2, marginVertical: 22, fontVariant: ['tabular-nums'] },
@@ -275,8 +276,14 @@ const styles = StyleSheet.create({
   notice: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16 },
   noticeText: { flex: 1, color: Colors.textSecondary, fontSize: 11 },
 
-  footer: { backgroundColor: Colors.surface, borderTopWidth: 1, borderTopColor: Colors.border, paddingHorizontal: 18, paddingTop: 12 },
-  payButton: { height: 52, backgroundColor: Colors.primary, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, alignSelf: 'stretch' },
+  footer: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    ...ui.sheet,
+  },
+  payButton: { height: 52, flexDirection: 'row', gap: 9, alignSelf: 'stretch', ...ui.action },
   payText: { color: Colors.accent, fontSize: 15, fontWeight: '800' },
   disabled: { opacity: 0.55 },
   returnButton: { alignItems: 'center', paddingTop: 12 },

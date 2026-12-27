@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 import React from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import Colors from '../../constants/Colors';
@@ -38,18 +39,15 @@ const layout = StyleSheet.create({
   half: { flex: 1 },
 });
 const sheet = StyleSheet.create({
-  label: { color: Colors.textSecondary, fontSize: 12, fontWeight: '600', marginBottom: 6 },
-  input: {
-    minHeight: 46, borderWidth: 1, borderColor: Colors.border, borderRadius: 12, paddingHorizontal: 14,
-    backgroundColor: Colors.surface, color: Colors.text, fontSize: 15,
-  },
+  label: { marginBottom: 6, ...ui.type.caption, color: ui.c.onCardMuted },
+  input: { paddingHorizontal: 14, color: Colors.text, ...ui.field, fontSize: 16 },
   inputError: { borderColor: Colors.error },
   error: { color: Colors.error, fontSize: 12, marginTop: 4 },
   gap: { marginTop: 12 },
 });
 const screen = StyleSheet.create({
-  label: { color: Colors.text, fontSize: 13, fontWeight: '600', marginBottom: 7 },
-  input: { height: 48, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, paddingHorizontal: 13, fontSize: 14, color: Colors.text },
+  label: { marginBottom: 7, ...ui.type.caption, color: ui.c.onCardMuted },
+  input: { height: 48, paddingHorizontal: 13, color: Colors.text, ...ui.field, fontSize: 16 },
   inputError: { borderColor: '#B33A3A' },
   error: { color: '#B33A3A', fontSize: 11, marginTop: 5 },
   gap: { marginTop: 14 },
