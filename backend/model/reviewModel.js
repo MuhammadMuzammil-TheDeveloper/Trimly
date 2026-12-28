@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { ALL_SENTIMENTS, SENTIMENTS } from "../config/sentiment.js";
+import { ALL_SENTIMENTS, SENTIMENTS, SENTIMENT_SOURCES } from "../config/sentiment.js";
 
 const reviewSchema = new mongoose.Schema(
   {
@@ -47,6 +47,19 @@ const reviewSchema = new mongoose.Schema(
       min: [0, "Confidence cannot be less than 0"],
       max: [1, "Confidence cannot be more than 1"],
     },
+    // P4-42 bookkeeping. Records written before these fields exist still work.
+    aiSource: {
+      type: String,
+      enum: [...Object.values(SENTIMENT_SOURCES), null],
+      default: null,
+    },
+    aiAnalysedAt: { type: Date, default: null },
+    // Goes up when the comment is edited; an older analysis is then dropped.
+    commentRevision: { type: Number, default: 0 },
+    sentimentAttempts: { type: Number, default: 0 },
+    sentimentNextAttemptAt: { type: Date, default: null },
+    sentimentLeaseUntil: { type: Date, default: null },
+    sentimentLastError: { type: String, default: null },
     deletedAt: {
       type: Date,
       default: null,
@@ -60,6 +73,8 @@ const reviewSchema = new mongoose.Schema(
 reviewSchema.index({ barberId: 1 });
 reviewSchema.index({ branchId: 1 });
 reviewSchema.index({ customerId: 1 });
+reviewSchema.index({ aiSentiment: 1, sentimentNextAttemptAt: 1 });
+reviewSchema.index({ branchId: 1, createdAt: -1 });
 
 const Review = mongoose.model("Review", reviewSchema);
 

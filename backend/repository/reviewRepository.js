@@ -121,3 +121,60 @@ export const getStarCountsForBranches = async (branchIds) =>
 
 export const findReviewsByBookingIds = async (bookingIds) =>
   Review.find({ bookingId: { $in: bookingIds }, deletedAt: null }).lean();
+
+
+// ======================================
+// P4-42 SENTIMENT
+// ======================================
+
+const revisionFilter = (revision) =>
+  revision === 0
+    ? { $or: [{ commentRevision: 0 }, { commentRevision: null }] }
+    : { commentRevision: revision };
+
+// Takes one PENDING review that is due and holds it for a while, so two
+// workers never analyse the same review. Gives up after maxAttempts.
+export const claimReviewForSentiment = async (reviewId, now, leaseUntil, maxAttempts) =>
+  Review.findOneAndUpdate(
+    {
+      ...(reviewId ? { _id: reviewId } : {}),
+      aiSentiment: "PENDING",
+      deletedAt: null,
+      $and: [
+        { $or: [{ sentimentLeaseUntil: null }, { sentimentLeaseUntil: { $lte: now } }] },
+        { $or: [{ sentimentNextAttemptAt: null }, { sentimentNextAttemptAt: { $lte: now } }] },
+        { $or: [{ sentimentAttempts: null }, { sentimentAttempts: { $lt: maxAttempts } }] },
+      ],
+    },
+    { $set: { sentimentLeaseUntil: leaseUntil } },
+    { sort: { createdAt: 1 }, returnDocument: "after" },
+  ).lean();
+
+// Only stores the result when the review was not edited meanwhile.
+export const saveSentimentResult = async (reviewId, revision, fields) =>
+  Review.findOneAndUpdate(
+    { _id: reviewId, aiSentiment: "PENDING", deletedAt: null, ...revisionFilter(revision) },
+    {
+      $set: {
+        ...fields,
+        sentimentLeaseUntil: null,
+        sentimentNextAttemptAt: null,
+        sentimentLastError: null,
+      },
+    },
+    { returnDocument: "after" },
+  ).lean();
+
+export const markSentimentAttemptFailed = async (reviewId, revision, fields) =>
+  Review.updateOne(
+    { _id: reviewId, aiSentiment: "PENDING", ...revisionFilter(revision) },
+    { $set: { ...fields, sentimentLeaseUntil: null } },
+  );
+
+export const findBranchReviewsSince = async (branchId, since) =>
+  Review.find({ branchId, deletedAt: null, createdAt: { $gte: since } })
+    .select("aiSentiment createdAt")
+    .lean();
+
+export const findBranchIdsWithReviewsSince = async (since) =>
+  Review.distinct("branchId", { deletedAt: null, createdAt: { $gte: since } });

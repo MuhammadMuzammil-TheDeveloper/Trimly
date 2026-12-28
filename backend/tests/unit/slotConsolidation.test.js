@@ -138,7 +138,7 @@ describe("slot grid", () => {
     );
 
     expect(Object.keys(result).sort()).toEqual(
-      ["availableSlots", "barberId", "blockedPeriods", "bookingFlow", "date", "durationMinutes"].sort(),
+      ["availableSlots", "barberId", "blockedPeriods", "bookingFlow", "branchId", "date", "durationMinutes", "services"].sort(),
     );
     expect(result.durationMinutes).toBe(30);
     expect(result.availableSlots[0]).toEqual({

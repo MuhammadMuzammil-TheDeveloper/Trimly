@@ -4,6 +4,8 @@ import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as reviewRepository from "../../repository/reviewRepository.js";
 import * as branchRepository from "../../repository/branchRepository.js";
+import { isSentimentEnabled } from "../../config/sentiment.js";
+import { triggerReviewAnalysis } from "../sentiment/sentimentService.js";
 
 export const REVIEW_WINDOW_DAYS = 14;
 export const EDIT_WINDOW_HOURS = 24;
@@ -143,6 +145,8 @@ export const submitReview = async (customerId, payload) => {
   }
 
   await refreshRatings(booking.barberId, booking.branchId);
+  // M7 (P4-42): the review is saved; its sentiment is worked out in the background.
+  triggerReviewAnalysis(review._id);
   return toCustomerReview(review);
 };
 
@@ -159,14 +163,32 @@ export const updateReview = async (customerId, reviewId, payload) => {
     throw new Error("EDIT_WINDOW_CLOSED");
   }
 
+  const ratingChanged = payload.rating !== undefined && payload.rating !== review.rating;
   if (payload.rating !== undefined) review.rating = payload.rating;
-  if (payload.comment !== undefined) {
+  const commentChanged = payload.comment !== undefined;
+  if (commentChanged) {
     review.comment = (payload.comment || "").trim();
     review.aiSentiment = "PENDING"; // needs analysing again
     review.aiConfidence = null;
   }
+  // The stars are part of the sentiment, so new stars need a new analysis.
+  if (!commentChanged && ratingChanged && isSentimentEnabled()) {
+    review.aiSentiment = "PENDING";
+    review.aiConfidence = null;
+  }
+  if (commentChanged || (ratingChanged && isSentimentEnabled())) {
+    // An older analysis still running is dropped and the retries start again.
+    review.aiSource = null;
+    review.aiAnalysedAt = null;
+    review.commentRevision = (review.commentRevision ?? 0) + 1;
+    review.sentimentAttempts = 0;
+    review.sentimentNextAttemptAt = null;
+    review.sentimentLeaseUntil = null;
+    review.sentimentLastError = null;
+  }
   await reviewRepository.saveReview(review);
   await refreshRatings(review.barberId, review.branchId);
+  if (review.aiSentiment === "PENDING") triggerReviewAnalysis(review._id);
   return toCustomerReview(review);
 };
 

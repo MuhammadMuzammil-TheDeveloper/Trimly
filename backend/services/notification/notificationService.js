@@ -888,6 +888,23 @@ export const notifyReviewRequested = ({ customerId, bookingId, branchId }) =>
     },
   );
 
+// M7 (P4-42): the owner's review trend alert. Generic text: no review text,
+// no names. bookingId holds the alert id (one message per alert).
+export const notifySentimentAlert = ({ ownerId, alertId, branchId, rule }) =>
+  sendNow(
+    ownerId,
+    alertId,
+    "REVIEW_NEGATIVE",
+    "Review trend alert",
+    "Your salon's review trend needs attention.",
+    {
+      alertId: String(alertId),
+      branchId: String(branchId),
+      rule,
+      recipientRole: "SALON_OWNER",
+    },
+  );
+
 // ======================================
 // PHASE 11: SUBSTITUTE BARBER AND SALON CANCELLATION
 // ======================================

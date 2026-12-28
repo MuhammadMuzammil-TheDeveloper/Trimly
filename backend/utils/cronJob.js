@@ -17,8 +17,23 @@ import {
   notifyOwnerOffPeakDeclined,
 } from "../services/notification/notificationService.js";
 import { restorePointsQuietly } from "../services/customer/loyaltyService.js";
+import {
+  analysePendingReviews,
+  evaluateRecentBranches,
+  retryFailedAlertEmails,
+} from "../services/sentiment/sentimentService.js";
+import { isSentimentEnabled, sentimentAlertFrom, sentimentSettings } from "../config/sentiment.js";
 
 export const startCronJobs = () => {
+  if (isSentimentEnabled()) {
+    if (!sentimentSettings().apiKey) {
+      console.warn("Sentiment is on but DEEPINFRA_API_KEY is empty: reviews with a comment stay pending.");
+    }
+    if (!sentimentAlertFrom()) {
+      console.warn("Sentiment is on but M7_SENTIMENT_FROM is empty: owner alerts are off.");
+    }
+  }
+
   // Booking timers and the queue need a quick turnaround: every 10 seconds.
   let running = false;
   cron.schedule("*/10 * * * * *", async () => {
@@ -47,6 +62,24 @@ export const startCronJobs = () => {
       await reconcileEvents();
     } catch (error) {
       console.error("M7 reconcile cron error:", error.message);
+    }
+  });
+
+  // M7 (P4-42): reviews that still wait for their sentiment (a failed call, a
+  // restart), then the owner alerts: window turnover and failed emails.
+  cron.schedule("* * * * *", async () => {
+    try {
+      await analysePendingReviews();
+    } catch (error) {
+      console.error("Sentiment cron error:", error.message);
+    }
+  });
+  cron.schedule("*/5 * * * *", async () => {
+    try {
+      await evaluateRecentBranches();
+      await retryFailedAlertEmails();
+    } catch (error) {
+      console.error("Sentiment alert cron error:", error.message);
     }
   });
 

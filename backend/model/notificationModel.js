@@ -66,6 +66,9 @@ const notificationSchema = new mongoose.Schema(
         "LOYALTY_EARNED",
         // M7 automation: ask the customer to review a completed visit.
         "REVIEW_REQUESTED",
+        // M7 (P4-42): to the salon owner when the review trend turns bad.
+        // bookingId holds the alert id.
+        "REVIEW_NEGATIVE",
       ],
       required: true,
     },

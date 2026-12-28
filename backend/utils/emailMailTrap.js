@@ -61,3 +61,22 @@ export const sendResetPasswordLink = async (email, token) => {
 
   return sendEmail(email, "Trimly - Reset Password Request", htmlContent);
 };
+
+
+// P4-42: tells the owner that the review trend of a salon needs attention.
+// No review text or customer names in the mail.
+export const sendSentimentAlertEmail = async (email, salonName) => {
+  const safeName = String(salonName || "your salon").replace(/[<>&"]/g, "");
+  const htmlContent = `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; padding: 20px; border: 1px solid #ddd; border-radius: 8px;">
+            <h2 style="color: #1a56db; text-align: center;">Trimly</h2>
+            <hr />
+            <p>Hello,</p>
+            <p>The review trend of <strong>${safeName}</strong> needs attention.</p>
+            <p>Open the Trimly app and check the latest reviews of your salon.</p>
+            <hr />
+            <p style="font-size: 12px; color: #999; text-align: center;">&copy; 2026 Trimly. All rights reserved.</p>
+        </div>
+    `;
+  return sendEmail(email, "Trimly - Your salon's review trend needs attention", htmlContent);
+};
