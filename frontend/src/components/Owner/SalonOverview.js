@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Colors from '../../constants/Colors';
@@ -40,7 +41,14 @@ export default function SalonOverview({ analytics }) {
 }
 
 const styles = StyleSheet.create({
-  card: { marginBottom: 16, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4, borderRadius: 16, backgroundColor: Colors.primary },
+  card: {
+    marginBottom: 16,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 4,
+    borderRadius: 16,
+    ...ui.glass,
+  },
   heroLabel: { fontSize: 14, color: Colors.surfaceSecondary },
   hero: { marginTop: 4, fontSize: 30, fontWeight: '700', color: Colors.accent },
   heroNote: { marginTop: 6, marginBottom: 14, fontSize: 13, lineHeight: 19, color: Colors.surfaceSecondary },

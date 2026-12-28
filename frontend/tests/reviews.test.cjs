@@ -325,19 +325,32 @@ test('switching accounts hides the previous customer list immediately', async ()
   h.auth.user.id = B;
   assert.deepEqual(run().reviews, []);
 });
+// Mount nested tabs and tickets so tests exercise the same expansion and refresh paths as the screen.
+const ui = require('./support/ui.cjs');
+function bookingHarness(mocks) {
+  const { react, mount } = ui.hookRuntime();
+  const h = harness({}, {
+    '@react-navigation/native': { useFocusEffect: fn => react.useEffect(fn, [fn]), useNavigation: () => ({}) },
+    ...ui.base, react, zustand: ui.zustand, 'hooks/useMotionEnabled': () => false,
+    'react-native': { ...ui.native, Animated: { View: 'View', Value: class { setValue() {} stopAnimation() {} } } },
+    'screens/Customer/Bookings/CancelBooking': { __esModule: true, default: 'CancelBooking', RefundNote: 'RefundNote' },
+    'components/shared/ReviewList': { ReviewPager: 'Pager' }, ...mocks,
+  });
+  const screen = ui.deepView(h.load('screens/Customer/Bookings/BookingScreen').default, {}, mount);
+  return { ...h, run: () => nodes(screen.render()) };
+}
+
 test('Past shows the saved review on reopen, keeps chat and lets customers reach older visits', async () => {
   const reads = [];
-  const h = harness({}, { 'services/bookingService': {
+  const h = bookingHarness({ 'services/bookingService': {
     getUpcomingBookings: async () => ({ bookings: [] }),
     getPastBookings: async (_, p) => {
       reads.push(p);
       return { bookings: [p === 1 ? { ...visit, review, canEditReview: true, canReview: false } : visit], totalPages: 2 };
     },
   } });
-  const Screen = h.load('screens/Customer/Bookings/BookingScreen').default;
-  const run = () => nodes(h.render(() => { const root = Screen(); return root.type(root.props); }));
-  const button = label => run().find(n => n.type === 'TouchableOpacity' &&
-    nodes(n).some(child => child.props.children === label));
+  const { run } = h;
+  const button = label => run().find(n => n.props.onPress && ui.text(n) === label);
   button('Past').props.onPress();
   run();
   await tick();
@@ -354,14 +367,14 @@ test('Past shows the saved review on reopen, keeps chat and lets customers reach
 test('a token refresh keeps the open booking cards, and later reads use the new token', async () => {
   const tokens = [];
   const upcoming = { ...visit, status: 'CONFIRMED' };
-  const h = harness({}, { 'services/bookingService': {
+  const h = bookingHarness({ 'services/bookingService': {
     getUpcomingBookings: async token => { tokens.push(token); return { bookings: [upcoming] }; },
   } });
-  const Screen = h.load('screens/Customer/Bookings/BookingScreen').default;
-  const run = () => nodes(h.render(() => { const root = Screen(); return root.type(root.props); }));
+  const { run } = h;
   const card = () => run().find(n => n.props.onChanged);
   run();
   await tick();
+  run().find(n => n.props.onPress && ui.text(n) === 'View appointment').props.onPress();
   assert.ok(card());
   h.auth.token = 'refreshed';
   run();

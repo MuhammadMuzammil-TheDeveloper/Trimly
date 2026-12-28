@@ -1,5 +1,6 @@
+import { ui, touch } from '../../../theme/luxury';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -14,77 +15,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
+import AppointmentStatus from '../../../components/Owner/AppointmentStatus';
+import {
+  getCustomerName, getBarberName, getServiceName, formatDate, formatTime,
+} from '../../../utils/ownerAppointments';
 import Colors from '../../../constants/Colors';
-
-const getCustomerName = (item) =>
-  item?.customer?.name || item?.customerName || 'Customer';
-
-const getBarberName = (item) =>
-  item?.barber?.name || item?.barberName || 'Barber not assigned';
-
-const getServiceName = (item) => {
-  if (item?.serviceName) return item.serviceName;
-
-  if (Array.isArray(item?.services)) {
-    return item.services
-      .map((service) => service.name || service.title)
-      .filter(Boolean)
-      .join(', ');
-  }
-
-  return 'Service details unavailable';
-};
-
-const formatDate = (value) => {
-  if (!value) return 'Date unavailable';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-
-  return date.toLocaleDateString([], {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
-};
-
-const formatTime = (value) => {
-  if (!value) return 'Time unavailable';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-};
-
-const getStatusStyle = (status) => {
-  const value = String(status || '').toUpperCase();
-
-  if (['CONFIRMED', 'ACCEPTED'].includes(value)) {
-    return { backgroundColor: '#E5F3EA', color: Colors.success };
-  }
-
-  if (value === 'PENDING') {
-    return { backgroundColor: '#FFF2D9', color: '#B47B21' };
-  }
-
-  if (value === 'COMPLETED') {
-    return { backgroundColor: '#E8E0D5', color: Colors.textSecondary };
-  }
-
-  if (['CANCELLED', 'REJECTED'].includes(value)) {
-    return { backgroundColor: '#FCE8E6', color: Colors.error };
-  }
-
-  return {
-    backgroundColor: Colors.surfaceSecondary,
-    color: Colors.textSecondary,
-  };
-};
 
 const DetailRow = ({ icon, label, value }) => (
   <View style={styles.detailRow}>
@@ -102,11 +37,11 @@ const DetailRow = ({ icon, label, value }) => (
 const ActionButton = ({ title, icon, onPress, variant = 'primary' }) => (
   <Pressable
     onPress={onPress}
-    style={[
+    style={touch([
       styles.actionButton,
       variant === 'outline' && styles.outlineButton,
       variant === 'danger' && styles.dangerButton,
-    ]}
+    ])}
   >
     <Ionicons
       name={icon}
@@ -133,16 +68,11 @@ const OwnerAppointmentsDetailsScreen = ({ navigation, route }) => {
   const [newTime, setNewTime] = useState('');
   const [reason, setReason] = useState('');
 
-  const statusStyle = useMemo(
-    () => getStatusStyle(appointment?.status),
-    [appointment?.status]
-  );
-
   if (!appointment) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top']}>
         <View style={styles.header}>
-          <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+          <Pressable onPress={() => navigation.goBack()} style={touch(styles.backButton)}>
             <Ionicons name="arrow-back" size={21} color={Colors.text} />
           </Pressable>
           <Text style={styles.headerTitle}>Appointment Details</Text>
@@ -199,7 +129,7 @@ const OwnerAppointmentsDetailsScreen = ({ navigation, route }) => {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+        <Pressable onPress={() => navigation.goBack()} style={touch(styles.backButton)}>
           <Ionicons name="arrow-back" size={21} color={Colors.text} />
         </Pressable>
 
@@ -215,16 +145,7 @@ const OwnerAppointmentsDetailsScreen = ({ navigation, route }) => {
         <View style={styles.heroCard}>
           <View style={styles.heroTop}>
             <Text style={styles.eyebrow}>BOOKING REFERENCE</Text>
-            <View
-              style={[
-                styles.statusPill,
-                { backgroundColor: statusStyle.backgroundColor },
-              ]}
-            >
-              <Text style={[styles.statusText, { color: statusStyle.color }]}>
-                {appointment.status || 'Unknown'}
-              </Text>
-            </View>
+            <AppointmentStatus status={appointment.status} />
           </View>
 
           <Text style={styles.bookingReference}>
@@ -356,7 +277,7 @@ const OwnerAppointmentsDetailsScreen = ({ navigation, route }) => {
 
               <Pressable
                 onPress={() => setActiveModal(null)}
-                style={styles.modalClose}
+                style={touch(styles.modalClose)}
               >
                 <Ionicons name="close" size={20} color={Colors.text} />
               </Pressable>
@@ -388,7 +309,7 @@ const OwnerAppointmentsDetailsScreen = ({ navigation, route }) => {
 
             <Pressable
               onPress={handleReschedule}
-              style={styles.modalPrimaryButton}
+              style={touch(styles.modalPrimaryButton)}
             >
               <Text style={styles.modalPrimaryText}>Continue</Text>
             </Pressable>
@@ -429,14 +350,14 @@ const OwnerAppointmentsDetailsScreen = ({ navigation, route }) => {
 
             <Pressable
               onPress={handleCancel}
-              style={styles.cancelConfirmButton}
+              style={touch(styles.cancelConfirmButton)}
             >
               <Text style={styles.cancelConfirmText}>Continue</Text>
             </Pressable>
 
             <Pressable
               onPress={() => setActiveModal(null)}
-              style={styles.cancelDismissButton}
+              style={touch(styles.cancelDismissButton)}
             >
               <Text style={styles.cancelDismissText}>Keep appointment</Text>
             </Pressable>
@@ -448,10 +369,7 @@ const OwnerAppointmentsDetailsScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  safeArea: { flex: 1, ...ui.canvas },
   header: {
     height: 62,
     flexDirection: 'row',
@@ -482,11 +400,7 @@ const styles = StyleSheet.create({
     padding: 17,
     paddingBottom: 35,
   },
-  heroCard: {
-    backgroundColor: Colors.backgroundDark,
-    borderRadius: 17,
-    padding: 18,
-  },
+  heroCard: { borderRadius: 17, padding: 18, ...ui.glass },
   heroTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -497,16 +411,6 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '700',
     letterSpacing: 1.3,
-  },
-  statusPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  statusText: {
-    fontSize: 9,
-    fontWeight: '700',
-    textTransform: 'capitalize',
   },
   bookingReference: {
     color: Colors.accent,
@@ -533,13 +437,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: 11,
   },
-  detailsCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 15,
-    paddingHorizontal: 14,
-  },
+  detailsCard: { borderWidth: 1, borderColor: Colors.border, paddingHorizontal: 14, ...ui.card },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -575,15 +473,7 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 25,
   },
-  actionButton: {
-    minHeight: 49,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
+  actionButton: { flexDirection: 'row', gap: 8, ...ui.action },
   actionButtonText: {
     color: Colors.white,
     fontSize: 12,
@@ -593,12 +483,18 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
   outlineButtonText: {
     color: Colors.text,
   },
   dangerButton: {
     backgroundColor: '#FCE8E6',
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
   dangerButtonText: {
     color: Colors.error,
@@ -665,42 +561,20 @@ const styles = StyleSheet.create({
     marginBottom: 7,
     marginTop: 12,
   },
-  modalInput: {
-    minHeight: 46,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 11,
-    backgroundColor: Colors.surface,
-    paddingHorizontal: 13,
-    color: Colors.text,
-    fontSize: 12,
-  },
+  modalInput: { paddingHorizontal: 13, color: Colors.text, fontSize: 12, ...ui.field },
   inputHint: {
     color: Colors.textMuted,
     fontSize: 10,
     lineHeight: 15,
     marginTop: 9,
   },
-  modalPrimaryButton: {
-    height: 48,
-    backgroundColor: Colors.primary,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 20,
-  },
+  modalPrimaryButton: { height: 48, marginTop: 20, ...ui.action },
   modalPrimaryText: {
     color: Colors.white,
     fontSize: 12,
     fontWeight: '700',
   },
-  cancelModalCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 19,
-    margin: 20,
-    padding: 21,
-    alignItems: 'center',
-  },
+  cancelModalCard: { margin: 20, padding: 21, alignItems: 'center', ...ui.card },
   cancelIcon: {
     width: 54,
     height: 54,
@@ -733,10 +607,11 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 47,
     backgroundColor: Colors.error,
-    borderRadius: 11,
     alignItems: 'center',
-    justifyContent: 'center',
     marginTop: 17,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
   cancelConfirmText: {
     color: Colors.white,

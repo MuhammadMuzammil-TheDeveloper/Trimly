@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -80,7 +81,7 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
           <Text style={styles.amountLabel}>Deposit</Text>
           <Text style={styles.amount}>{Number.isFinite(item.depositAmount) ? 'Rs ' + item.depositAmount : 'Unavailable'}</Text>
         </View>
-        <Pressable style={styles.retryButton} onPress={() => open(item)}>
+        <Pressable style={touch(styles.retryButton)} onPress={() => open(item)}>
           <Text style={styles.retryText}>Manage booking</Text>
         </Pressable>
       </View>
@@ -90,7 +91,7 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Pressable accessibilityLabel="Back" style={styles.backButton} onPress={() => navigation.goBack()}>
+        <Pressable accessibilityLabel="Back" style={touch(styles.backButton)} onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={21} color={Colors.text} />
         </Pressable>
         <View style={styles.headerInfo}>
@@ -109,7 +110,7 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
             <View style={styles.filterList}>
               {filters.map(([id, label]) => (
                 <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: status === id }}
-                  onPress={() => setStatus(id)} style={[styles.filterChip, status === id && styles.activeFilterChip]}>
+                  onPress={() => setStatus(id)} style={touch([styles.filterChip, status === id && styles.activeFilterChip])}>
                   <Text style={[styles.filterText, status === id && styles.activeFilterText]}>{label}</Text>
                 </Pressable>
               ))}
@@ -120,7 +121,7 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
           <View style={styles.centerState}>
             {loading ? <ActivityIndicator color={Colors.secondary} /> : error ? <>
               <Text style={styles.errorText}>{error}</Text>
-              {!!scope && <Pressable style={styles.retryButton} onPress={reload}>
+              {!!scope && <Pressable style={touch(styles.retryButton)} onPress={reload}>
                 <Text style={styles.retryText}>Try again</Text>
               </Pressable>}
             </> : <>
@@ -139,10 +140,7 @@ const OwnerBarberBookingsScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -196,10 +194,12 @@ const styles = StyleSheet.create({
   filterChip: {
     paddingHorizontal: 14,
     paddingVertical: 9,
-    borderRadius: 20,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
   activeFilterChip: {
     backgroundColor: Colors.primary,
@@ -213,14 +213,7 @@ const styles = StyleSheet.create({
   activeFilterText: {
     color: Colors.white,
   },
-  bookingCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 15,
-    marginBottom: 12,
-  },
+  bookingCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, marginBottom: 12, ...ui.card },
   bookingTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -299,14 +292,7 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginTop: 12,
   },
-  retryButton: {
-    minHeight: 44,
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 9,
-  },
+  retryButton: { paddingHorizontal: 18, paddingVertical: 10, ...ui.action },
   retryText: {
     color: Colors.white,
     fontSize: 12,

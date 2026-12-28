@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,7 +14,7 @@ const Notice = ({ title, message, onRetry }) => (
     <Text style={styles.cardTitle} accessibilityRole="header">{title}</Text>
     <Text style={styles.note}>{message}</Text>
     {onRetry && (
-      <Pressable style={styles.textButton} onPress={onRetry} accessibilityRole="button">
+      <Pressable style={touch(styles.textButton)} onPress={onRetry} accessibilityRole="button">
         <Text style={styles.textButtonText}>Try again</Text>
       </Pressable>
     )}
@@ -21,7 +22,7 @@ const Notice = ({ title, message, onRetry }) => (
 );
 
 const Step = ({ icon, label, disabled, onPress }) => (
-  <Pressable style={styles.step} onPress={onPress} disabled={disabled} accessibilityRole="button"
+  <Pressable style={touch(styles.step)} onPress={onPress} disabled={disabled} accessibilityRole="button"
     accessibilityLabel={label} accessibilityState={{ disabled }}>
     <Ionicons name={icon} size={20} color={disabled ? Colors.border : Colors.text} />
   </Pressable>
@@ -73,7 +74,7 @@ const TrendChart = ({ title, trend, field, format, whole, unit, chosen, onChoose
               <View key={tick} style={[styles.line, tick === 0 && styles.baseline, { bottom: top ? (tick / top) * PLOT : 0 }]} />
             ))}
             {trend.map((row, index) => (
-              <Pressable key={index} style={styles.column} onPress={() => onChoose(index)} accessible={false}
+              <Pressable key={index} style={touch(styles.column)} onPress={() => onChoose(index)} accessible={false}
                 importantForAccessibility="no">
                 {values[index] > 0 && (
                   <View style={[styles.bar, index === chosen && styles.barChosen,
@@ -134,7 +135,7 @@ export default function SalonTrends({ trend, issue, period, onRetry }) {
       <TrendChart {...shared} title="Completed visits" field="appointments" format={visits} whole />
 
       <View style={styles.card}>
-        <Pressable style={styles.listToggle} onPress={() => setListed(!listed)} accessibilityRole="button"
+        <Pressable style={touch(styles.listToggle)} onPress={() => setListed(!listed)} accessibilityRole="button"
           accessibilityState={{ expanded: listed }}>
           <Text style={styles.textButtonText}>{listed ? 'Hide all values' : 'Show all values'}</Text>
           <Ionicons name={listed ? 'chevron-up' : 'chevron-down'} size={18} color={Colors.text} />
@@ -162,7 +163,7 @@ export default function SalonTrends({ trend, issue, period, onRetry }) {
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: Colors.surface, borderRadius: 16, padding: 16, marginBottom: 16, borderWidth: 1, borderColor: Colors.border },
+  card: { padding: 16, marginBottom: 16, borderWidth: 1, borderColor: Colors.border, ...ui.card },
   cardTitle: { fontSize: 16, fontWeight: '700', color: Colors.text },
   note: { marginTop: 6, fontSize: 14, lineHeight: 20, color: Colors.textSecondary },
   textButton: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', marginTop: 6 },

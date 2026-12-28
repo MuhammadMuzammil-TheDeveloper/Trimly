@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import useAuthStore from './useAuthStore';
 import service, { classify, isAmbiguous } from '../services/salonApplicationService';
-import { requestId } from '../services/apiRequest';
+import { requestId } from '../utils/requestId';
 import { accountOf } from '../utils/bookingUtils';
 import { messageOf } from '../utils/responseUtils';
 import { MAX_GALLERY, STATUS } from '../utils/salonApplication';

@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 
 import React, { useCallback, useState } from 'react';
 import {
@@ -254,7 +255,7 @@ const OwnerBarberDetailsScreen = () => {
             <InfoRow icon="calendar-outline" label="Away" value={formatDate(barber.unavailableFrom) + ' – ' + formatDate(barber.unavailableTo)} />
             <InfoRow icon="chatbubble-outline" label="Reason" value={barber.unavailabilityReason} />
             {!!back.error && <Text style={styles.errorText}>{back.error}</Text>}
-            <Pressable style={styles.removeAction} disabled={back.busy || back.uncertain} onPress={endLeave}>
+            <Pressable style={touch(styles.removeAction)} disabled={back.busy || back.uncertain} onPress={endLeave}>
               <Text style={styles.sectionAction}>{back.busy ? 'Saving…' : 'Mark available again'}</Text>
             </Pressable>
           </>
@@ -267,10 +268,10 @@ const OwnerBarberDetailsScreen = () => {
             <TextInput style={styles.reason} value={leaveReason} onChangeText={text => { setLeaveReason(text); away.clearError(); }}
               editable={!away.busy && !away.uncertain} maxLength={300} multiline placeholder="Reason" accessibilityLabel="Reason for leave" />
             {!!away.error && <Text style={styles.errorText}>{away.error}</Text>}
-            {!away.uncertain && <Pressable style={[styles.removeAction, away.busy && { opacity: 0.5 }]} disabled={away.busy} onPress={saveLeave}>
+            {!away.uncertain && <Pressable style={touch([styles.removeAction, away.busy && { opacity: 0.5 }])} disabled={away.busy} onPress={saveLeave}>
               <Text style={styles.sectionAction}>{away.busy ? 'Saving…' : 'Save leave'}</Text>
             </Pressable>}
-            <Pressable style={styles.removeAction} disabled={away.busy}
+            <Pressable style={touch(styles.removeAction)} disabled={away.busy}
               onPress={() => { if (away.uncertain) navigation.goBack(); else { setLeaveOpen(false); away.clearError(); } }}>
               <Text style={styles.sectionTitle}>{away.uncertain ? 'Return to Staff' : 'Cancel'}</Text>
             </Pressable>
@@ -336,7 +337,7 @@ const OwnerBarberDetailsScreen = () => {
       </View>
 
       <Pressable
-        style={styles.bookingsButton}
+        style={touch(styles.bookingsButton)}
         onPress={openBookings}
       >
         <Ionicons name="calendar-outline" size={19} color={Colors.white} />
@@ -351,14 +352,14 @@ const OwnerBarberDetailsScreen = () => {
             onChangeText={text => { setReason(text); removal.clearError(); }} />
           {!!removal.error && <Text style={styles.errorText}>{removal.error}</Text>}
           {!removal.uncertain && <Pressable disabled={removal.busy || reason.trim().length < 3}
-            style={[styles.removeAction, (removal.busy || reason.trim().length < 3) && { opacity: 0.5 }]} onPress={remove}>
+            style={touch([styles.removeAction, (removal.busy || reason.trim().length < 3) && { opacity: 0.5 }])} onPress={remove}>
             <Text style={styles.danger}>{removal.busy ? 'Removing…' : 'Confirm removal'}</Text>
           </Pressable>}
-          <Pressable disabled={removal.busy} style={styles.removeAction}
+          <Pressable disabled={removal.busy} style={touch(styles.removeAction)}
             onPress={() => { if (removal.uncertain) navigation.goBack(); else { setRemoving(false); removal.clearError(); } }}>
             <Text style={styles.sectionTitle}>{removal.uncertain ? 'Return to Staff' : 'Keep barber'}</Text>
           </Pressable>
-        </> : <Pressable style={styles.removeAction} onPress={() => setRemoving(true)}>
+        </> : <Pressable style={touch(styles.removeAction)} onPress={() => setRemoving(true)}>
           <Text style={styles.danger}>Remove barber</Text>
         </Pressable>}
       </View>
@@ -390,7 +391,7 @@ const OwnerBarberDetailsScreen = () => {
     >
       <View style={styles.topBar}>
         <Pressable
-          style={styles.backButton}
+          style={touch(styles.backButton)}
           onPress={() => navigation.goBack()}
         >
           <Ionicons name="arrow-back" size={21} color={Colors.text} />
@@ -438,21 +439,13 @@ const styles = StyleSheet.create({
   switchTitle: { fontSize: 15, fontWeight: '700', color: Colors.text, marginBottom: 2 },
   leaveNote: { fontSize: 12, color: Colors.textSecondary, marginTop: -15, marginBottom: 22 },
   removeAction: { minHeight: 46, alignItems: 'center', justifyContent: 'center' },
-  reason: { padding: 12, borderRadius: 10, backgroundColor: Colors.surface, minHeight: 56, color: Colors.text },
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  reason: { padding: 12, color: Colors.text, ...ui.field },
+  container: { flex: 1, ...ui.canvas },
   content: {
     padding: 20,
     paddingBottom: 35,
   },
-  centerState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.background,
-  },
+  centerState: { flex: 1, alignItems: 'center', justifyContent: 'center', ...ui.canvas },
   stateText: {
     color: Colors.textSecondary,
     marginTop: 12,
@@ -479,14 +472,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.text,
   },
-  profileCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 22,
-    alignItems: 'center',
-  },
+  profileCard: { padding: 22, alignItems: 'center', ...ui.ticket },
   avatar: {
     width: 76,
     height: 76,
@@ -534,13 +520,12 @@ const styles = StyleSheet.create({
   statsCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 14,
     paddingVertical: 17,
     marginTop: 14,
     marginBottom: 25,
+    ...ui.card,
   },
   statItem: {
     flex: 1,
@@ -579,13 +564,12 @@ const styles = StyleSheet.create({
     color: Colors.secondary,
   },
   infoCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 13,
     borderWidth: 1,
     borderColor: Colors.border,
     paddingHorizontal: 15,
     paddingVertical: 5,
     marginBottom: 23,
+    ...ui.card,
   },
   infoRow: {
     flexDirection: 'row',
@@ -658,16 +642,7 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 4,
   },
-  bookingsButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: 11,
-    paddingHorizontal: 16,
-    height: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 2,
-  },
+  bookingsButton: { paddingHorizontal: 16, height: 52, flexDirection: 'row', marginTop: 2, ...ui.action },
   bookingsButtonText: {
     color: Colors.white,
     fontSize: 13,
@@ -676,15 +651,14 @@ const styles = StyleSheet.create({
     marginLeft: 10,
   },
   errorCard: {
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 12,
     padding: 13,
     marginBottom: 15,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    ...ui.card,
   },
   errorText: {
     flex: 1,

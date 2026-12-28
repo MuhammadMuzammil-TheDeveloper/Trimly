@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useEffect, useState } from 'react';
 import { Modal, View, Text, TextInput, Pressable, TouchableOpacity, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -68,7 +69,7 @@ export default function BreakModal({ visible, onClose }) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Pressable style={styles.backdrop} onPress={close} />
+        <Pressable style={touch(styles.backdrop)} onPress={close} />
 
         <View style={styles.sheet}>
           <View style={styles.handle} />
@@ -158,8 +159,16 @@ export default function BreakModal({ visible, onClose }) {
 const styles = StyleSheet.create({
   flex: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.5)' },
-  sheet: { maxHeight: '90%', backgroundColor: Colors.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingBottom: 32 },
-  closeButton: { position: 'absolute', top: 14, right: 14, width: 32, height: 32, borderRadius: 16, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center' },
+  sheet: { maxHeight: '90%', padding: 20, paddingBottom: 32, ...ui.sheet },
+  closeButton: {
+    position: 'absolute',
+    top: 14,
+    right: 14,
+    width: 32,
+    height: 32,
+    backgroundColor: Colors.surfaceSecondary,
+    ...ui.iconButton,
+  },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: Colors.border, marginBottom: 16 },
   title: { color: Colors.text, fontSize: 20, fontWeight: '700', fontFamily: 'serif' },
   muted: { color: Colors.textSecondary, fontSize: 12, marginTop: 4 },
@@ -171,8 +180,15 @@ const styles = StyleSheet.create({
   chipTextOn: { color: Colors.primary, fontWeight: '800' },
   listRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 10 },
   listText: { flex: 1, color: Colors.text, fontSize: 13 },
-  input: { marginTop: 10, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 11, color: Colors.text, fontSize: 14, backgroundColor: Colors.background },
+  input: {
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    color: Colors.text,
+    fontSize: 14,
+    ...ui.field,
+  },
   error: { color: '#B33A3A', fontSize: 12, marginTop: 12 },
-  button: { backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 15, alignItems: 'center', marginTop: 22 },
+  button: { paddingVertical: 15, marginTop: 22, ...ui.action },
   buttonText: { color: Colors.accent, fontSize: 14, fontWeight: '800' },
 });

@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -553,7 +554,7 @@ const RegistrationScreen = ({ navigation }) => {
                 <Ionicons
                   name="arrow-forward"
                   size={18}
-                  color="#181614"
+                  color={ui.c.onAction}
                 />
               )}
             </TouchableOpacity>
@@ -605,10 +606,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#181614',
   },
 
-  container: {
-    flex: 1,
-    backgroundColor: '#F5F3ED',
-  },
+  container: { flex: 1, ...ui.canvas },
 
   scrollContent: {
     paddingBottom: 30,
@@ -616,13 +614,11 @@ const styles = StyleSheet.create({
 
   // HERO
   hero: {
-    backgroundColor: '#181614',
     paddingHorizontal: 20,
     paddingTop: Platform.OS === 'ios' ? 12 : 22,
     paddingBottom: 30,
-    borderBottomLeftRadius: 28,
-    borderBottomRightRadius: 28,
     overflow: 'hidden',
+    ...ui.hero,
   },
 
   orbitalRing: {
@@ -743,7 +739,6 @@ const styles = StyleSheet.create({
   roleCard: {
     flex: 1,
     backgroundColor: '#24201C',
-    borderRadius: 14,
     borderWidth: 1,
     borderColor: '#3A332B',
     paddingVertical: 13,
@@ -751,6 +746,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 88,
+    borderRadius: ui.radius.card,
   },
 
   roleCardActive: {
@@ -804,17 +800,7 @@ const styles = StyleSheet.create({
   },
 
   // NOTICE
-  notice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F7F3EA',
-    borderWidth: 1,
-    borderColor: '#EDE4D3',
-    borderRadius: 11,
-    padding: 12,
-    marginBottom: 22,
-    gap: 9,
-  },
+  notice: { flexDirection: 'row', alignItems: 'center', padding: 12, marginBottom: 22, gap: 9, ...ui.ticket },
 
   noticeText: {
     flex: 1,
@@ -836,16 +822,7 @@ const styles = StyleSheet.create({
     marginBottom: 7,
   },
 
-  inputBox: {
-    height: 49,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F9F8F5',
-    borderWidth: 1,
-    borderColor: '#E5E0D5',
-    borderRadius: 11,
-    paddingHorizontal: 12,
-  },
+  inputBox: { height: 49, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, ...ui.field },
 
   inputError: {
     borderColor: '#D64545',
@@ -930,12 +907,7 @@ const styles = StyleSheet.create({
 
   // SUBMIT
   submitButton: {
-    backgroundColor: '#E5C583',
-    minHeight: 51,
-    borderRadius: 12,
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
     gap: 9,
     marginTop: 12,
     shadowColor: '#C5A059',
@@ -943,18 +915,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 4,
     elevation: 2,
+    ...ui.action,
   },
 
   submitButtonDisabled: {
     opacity: 0.65,
   },
 
-  submitText: {
-    color: '#181614',
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
+  submitText: ui.actionText,
 
   // SECURITY
   securityNotice: {

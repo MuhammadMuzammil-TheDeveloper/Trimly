@@ -561,7 +561,8 @@ test('controls are at least 44 high and say what they do', async () => {
   const flat = style => Object.assign({}, ...[style].flat(9).filter(Boolean));
   const inPlot = new Set(charts(tree).flatMap(nodes));
   for (const control of nodes(tree).filter(n => n.type === 'Pressable' && !inPlot.has(n))) {
-    const style = flat(control.props.style);
+    const value = control.props.style;
+    const style = flat(typeof value === 'function' ? value({ pressed: false }) : value);
     const slop = (control.props.hitSlop || 0) * 2;
     assert.ok(Math.max(style.minHeight || 0, style.height || 0) + slop >= 44, text(control) || control.props.accessibilityLabel);
     assert.ok(control.props.accessibilityRole);

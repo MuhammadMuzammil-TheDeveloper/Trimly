@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { Button, Panel, State, useAction, useResource, ui } from '../../../components/shared/Panel';
 import useAuthStore from '../../../store/useAuthStore';
-import { request } from '../../../services/apiRequest';
+import { readQueueEntry, readAppointment } from '../../../services/bookingReads';
 import bookingService from '../../../services/bookingService';
 import { statusOf } from '../../../utils/responseUtils';
 import { openRebook } from '../../../utils/rebook';
@@ -62,7 +62,7 @@ export async function readQueue(token, id) {
   if (!signedIn(token) || !id) throw new Error('Sign in again.');
   let queue;
   try {
-    queue = await request(token, 'GET', 'bookings/queue/' + encodeURIComponent(id));
+    queue = await readQueueEntry(token, id);
   } catch (error) {
     // Expiry and leaving both remove the row from the detail query.
     if (error.response?.status === 404 && signedIn(token)) return { unavailable: true };
@@ -75,7 +75,7 @@ export async function readQueue(token, id) {
     throw new Error('Queue details unavailable.');
   }
   if (!queue.promotedBookingId) return { queue };
-  const booking = await request(token, 'GET', 'bookings/' + encodeURIComponent(queue.promotedBookingId));
+  const booking = await readAppointment(token, queue.promotedBookingId);
   if (!signedIn(token) || !statusOf(booking) || (booking._id || booking.bookingId) !== queue.promotedBookingId) {
     throw new Error('Refresh My Bookings to see the new appointment.');
   }

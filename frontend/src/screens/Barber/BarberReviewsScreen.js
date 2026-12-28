@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 
 import React, { useEffect, useState } from 'react';
 
@@ -425,9 +426,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.primary,
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderDark,
+    ...ui.glass,
   },
 
   backButton: {
@@ -466,10 +467,7 @@ const styles = StyleSheet.create({
   },
 
   // Body
-  scrollView: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  scrollView: { flex: 1, ...ui.canvas },
 
   scrollContent: {
     paddingHorizontal: 15,
@@ -499,15 +497,7 @@ const styles = StyleSheet.create({
   },
 
   // Summary
-  summaryCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 18,
-    padding: 17,
-    marginTop: 12,
-    elevation: 2,
-  },
+  summaryCard: { padding: 17, marginTop: 12, elevation: 2, ...ui.ticket },
 
   summaryTop: {
     flexDirection: 'row',
@@ -585,15 +575,7 @@ const styles = StyleSheet.create({
   },
 
   // Review card
-  reviewCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 17,
-    padding: 15,
-    marginBottom: 12,
-    elevation: 2,
-  },
+  reviewCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, marginBottom: 12, elevation: 2, ...ui.card },
 
   reviewHeader: {
     flexDirection: 'row',
@@ -690,12 +672,13 @@ const styles = StyleSheet.create({
   loadMoreButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 7,
     backgroundColor: Colors.accent,
-    borderRadius: 13,
     paddingVertical: 14,
     marginTop: 5,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   loadMoreText: {
@@ -706,13 +689,12 @@ const styles = StyleSheet.create({
 
   // Empty state
   emptyCard: {
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 17,
     padding: 25,
     alignItems: 'center',
     marginTop: 15,
+    ...ui.card,
   },
 
   emptyTitle: {
@@ -734,8 +716,10 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accent,
     paddingHorizontal: 20,
     paddingVertical: 10,
-    borderRadius: 10,
     marginTop: 15,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   retryButtonText: {

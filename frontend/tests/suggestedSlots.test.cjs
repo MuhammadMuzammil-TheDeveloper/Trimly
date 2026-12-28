@@ -274,8 +274,13 @@ test('tapping a quieter time selects the same slot and Continue books it normall
   tree = await longSettle(view);
   assert.equal(card(tree, '11:00').props.accessibilityState.selected, true);
   // The normal grid shows the same time as selected.
-  assert.ok(button(tree, '11:00').props.style[2]);
-  assert.ok(!button(tree, '10:00').props.style[2]);
+  for (const time of ['11:00', '10:00']) {
+    const { style, accessibilityState } = button(tree, time).props;
+    const [normal, pressed] = [false, true].map(pressed => style({ pressed }).flat());
+    assert.equal(Boolean(normal[2]), time === '11:00');
+    assert.equal(accessibilityState.selected, time === '11:00');
+    assert.ok(pressed.at(-1).opacity < 1);
+  }
   button(tree, 'Continue').props.onPress();
   assert.equal(a.routes[0][0], 'BookingReview');
   assert.equal(a.routes[0][1].selectedSlot.startTime, '11:00');

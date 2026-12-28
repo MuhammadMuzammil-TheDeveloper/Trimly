@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -62,7 +63,7 @@ export default function BarberModeCard({ branchId, salonName }) {
   const title = barber ? 'Switch to Barber' : 'I also work as a barber';
   return (
     <View>
-      <Pressable style={styles.card} onPress={press} disabled={busy} accessibilityRole="button" accessibilityLabel={title}>
+      <Pressable style={touch(styles.card)} onPress={press} disabled={busy} accessibilityRole="button" accessibilityLabel={title}>
         <View style={styles.icon}>
           <Ionicons name={barber ? 'swap-horizontal' : 'cut-outline'} size={20} color={Colors.secondary} />
         </View>
@@ -82,8 +83,16 @@ export default function BarberModeCard({ branchId, salonName }) {
 
 const styles = StyleSheet.create({
   card: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, marginHorizontal: 16, marginTop: 14, padding: 14,
-    borderRadius: 16, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 64,
+    marginHorizontal: 16,
+    marginTop: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...ui.card,
   },
   icon: {
     width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center',

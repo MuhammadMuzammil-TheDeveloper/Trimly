@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 
 import React, { useState, useEffect } from 'react';
 import {
@@ -306,17 +307,14 @@ function DetailRow({ label, value }) {
 }
 
 const styles = StyleSheet.create({
-    safeArea: {
-        flex: 1,
-        backgroundColor: Colors.background,
-    },
+    safeArea: { flex: 1, ...ui.canvas },
     header: {
-        height: 56,
-        paddingHorizontal: 18,
-        backgroundColor: Colors.primary,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
+      height: 56,
+      paddingHorizontal: 18,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      ...ui.glass,
     },
     headerTitle: {
         color: Colors.white,
@@ -327,15 +325,7 @@ const styles = StyleSheet.create({
         padding: 16,
         paddingBottom: 30,
     },
-    statusCard: {
-        backgroundColor: Colors.surface,
-        borderRadius: 16,
-        padding: 22,
-        alignItems: 'center',
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: Colors.border,
-    },
+    statusCard: { padding: 22, alignItems: 'center', marginBottom: 16, ...ui.ticket },
     statusTitle: {
         color: Colors.text,
         fontSize: 20,
@@ -348,13 +338,7 @@ const styles = StyleSheet.create({
         marginTop: 5,
         textAlign: 'center',
     },
-    card: {
-        backgroundColor: Colors.surface,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: Colors.border,
-        padding: 16,
-    },
+    card: { borderWidth: 1, borderColor: Colors.border, padding: 16, ...ui.card },
     sectionTitle: {
         color: Colors.text,
         fontSize: 16,
@@ -429,14 +413,15 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     completeButton: {
-        backgroundColor: Colors.accent,
-        borderRadius: 13,
-        paddingVertical: 16,
-        marginTop: 20,
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-        gap: 8,
+      backgroundColor: Colors.accent,
+      paddingVertical: 16,
+      marginTop: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      borderRadius: ui.radius.pill,
+      minHeight: ui.minTouchSize,
+      justifyContent: "center",
     },
     completeButtonText: {
         color: Colors.primary,

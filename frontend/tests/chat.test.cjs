@@ -341,7 +341,7 @@ function harness(service = {}, socket = fakeSocket(), user = { _id: 'A' }) {
     '@expo/vector-icons': { Ionicons: 'Icon', MaterialCommunityIcons: 'Icon' },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
     'react-native': { Platform: { OS: 'android' }, StyleSheet: { create: s => s, absoluteFillObject: {} },
-      ...Object.fromEntries('View Text Image FlatList TouchableOpacity StatusBar TextInput KeyboardAvoidingView ActivityIndicator Modal ScrollView'
+      ...Object.fromEntries('View Text Image FlatList Pressable TouchableOpacity StatusBar TextInput KeyboardAvoidingView ActivityIndicator Modal ScrollView'
         .split(' ').map(k => [k, k])) } });
   const store = load('store/useChatStore').default;
   const mount = (name, props) => {
@@ -438,7 +438,11 @@ test('a barber switches between Upcoming and Completed, with no appointment code
   list.render();
   await ticks();
   const shown = () => nodes(list.render()).find(n => n.type === 'FlatList').props;
-  const press = label => nodes(list.render()).find(n => n.type === 'TouchableOpacity' && text(n).startsWith(label)).props.onPress();
+  const press = label => {
+    const tab = nodes(list.render()).find(n => n.type?.name === 'SegmentedTabs');
+    const bar = runtime().render(() => tab.type(tab.props));
+    nodes(bar).find(n => n.type === 'Pressable' && text(n).startsWith(label)).props.onPress();
+  };
   assert.deepEqual(shown().data.map(c => c.bookingId._id), ['A1']);
   press('Completed');
   assert.deepEqual(shown().data.map(c => c.bookingId._id), ['A2']);
@@ -546,5 +550,53 @@ test('a failed inbox refresh does not replace an open chat with an error', async
   c.store.setState({ conversations: [] });
   list.render();
   await ticks();
-  assert.match(text(list.render()), /offline.*Tap to retry/);
+  const banner = nodes(list.render()).find(n => n.type === 'FlatList').props.ListHeaderComponent;
+  const feedback = banner.type(banner.props);
+  assert.match(text(feedback), /offline.*Try again/);
+  const calls = count(c, 'getMyConversations');
+  offline = false;
+  await nodes(feedback).find(n => n.type === 'Pressable').props.onPress();
+  await ticks();
+  const refreshed = nodes(list.render()).find(n => n.type === 'FlatList').props;
+  assert.equal(count(c, 'getMyConversations'), calls + 1);
+  assert.equal(refreshed.ListHeaderComponent, null);
+  assert.equal(refreshed.data.length, 1);
+});
+
+test('customer inbox search filters visible chats and never announces a booking code', async () => {
+  const h = harness({ getMyConversations: async () => ({ data: [
+    conv('A1', 'CONFIRMED', { unreadCount: 112 }), conv('A2', 'CONFIRMED'),
+  ] }) });
+  const list = h.mount(LIST, { navigation: { addListener: () => () => {} } });
+  list.render();
+  await ticks();
+  const find = type => nodes(list.render()).find(n => n.type === type || n.type?.name === type).props;
+  const search = find('SearchField').onChangeText;
+  search('Person A1');
+  const rows = find('FlatList');
+  assert.equal(rows.data.length, 1);
+  const row = rows.renderItem({ item: rows.data[0] });
+  assert.match(text(row), /99\+/);
+  assert.match(row.props.accessibilityLabel, /112 unread/);
+  assert.doesNotMatch(row.props.accessibilityLabel, /CODE-/);
+  search('CODE-A1');
+  assert.equal(find('FlatList').data.length, 0);
+  search('');
+  assert.equal(find('FlatList').data.length, 2);
+});
+
+test('a failed refresh keeps the conversation visible with a retry', async () => {
+  let offline = false;
+  const h = harness({ getMyConversations: async () => {
+    if (offline) throw new Error('offline');
+    return { data: [conv('A1', 'CONFIRMED')] };
+  } });
+  const list = h.mount(LIST, { navigation: { addListener: () => () => {} } });
+  const rows = () => nodes(list.render()).find(n => n.type === 'FlatList').props;
+  rows();
+  await ticks();
+  offline = true;
+  await rows().onRefresh();
+  assert.equal(rows().data.length, 1);
+  assert.equal(rows().ListHeaderComponent.props.state, 'stale');
 });

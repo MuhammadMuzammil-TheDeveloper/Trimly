@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 
 import React, { useMemo, useState } from 'react';
 import {
@@ -11,82 +12,19 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
+import AppointmentStatus from '../../../components/Owner/AppointmentStatus';
+import {
+  getCustomerName, getBarberName, getServiceName, formatDate, formatTime,
+} from '../../../utils/ownerAppointments';
 import Colors from '../../../constants/Colors';
 
 
 const FILTERS = ['All', 'Upcoming', 'Completed', 'Cancelled'];
 
-const getStatusStyle = (status) => {
-  const value = String(status || '').toUpperCase();
+const getAppointmentDate = item =>
+  formatDate(item.date || item.dateTime || item.startAt || item.startTime, 'short');
 
-  if (['CONFIRMED', 'ACCEPTED'].includes(value)) {
-    return { backgroundColor: '#E5F3EA', color: Colors.success };
-  }
-
-  if (value === 'PENDING') {
-    return { backgroundColor: '#FFF2D9', color: '#B47B21' };
-  }
-
-  if (value === 'COMPLETED') {
-    return { backgroundColor: '#E8E0D5', color: Colors.textSecondary };
-  }
-
-  if (['CANCELLED', 'REJECTED'].includes(value)) {
-    return { backgroundColor: '#FCE8E6', color: Colors.error };
-  }
-
-  return {
-    backgroundColor: Colors.surfaceSecondary,
-    color: Colors.textSecondary,
-  };
-};
-
-const getCustomerName = (item) =>
-  item.customer?.name || item.customerName || 'Customer';
-
-const getBarberName = (item) =>
-  item.barber?.name || item.barberName || 'Barber not assigned';
-
-const getServiceName = (item) => {
-  if (item.serviceName) return item.serviceName;
-
-  if (Array.isArray(item.services)) {
-    return item.services
-      .map((service) => service.name || service.title)
-      .filter(Boolean)
-      .join(', ');
-  }
-
-  return 'Service details unavailable';
-};
-
-const getAppointmentDate = (item) => {
-  const value = item.date || item.dateTime || item.startAt || item.startTime;
-  if (!value) return 'Date unavailable';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-
-  return date.toLocaleDateString([], {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-};
-
-const getAppointmentTime = (item) => {
-  const value = item.startTime || item.dateTime || item.startAt;
-  if (!value) return 'Time unavailable';
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-};
+const getAppointmentTime = item => formatTime(item.startTime || item.dateTime || item.startAt);
 
 const matchesFilter = (appointment, filter) => {
   const status = String(appointment.status || '').toUpperCase();
@@ -158,7 +96,7 @@ const OwnerAppointmentsScreen = ({ navigation, route }) => {
       <View style={styles.header}>
         <Pressable
           onPress={() => navigation.goBack()}
-          style={styles.backButton}
+          style={touch(styles.backButton)}
         >
           <Ionicons name="arrow-back" size={21} color={Colors.text} />
         </Pressable>
@@ -198,10 +136,10 @@ const OwnerAppointmentsScreen = ({ navigation, route }) => {
             <Pressable
               key={filter}
               onPress={() => setActiveFilter(filter)}
-              style={[
+              style={touch([
                 styles.filterButton,
                 selected && styles.filterButtonActive,
-              ]}
+              ])}
             >
               <Text
                 style={[
@@ -233,7 +171,6 @@ const OwnerAppointmentsScreen = ({ navigation, route }) => {
           <EmptyState search={search.length > 0} />
         ) : (
           filteredAppointments.map((appointment, index) => {
-            const statusStyle = getStatusStyle(appointment.status);
 
             return (
               <Pressable
@@ -260,16 +197,7 @@ const OwnerAppointmentsScreen = ({ navigation, route }) => {
                     </Text>
                   </View>
 
-                  <View
-                    style={[
-                      styles.statusPill,
-                      { backgroundColor: statusStyle.backgroundColor },
-                    ]}
-                  >
-                    <Text style={[styles.statusText, { color: statusStyle.color }]}>
-                      {appointment.status || 'Unknown'}
-                    </Text>
-                  </View>
+                  <AppointmentStatus status={appointment.status} />
                 </View>
 
                 <Text style={styles.customerName}>
@@ -321,10 +249,7 @@ const OwnerAppointmentsScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  safeArea: { flex: 1, ...ui.canvas },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -362,11 +287,8 @@ const styles = StyleSheet.create({
     marginTop: 17,
     paddingHorizontal: 13,
     height: 46,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surface,
     gap: 9,
+    ...ui.field,
   },
   searchInput: {
     flex: 1,
@@ -383,10 +305,12 @@ const styles = StyleSheet.create({
   filterButton: {
     paddingHorizontal: 15,
     paddingVertical: 9,
-    borderRadius: 20,
     borderWidth: 1,
     borderColor: Colors.border,
     backgroundColor: Colors.surface,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
   filterButtonActive: {
     backgroundColor: Colors.primary,
@@ -422,14 +346,7 @@ const styles = StyleSheet.create({
     paddingBottom: 35,
     flexGrow: 1,
   },
-  appointmentCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 15,
-    marginBottom: 11,
-  },
+  appointmentCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, marginBottom: 11, ...ui.card },
   pressed: {
     opacity: 0.78,
   },
@@ -447,16 +364,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: 10,
     fontWeight: '600',
-  },
-  statusPill: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  statusText: {
-    fontSize: 9,
-    fontWeight: '700',
-    textTransform: 'capitalize',
   },
   customerName: {
     color: Colors.text,

@@ -1,15 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ui, touch } from '../../../theme/luxury';
+import React from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 
 import Colors from '../../../constants/Colors';
-import useAuthStore from '../../../store/useAuthStore';
-import useOwnerSalonStore from '../../../store/useOwnerSalonStore';
-import useSalonApplicationStore from '../../../store/useSalonApplicationStore';
 import { labelOfMissing } from '../../../services/salonApplicationService';
-import { STATUS, UNFINISHED_LIMIT, listChoices, nextAction, progressLine } from '../../../utils/salonApplication';
+import { STATUS, UNFINISHED_LIMIT, nextAction, progressLine } from '../../../utils/salonApplication';
+import useSalonApplications from '../../../hooks/useSalonApplications';
 
 const BADGE = {
   DRAFT: ['create-outline', 'Draft', Colors.textSecondary],
@@ -23,59 +21,16 @@ const when = value => { const date = new Date(value); return Number.isNaN(date.g
 // One list for every location. Used as the whole owner experience before the first approval
 // and from Profile > My salons afterwards.
 export default function SalonApplicationsScreen() {
-  const navigation = useNavigation();
-  const route = useRoute();
-  const logout = useAuthStore(state => state.logout);
-  const { items, loaded, loading, error, recovery } = useSalonApplicationStore();
-  const [recoverNote, setRecoverNote] = useState('');
-  const operating = useOwnerSalonStore(state => state.salons);
-  const [refreshing, setRefreshing] = useState(false);
-  const alive = useRef(true);
-
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    await Promise.all([useSalonApplicationStore.getState().load(), useOwnerSalonStore.getState().load()]);
-    if (alive.current) setRefreshing(false);
-  }, []);
-
-  // Status is read on focus and when the app returns to the foreground; never on a timer.
-  useFocusEffect(useCallback(() => { refresh(); }, [refresh]));
-  useEffect(() => {
-    alive.current = true;
-    const sub = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
-    return () => { alive.current = false; sub.remove(); };
-  }, [refresh]);
-
-  const hasAccess = operating.length > 0;
-  const { draft, atLimit, label: addLabel } = listChoices(items, hasAccess);
-  // An explicit check of an earlier new salon whose reply was lost: same request, never a guess.
-  const checkEarlier = async () => {
-    setRecoverNote('');
-    try {
-      const found = await useSalonApplicationStore.getState().recover({});
-      if (found) { await refresh(); if (alive.current) setRecoverNote(`Found: ${found.name || 'your salon'} (${found.status.toLowerCase()}).`); }
-    } catch (e) {
-      if (alive.current && !e?.stale) setRecoverNote(e?.unconfirmed ? 'It still could not be confirmed. Try again in a moment.' : (e?.message || 'It could not be checked.'));
-    }
-  };
-  const open = app => navigation.navigate('OwnerApplicationForm', { applicationId: app.id });
-
-  const act = app => {
-    const { kind } = nextAction(app);
-    if (kind === 'continue') return open(app);
-    if (kind === 'open') {
-      const live = operating.find(salon => salon._id === app.branchId);
-      if (live) { useOwnerSalonStore.getState().select(live._id); navigation.navigate('OwnerTabs'); }
-      return undefined;
-    }
-    return refresh();
-  };
+  const {
+    navigation, route, logout, items, loaded, loading, error, recovery, recoverNote, operating,
+    refreshing, refresh, hasAccess, draft, atLimit, addLabel, checkEarlier, open, act,
+  } = useSalonApplications();
 
   return (
     <SafeAreaView style={styles.fill}>
       <View style={styles.bar}>
         {hasAccess && navigation.canGoBack() ? (
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.icon} onPress={() => navigation.goBack()}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={touch(styles.icon)} onPress={() => navigation.goBack()}>
             <Ionicons name="arrow-back" size={24} color={Colors.primary} />
           </Pressable>
         ) : <View style={styles.icon} />}
@@ -99,7 +54,7 @@ export default function SalonApplicationsScreen() {
         {!!recovery && (
           <View style={styles.warn} accessibilityRole="alert">
             <Text style={styles.text}>A new salon{recovery.name ? ` (${recovery.name})` : ''} may have been saved but we did not get the reply. Check it before starting another.</Text>
-            <Pressable accessibilityRole="button" disabled={refreshing || loading} style={styles.ghost} onPress={checkEarlier}><Text style={styles.ghostText}>Check now</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={refreshing || loading} style={touch(styles.ghost)} onPress={checkEarlier}><Text style={styles.ghostText}>Check now</Text></Pressable>
           </View>
         )}
         {!!recoverNote && <Text style={styles.hint} accessibilityLiveRegion="polite">{recoverNote}</Text>}
@@ -109,7 +64,7 @@ export default function SalonApplicationsScreen() {
         {!!error && !loaded && (
           <View style={styles.warn} accessibilityRole="alert">
             <Text style={styles.text}>{error}</Text>
-            <Pressable accessibilityRole="button" style={styles.ghost} onPress={refresh}><Text style={styles.ghostText}>Retry</Text></Pressable>
+            <Pressable accessibilityRole="button" style={touch(styles.ghost)} onPress={refresh}><Text style={styles.ghostText}>Retry</Text></Pressable>
           </View>
         )}
         {(loading || refreshing) && !items.length && <ActivityIndicator color={Colors.secondary} style={{ marginTop: 24 }} />}
@@ -142,7 +97,7 @@ export default function SalonApplicationsScreen() {
               {app.status === STATUS.APPROVED && <Text style={styles.text}>{live ? 'Customers can find this salon.' : 'Approved. Your salon is being activated — refresh in a moment.'}</Text>}
               {app.status === STATUS.UNKNOWN && <Text style={styles.text}>We could not verify this application's status, so actions are paused.</Text>}
               <Pressable accessibilityRole="button" disabled={refreshing} onPress={() => act(app)}
-                style={[styles.primary, refreshing && { opacity: 0.6 }]}>
+                style={touch([styles.primary, refreshing && { opacity: 0.6 }])}>
                 <Text style={styles.primaryText}>{app.status === STATUS.APPROVED && !live ? 'Refresh status' : action.label}</Text>
               </Pressable>
             </View>
@@ -150,14 +105,14 @@ export default function SalonApplicationsScreen() {
         })}
 
         {loaded && (
-          <Pressable accessibilityRole="button" style={styles.ghost}
+          <Pressable accessibilityRole="button" style={touch(styles.ghost)}
             onPress={() => (draft ? open(draft) : navigation.navigate('OwnerApplicationForm'))}>
             <Ionicons name="add" size={20} color={Colors.primary} />
             <Text style={styles.ghostText}>{addLabel}</Text>
           </Pressable>
         )}
         {!hasAccess && (
-          <Pressable accessibilityRole="button" style={styles.signOut} onPress={logout}>
+          <Pressable accessibilityRole="button" style={touch(styles.signOut)} onPress={logout}>
             <Text style={styles.signOutText}>Sign out</Text>
           </Pressable>
         )}
@@ -167,7 +122,7 @@ export default function SalonApplicationsScreen() {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: Colors.background },
+  fill: { flex: 1, ...ui.canvas },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
   icon: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 18, fontWeight: '700', color: Colors.primary },
@@ -176,15 +131,25 @@ const styles = StyleSheet.create({
   heading: { fontSize: 24, fontWeight: '800', color: Colors.primary },
   hint: { color: Colors.textSecondary, lineHeight: 20, textAlign: 'left' },
   text: { color: Colors.text, lineHeight: 21 },
-  card: { backgroundColor: Colors.surface, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: Colors.border, gap: 8 },
+  card: { padding: 16, borderWidth: 1, borderColor: Colors.border, gap: 8, ...ui.card },
   line: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' },
   name: { flex: 1, fontSize: 17, fontWeight: '700', color: Colors.primary },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 },
   badgeText: { fontWeight: '700', fontSize: 12, flexShrink: 1 },
-  primary: { minHeight: 48, borderRadius: 12, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  primary: { marginTop: 4, ...ui.action },
   primaryText: { color: Colors.textLight, fontWeight: '700' },
-  ghost: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: Colors.border, backgroundColor: Colors.surface,
-    flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  ghost: {
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: Colors.surface,
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
+  },
   ghostText: { color: Colors.primary, fontWeight: '600' },
   signOut: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   signOutText: { color: Colors.textSecondary, fontWeight: '600' },

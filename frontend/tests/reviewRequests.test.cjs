@@ -80,7 +80,8 @@ function app({ flag = true, user = CUSTOMER, home = 'Customer', signedIn = true,
   };
   const cache = { value: last };
   const load = loader({ ...base, react, zustand,
-    'react-native': { ...native, Alert: { alert: (...args) => alerts.push(args) } },
+    'hooks/useMotionEnabled': () => false,
+    'react-native': { ...native, Animated: { View: 'View', Value: class { setValue() {} stopAnimation() {} } }, Alert: { alert: (...args) => alerts.push(args) } },
     'expo-notifications': { getLastNotificationResponse: () => cache.value, clearLastNotificationResponse: () => { cache.value = null; } },
     '@react-navigation/native': {
       useNavigation: () => bookingsProps.navigation,
@@ -774,6 +775,7 @@ test('an open cancellation is kept unless the customer closes it, and never whil
       depositAmount: 240, forfeitedAmount: 240, estimatedRefundAmount: 0, refundPercentage: 0 }) };
   const h = app({ reply });
   await h.bookings();
+  await h.press('View appointment');
   await h.press('Cancel booking');
   h.tap(request.push);
   assert.equal(opened(h.moves).length, 0);
@@ -787,6 +789,7 @@ test('an open cancellation is kept unless the customer closes it, and never whil
 
   const busy = app({ reply });
   await busy.bookings();
+  await busy.press('View appointment');
   await busy.press('Cancel booking');
   all(await busy.bookings(), 'TextInput')[0].props.onChangeText('Travelling');
   await busy.press('Cancel and lose deposit');

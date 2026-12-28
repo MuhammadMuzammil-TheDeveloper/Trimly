@@ -1,11 +1,5 @@
-
+import authHeader from './authConfig';
 import api from './api';
-
-const authHeader = (token) => ({
-  headers: {
-    Authorization: `Bearer ${token}`,
-  },
-});
 
 const barberService = {
   // DASHBOARD APIs

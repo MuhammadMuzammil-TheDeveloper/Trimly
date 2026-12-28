@@ -71,6 +71,7 @@ function app({ flag = true, redemption = false, user = CUSTOMER, home = 'Custome
   };
   const cache = { value: last };
   const load = loader({ ...base, react, zustand,
+    'hooks/useMotionEnabled': { __esModule: true, default: () => false },
     'react-native': { ...native, Alert: { alert: (...args) => alerts.push(args) } },
     'expo-image-picker': {},
     'services/customerProfileService': { __esModule: true, default: { updateMyProfile: () => { const d = deferred(); saves.push(d); return d.promise; } } },

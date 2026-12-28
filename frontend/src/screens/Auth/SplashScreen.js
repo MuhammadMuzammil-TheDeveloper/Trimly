@@ -1,3 +1,4 @@
+import { ui } from '../../theme/luxury';
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import {
@@ -149,11 +150,11 @@ const styles = StyleSheet.create({
     height: 66,
     borderRadius: 33,
     borderWidth: 1,
-    borderColor: THEME.border,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'rgba(242, 237, 227, 0.04)',
     marginBottom: 14,
+    borderColor: ui.c.onChrome,
   },
 
   crestRingInner: {
@@ -269,13 +270,13 @@ const styles = StyleSheet.create({
   },
 
   primaryButton: {
-    backgroundColor: THEME.cream,
-    minHeight: 58,
-    borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 12,
+    minHeight: ui.minTouchSize,
+    borderRadius: ui.radius.pill,
+    backgroundColor: ui.c.card,
   },
 
   primaryButtonText: {

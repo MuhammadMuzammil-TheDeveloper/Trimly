@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,7 +24,7 @@ export default function RiskBadge({ booking, status, style }) {
     <>
       <Pressable
         onPress={() => setOpen(true)}
-        style={[styles.badge, { backgroundColor: tone.background }, style]}
+        style={touch([styles.badge, { backgroundColor: tone.background }, style])}
         hitSlop={8}
         accessibilityRole="button"
         accessibilityLabel={`${text}. Show details`}
@@ -33,8 +34,8 @@ export default function RiskBadge({ booking, status, style }) {
       </Pressable>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
+        <Pressable style={touch(styles.backdrop)} onPress={() => setOpen(false)}>
+          <Pressable style={touch(styles.sheet)} onPress={() => {}}>
             <Text style={styles.title}>{text}</Text>
             {view.lines.length ? view.lines.map(line => (
               <View key={line} style={styles.line}>
@@ -47,7 +48,7 @@ export default function RiskBadge({ booking, status, style }) {
             <Text style={styles.note}>
               Based on the customer's bookings at all salons. It is only a guide and does not change this booking.
             </Text>
-            <Pressable style={styles.close} onPress={() => setOpen(false)} accessibilityRole="button">
+            <Pressable style={touch(styles.close)} onPress={() => setOpen(false)} accessibilityRole="button">
               <Text style={styles.closeText}>Close</Text>
             </Pressable>
           </Pressable>
@@ -62,12 +63,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, maxWidth: '100%' },
   badgeText: { fontSize: 12, fontWeight: '700' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: Colors.surface, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingBottom: 28 },
+  sheet: { padding: 20, paddingBottom: 28, ...ui.sheet },
   title: { fontSize: 17, fontWeight: '800', color: Colors.text, marginBottom: 12 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
   dot: { width: 7, height: 7, borderRadius: 4 },
   lineText: { flex: 1, fontSize: 14, color: Colors.text, lineHeight: 20 },
   note: { fontSize: 12, color: Colors.textSecondary, lineHeight: 18, marginTop: 8 },
-  close: { marginTop: 16, minHeight: 46, borderRadius: 14, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
+  close: { marginTop: 16, ...ui.action },
   closeText: { color: Colors.textLight, fontWeight: '700', fontSize: 15 },
 });

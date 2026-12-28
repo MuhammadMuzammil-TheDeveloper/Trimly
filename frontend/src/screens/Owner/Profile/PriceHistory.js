@@ -1,3 +1,4 @@
+import { ui } from '../../../theme/luxury';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View,
@@ -99,17 +100,20 @@ export default function PriceHistory({ branchId, service, close, current }) {
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.58)' },
-  sheet: {
-    maxHeight: '85%', backgroundColor: Colors.background, padding: 22, paddingBottom: 32,
-    borderTopLeftRadius: 25, borderTopRightRadius: 25, gap: 12,
-  },
+  sheet: { maxHeight: '85%', padding: 22, paddingBottom: 32, gap: 12, ...ui.sheet },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
   title: { fontSize: 22, fontWeight: '700', color: Colors.primary },
   subtitle: { fontSize: 13, lineHeight: 20, color: Colors.textSecondary },
   center: { paddingVertical: 24, gap: 12, alignItems: 'center' },
   row: { borderTopWidth: 1, borderColor: Colors.border, paddingVertical: 14, gap: 5 },
   price: { fontSize: 16, color: Colors.primary, fontWeight: '700' },
-  button: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 12, backgroundColor: Colors.surfaceSecondary },
+  button: {
+    paddingHorizontal: 12,
+    backgroundColor: Colors.surfaceSecondary,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
+  },
   action: { fontWeight: '600', color: Colors.primary },
   disabled: { opacity: 0.4 },
 });

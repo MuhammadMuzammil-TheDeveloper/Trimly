@@ -1,4 +1,4 @@
-
+import getAuthConfig from './authConfig';
 import api from './api';
 
 const OWNER_ENDPOINTS = {
@@ -15,12 +15,6 @@ const OWNER_ENDPOINTS = {
   getCategories: '/api/owner/categories',
   updateService: (serviceId) => `/api/owner/services/${serviceId}`,
 };
-
-const getAuthConfig = (token) => ({
-  headers: {
-    Authorization: `Bearer ${token}`,
-  },
-});
 
 const extractList = (response, keys = []) => {
   const data = response?.data?.data;

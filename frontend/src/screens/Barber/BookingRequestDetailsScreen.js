@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 
 import React, { useEffect, useState, useRef } from 'react';
 import {
@@ -213,12 +214,12 @@ const BookingRequestDetailsScreen = () => {
         <Text style={styles.errorText}>{bookingRequestError}</Text>
 
         <Pressable
-          style={styles.retryButton}
+          style={touch(styles.retryButton)}
           onPress={() => setReload(value => value + 1)}
         >
           <Text style={styles.retryButtonText}>{t('Try Again')}</Text>
         </Pressable>
-        <Pressable style={styles.retryButton} onPress={() => navigation.goBack()}>
+        <Pressable style={touch(styles.retryButton)} onPress={() => navigation.goBack()}>
           <Text style={styles.retryButtonText}>{t('Back')}</Text>
         </Pressable>
       </View>
@@ -390,10 +391,10 @@ const BookingRequestDetailsScreen = () => {
               editable={!actionLoading} placeholder={t('Reason if rejecting (shown to customer)')}
               accessibilityLabel="Rejection reason" />
             <Pressable
-              style={[
+              style={touch([
                 styles.acceptButton,
                 !canAnswer && styles.disabledButton,
-              ]}
+              ])}
               onPress={() => decide('ACCEPT')}
               disabled={!canAnswer}
             >
@@ -407,10 +408,10 @@ const BookingRequestDetailsScreen = () => {
             </Pressable>
 
             <Pressable
-              style={[
+              style={touch([
                 styles.rejectButton,
                 !canAnswer && styles.disabledButton,
-              ]}
+              ])}
               onPress={() => decide('REJECT')}
               disabled={!canAnswer}
             >
@@ -444,23 +445,14 @@ const InfoRow = ({ label, value }) => (
 export default BookingRequestDetailsScreen;
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F0EBE3',
-  },
+  container: { flex: 1, ...ui.canvas },
 
   scrollContent: {
     padding: 20,
     paddingBottom: 40,
   },
 
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#F0EBE3',
-    padding: 20,
-  },
+  centerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, ...ui.canvas },
 
   header: {
     marginBottom: 20,
@@ -478,13 +470,7 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
 
-  timerCard: {
-    backgroundColor: '#262522',
-    padding: 22,
-    borderRadius: 16,
-    alignItems: 'center',
-    marginBottom: 20,
-  },
+  timerCard: { padding: 22, borderRadius: 16, alignItems: 'center', marginBottom: 20, ...ui.glass },
 
   timerLabel: {
     color: '#F0EBE3',
@@ -513,12 +499,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 14,
-    padding: 18,
-    marginBottom: 16,
-  },
+  card: { padding: 18, marginBottom: 16, ...ui.card },
 
   sectionTitle: {
     fontSize: 17,
@@ -593,12 +574,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
 
-  acceptButton: {
-    backgroundColor: '#262522',
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
+  acceptButton: { padding: 16, ...ui.action },
 
   acceptButtonText: {
     color: '#FFFFFF',
@@ -611,8 +587,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#B7AA9A',
     padding: 16,
-    borderRadius: 12,
     alignItems: 'center',
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   rejectButtonText: {
@@ -625,12 +603,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
 
-  statusMessage: {
-    backgroundColor: '#FFFFFF',
-    padding: 16,
-    borderRadius: 12,
-    marginTop: 5,
-  },
+  statusMessage: { padding: 16, marginTop: 5, ...ui.card },
 
   statusMessageText: {
     color: '#706A62',
@@ -649,13 +622,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  retryButton: {
-    backgroundColor: '#262522',
-    paddingHorizontal: 25,
-    paddingVertical: 12,
-    borderRadius: 8,
-    marginTop: 15,
-  },
+  retryButton: { paddingHorizontal: 25, paddingVertical: 12, marginTop: 15, ...ui.action },
 
   retryButtonText: {
     color: '#FFFFFF',

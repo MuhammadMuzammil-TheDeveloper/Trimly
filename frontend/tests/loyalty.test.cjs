@@ -43,6 +43,7 @@ function harness(api, mocks = {}) {
   const slots = [], effects = [], cleanup = [];
   const react = {
     ...require('react'),
+    useMemo: make => make(),
     useState(initial) {
       const i = index++;
       if (!(i in slots)) slots[i] = initial;
@@ -66,6 +67,8 @@ function harness(api, mocks = {}) {
   const store = state => Object.assign(selector => selector ? selector(state) : state, { getState: () => state });
   const load = loader({
     react,
+    zustand: require('./support/ui.cjs').zustand,
+    'hooks/useMotionEnabled': { __esModule: true, default: () => false },
     'services/api': api,
     'store/useAuthStore': store(auth),
     'react-native': {
@@ -76,7 +79,7 @@ function harness(api, mocks = {}) {
     '@react-navigation/native': {
       useFocusEffect: fn => react.useEffect(fn, [fn]), useNavigation: () => ({}),
     },
-    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ bottom: 0 }) },
     'components/shared/ReviewList': 'ReviewList',
     'store/useNotificationStore': {},
     ...mocks,
@@ -327,5 +330,28 @@ test('a disappearing last page returns to the last valid page', async () => {
   assert.equal(calls, 3);
   assert.match(textOf(h.show()), /Balance 53/);
   assert.equal(find(h.show(), 'Next'), undefined);
+  h.unmount();
+});
+
+test('profile touch feedback and portrait fallback preserve edit and notification actions', async () => {
+  const routes = [];
+  const h = harness({ get: () => response(summary) }, {
+    '@react-navigation/native': { useNavigation: () => ({ navigate: r => routes.push(r) }),
+      useFocusEffect: () => {} },
+  });
+  h.auth.user = { id: A, name: 'Hassan Ahmed', profilePhoto: 'photo' };
+  const Screen = h.load(profilePath).default;
+  const tree = h.render(Screen);
+  const edit = find(tree, 'Edit profile');
+  assert.ok(edit.props.style({ pressed: true })[1].opacity < 1);
+  edit.props.onPress();
+  find(tree, 'Notifications').props.onPress();
+  assert.deepEqual(routes, ['EditCustomerProfile', 'Notifications']);
+  const render = () => h.render(() => {
+    const node = nodes(Screen()).find(n => n.type?.name === 'Portrait');
+    return node.type(node.props);
+  });
+  nodes(render()).find(n => n.type === 'Image').props.onError();
+  assert.match(textOf(render()), /HA/);
   h.unmount();
 });

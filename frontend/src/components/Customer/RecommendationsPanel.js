@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View,
@@ -54,7 +55,7 @@ export default function RecommendationsPanel({ visible, result, onClose, onOpenS
           {loading && !view ? (
             <ActivityIndicator color={Colors.secondary} style={styles.state} />
           ) : error ? (
-            <Pressable accessibilityRole="button" onPress={reload} style={styles.state}>
+            <Pressable accessibilityRole="button" onPress={reload} style={touch(styles.state)}>
               <Text style={styles.muted}>{error} Tap to retry.</Text>
             </Pressable>
           ) : !view ? (
@@ -91,7 +92,7 @@ export default function RecommendationsPanel({ visible, result, onClose, onOpenS
                         </Pressable>
                         {barber.canRemind && (
                           <Pressable accessibilityRole="button" disabled={!!remindingId}
-                            onPress={() => remind(barber)} style={styles.link} hitSlop={6}>
+                            onPress={() => remind(barber)} style={touch(styles.link)} hitSlop={6}>
                             <Text style={styles.linkText}>{remindingId === barber.barberId ? 'Saving…' : 'Remind me when back'}</Text>
                           </Pressable>
                         )}
@@ -105,7 +106,7 @@ export default function RecommendationsPanel({ visible, result, onClose, onOpenS
               {view.services.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
                   {view.services.map(item => (
-                    <Pressable key={item.key} style={styles.card} accessibilityRole="button"
+                    <Pressable key={item.key} style={touch(styles.card)} accessibilityRole="button"
                       accessibilityLabel={`${item.name} at ${item.salonName}. Open salon`}
                       onPress={() => onOpenSalon({ branchId: item.salonId, preselectServiceId: item.serviceId })}>
                       <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
@@ -122,7 +123,7 @@ export default function RecommendationsPanel({ visible, result, onClose, onOpenS
 
               {view.salons.length > 0 && <Text style={styles.section}>Salons</Text>}
               {view.salons.map(item => (
-                <Pressable key={item.key} style={styles.salon} accessibilityRole="button"
+                <Pressable key={item.key} style={touch(styles.salon)} accessibilityRole="button"
                   onPress={() => onOpenSalon({ branchId: item.salonId })}>
                   <View style={styles.flex}>
                     <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
@@ -142,7 +143,7 @@ export default function RecommendationsPanel({ visible, result, onClose, onOpenS
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: Colors.background },
+  fill: { flex: 1, ...ui.canvas },
   bar: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12,
     borderBottomWidth: 1, borderColor: Colors.border },
   barText: { flex: 1 },
@@ -152,7 +153,7 @@ const styles = StyleSheet.create({
   section: { fontSize: 16, fontWeight: '800', color: Colors.text, marginHorizontal: 20, marginTop: 8, marginBottom: 6 },
   group: { fontSize: 12, fontWeight: '700', color: Colors.textGold, marginHorizontal: 20, marginBottom: 8, textTransform: 'uppercase' },
   row: { gap: 12, paddingHorizontal: 20, paddingBottom: 14 },
-  card: { width: 210, padding: 14, borderRadius: 16, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  card: { width: 210, padding: 14, borderWidth: 1, borderColor: Colors.border, ...ui.card },
   cardMuted: { opacity: 0.75 },
   person: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
   avatar: { width: 38, height: 38, borderRadius: 19 },
@@ -168,6 +169,13 @@ const styles = StyleSheet.create({
   why: { fontSize: 12, color: Colors.text, marginTop: 8, lineHeight: 17 },
   link: { marginTop: 10, minHeight: 32, justifyContent: 'center' },
   linkText: { color: Colors.secondary, fontWeight: '700', fontSize: 13 },
-  salon: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 20, marginBottom: 10, padding: 14,
-    borderRadius: 16, backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border },
+  salon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 20,
+    marginBottom: 10,
+    padding: 14,
+    ...ui.ticket,
+  },
 });

@@ -1,181 +1,33 @@
-
-import { accountOf } from '../../../utils/bookingUtils';
-import QueueStatus from './QueueStatus';
-import React, { useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-
+import { ui, touch } from '../../../theme/luxury';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import React from 'react';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-
 import Colors from '../../../constants/Colors';
-import { statusOf } from '../../../utils/responseUtils';
-import bookingService, { slotOptions } from '../../../services/bookingService';
-import useAuthStore from '../../../store/useAuthStore';
-import { clearUnconfirmed, hasUnconfirmed, markUnconfirmed } from '../../../utils/submissionLock';
 import formatDuration from '../../../utils/formatDuration';
-import { supports } from '../../../utils/featureFlags';
-import useRedemption from '../../../hooks/useRedemption';
+import { formatAmount } from '../../../utils/formatMoney';
+import { sameMoney } from '../../../utils/redemption';
+import { priceRows } from '../../../utils/pricing';
 import RedeemPoints from '../../../components/Customer/RedeemPoints';
 import DepositSheet from '../../../components/Customer/DepositSheet';
-import { confirmsQuote, sameMoney } from '../../../utils/redemption';
-import usePriceQuote from '../../../hooks/usePriceQuote';
-import { PRICE_CHANGED, changedTotal, priceRows } from '../../../utils/pricing';
+import QueueStatus from './QueueStatus';
+import useBookingReview from '../../../hooks/useBookingReview';
 
-// Server refusals the customer can act on, each with its own heading.
-const REFUSALS = {
-  SLOT_NOT_AVAILABLE: 'Time just taken',
-  START_TIME_PASSED: 'Time has passed',
-  QUEUE_FULL: 'Queue is full',
-  OFF_PEAK_DATE_NOT_ALLOWED: 'Date not allowed',
-  OFF_PEAK_TOO_SOON: 'Too soon to book',
-  BARBER_ON_LEAVE: 'Barber on leave',
-  BARBER_ON_BREAK_NOW: 'Barber on a break',
-};
-
-const ACTIVE = ['PENDING', 'PENDING_BARBER', 'PENDING_CUSTOMER', 'PENDING_BARBER_APPROVAL',
-  'PENDING_CUSTOMER_RESCHEDULE', 'CONFIRMED', 'IN_PROGRESS'];
-
-// After an unanswered submission, look for what it may have created.
-export const findExisting = async (token, current = () => true) => {
-  const queue = await bookingService.getMyQueue(token);
-  if (!current() || queue?.success !== true || queue.data === undefined) throw new Error('Unable to check');
-  if (queue.data !== null) return true;
-
-  // "No active booking" is only true after every page was read consistently.
-  const seen = new Set();
-  let pages = 1;
-  let total;
-  for (let page = 1; page <= pages; page += 1) {
-    const list = await bookingService.getAllBookings(token, page, 100);
-    if (!current() || !Array.isArray(list?.bookings) || !Number.isInteger(list.total) ||
-        list.total < 0 || list.totalPages !== Math.ceil(list.total / 100)) throw new Error('Unable to check');
-    if (list.bookings.some(booking => ACTIVE.includes(statusOf(booking)))) return true;
-    if (!Number.isInteger(list.totalPages) || list.page !== page ||
-        (page > 1 && (list.totalPages !== pages || list.total !== total))) throw new Error('Unable to check');
-    pages = list.totalPages;
-    total = list.total;
-    for (const booking of list.bookings) {
-      const id = booking._id || booking.bookingId;
-      if (!id || !statusOf(booking) || seen.has(id)) throw new Error('Unable to check');
-      seen.add(id);
-    }
-    if (pages > 50) throw new Error('Unable to check');
-  }
-  if (seen.size !== total) throw new Error('Unable to check');
-  return false;
-};
+export { findExisting } from '../../../services/bookingRecovery';
 
 const BookingReviewScreen = ({ navigation, route }) => {
   const {
-    branchId,
-    salon,
-    selectedServices: initialServices,
-    selectedBarber,
-    selectedDate,
-    selectedSlot,
-  } = route.params || {};
-
-  const accountId = React.useRef(accountOf(useAuthStore.getState())).current;
-  const sameAccount = () => {
-    const auth = useAuthStore.getState();
-    return !!accountId && !!auth.token && accountOf(auth) === accountId;
-  };
-  const offPeak = selectedSlot?.bookingFlow === 'OFF_PEAK';
-  const joiningQueue = selectedSlot?.canJoinQueue === true;
-  const token = useAuthStore((state) => state.token);
-
-  const [selectedServices, setSelectedServices] = useState(
-    Array.isArray(initialServices) ? initialServices : []
-  );
-
-  const sending = React.useRef(false);
-  const [submitted, setSubmitted] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [successModalVisible, setSuccessModalVisible] = useState(false);
-  const [queue, setQueue] = useState(null);
-  const [bookingConfirmation, setBookingConfirmation] = useState(null);
-  // Off-peak: the deposit card form opens before the request is sent.
-  const [payOpen, setPayOpen] = useState(false);
-
-  const totalAmount = useMemo(
-    () =>
-      selectedServices.reduce(
-        (total, service) =>
-          total + Number(service.price || 0),
-        0
-      ),
-    [selectedServices]
-  );
-
-  const totalDuration = useMemo(
-    () =>
-      selectedServices.reduce(
-        (total, service) =>
-          total + Number(service.durationMinutes || 0),
-        0
-      ),
-    [selectedServices]
-  );
-
-  const serviceIds = useMemo(
-    () =>
-      selectedServices
-        .map((service) => service?._id || service?.id)
-        .filter(Boolean),
-    [selectedServices]
-  );
-
-  const barberProfileId =
-    selectedBarber?.barberProfileId || selectedBarber?._id;
-
-  // P4-31: points are offered only where the server accepts them (not on queue requests).
-  const redemptionOn = supports('redemption');
-  const redemption = useRedemption({
-    enabled: redemptionOn && !joiningQueue,
-    barberProfileId,
-    serviceIds,
-    date: selectedDate,
-    startTime: selectedSlot?.startTime,
-  });
-  // Once a request is sent, keep showing the price it was sent with.
-  const [sentQuote, setSentQuote] = useState(null);
-  const signedInAs = useAuthStore(accountOf);
-  const quote = !submitted ? redemption.quote : signedInAs === accountId ? sentQuote : null;
-
-  // P4-39: the server prices the selection (salon discounts included) even when no points are used.
-  // A queue request has no fixed price, so nothing is asked for it.
-  const priceQuote = usePriceQuote({
-    enabled: !joiningQueue && !submitted,
-    barberProfileId,
-    serviceIds,
-    date: selectedDate,
-    startTime: selectedSlot?.startTime,
-  });
-  // Set after PRICE_CHANGED: the customer must see the new price and confirm again.
-  const [priceChange, setPriceChange] = useState(null);
-  // What is shown and what is confirmed: the points quote when one is live, otherwise the plain price.
-  const display = quote
-    ? { originalSubtotal: quote.originalSubtotal, serviceDiscountAmount: quote.serviceDiscountAmount, subtotal: quote.subtotal,
-      discountAmount: quote.discountAmount, totalAmount: quote.totalAmount, depositAmount: quote.depositAmount,
-      remainingAmount: quote.remaining }
-    : priceQuote.price;
+    salon, selectedBarber, selectedDate, selectedSlot, selectedServices, totalAmount, totalDuration,
+    token, offPeak, joiningQueue, submitted, isSubmitting, successModalVisible, bookingConfirmation,
+    redemptionOn, redemption, quote, priceQuote, priceChange, display, removeService, checkDiscount,
+    confirmDisabled, navigateToBookings, confirm, payOpen, closeDeposit, payDeposit, queue, rebook, closeQueue,
+  } = useBookingReview({ navigation, route });
 
   const barberName =
     selectedBarber?.name ||
     selectedBarber?.fullName ||
     selectedBarber?.userId?.name ||
     'Selected barber';
-
-  const formatAmount = (amount) =>
-    Number(amount || 0).toLocaleString();
 
   const formatDate = (dateString) => {
     if (!dateString) return 'Not selected';
@@ -191,290 +43,20 @@ const BookingReviewScreen = ({ navigation, route }) => {
     });
   };
 
-  const removeService = (serviceId) => {
-    setSelectedServices((current) =>
-      current.filter(
-        (service) =>
-          (service._id || service.id) !== serviceId
-      )
-    );
-  };
-
-  const navigateToBookings = () => {
-    if (!sameAccount()) return;
-    setSuccessModalVisible(false);
-
-    // Find the parent navigator containing the Bookings tab.
-    let navigator = navigation;
-
-    while (navigator) {
-      const state = navigator.getState?.();
-
-      if (state?.routeNames?.includes('Bookings')) {
-        navigator.navigate('Bookings');
-        return;
-      }
-
-      navigator = navigator.getParent?.();
-    }
-
-    // Fallback if the tab navigator cannot be found.
-    navigation.goBack();
-  };
-
-  const refreshTimes = (message, title = 'Check available times') => Alert.alert(title, message,
-    [{ text: 'Refresh available times', onPress: () => navigation.goBack() }]);
-
-  const checkDiscount = async () => {
-    const code = await redemption.check();
-    if (code === 'START_TIME_PASSED' && sameAccount() && navigation.isFocused?.() !== false) {
-      refreshTimes('This time has already passed. Please choose another slot.', REFUSALS.START_TIME_PASSED);
-    }
-  };
-
-  const handleConfirmBooking = async () => {
-    if (isSubmitting || sending.current || submitted) return;
-
-    if (!token || !sameAccount()) {
-      Alert.alert(
-        'Session expired',
-        'Please log in again.'
-      );
-      return;
-    }
-
-    if (!barberProfileId || !branchId) {
-      Alert.alert(
-        'Barber unavailable',
-        'Please select a barber again.'
-      );
-      return;
-    }
-
-    if (!selectedDate || !selectedSlot?.startTime) {
-      Alert.alert(
-        'Incomplete booking',
-        'Please select your appointment date and time.'
-      );
-      return;
-    }
-
-    if (
-      selectedServices.length === 0 ||
-      serviceIds.length !== selectedServices.length || new Set(serviceIds).size !== serviceIds.length
-    ) {
-      Alert.alert(
-        'Invalid services',
-        'Please select at least one valid service.'
-      );
-      return;
-    }
-
-    const bookingData = {
-      barberProfileId,
-      serviceIds,
-      date: selectedDate,
-      startTime: selectedSlot.startTime,
-    };
-
-    let posted = false;
-    let locked = false;
-    const stopSubmission = () => {
-      locked = true;
-      setSubmitted(true);
-    };
-    const checkBookings = () => {
-      stopSubmission();
-      markUnconfirmed(accountId);
-      Alert.alert('Check your bookings', 'The server did not confirm the result. Check My Bookings before submitting again.',
-        [{ text: 'View bookings', onPress: navigateToBookings }]);
-    };
-    let spending = null;
-    try {
-      sending.current = true;
-      setIsSubmitting(true);
-
-      if (hasUnconfirmed(accountId)) {
-        let exists;
-        try {
-          exists = await findExisting(token, sameAccount);
-        } catch {
-          if (!sameAccount()) return;
-          Alert.alert('Check your bookings',
-            'Your earlier submission could not be checked, so nothing was sent.',
-            [{ text: 'Not now', style: 'cancel' }, { text: 'View bookings', onPress: navigateToBookings }]);
-          return;
-        }
-        if (!sameAccount()) return;
-        if (exists) {
-          stopSubmission();
-          Alert.alert('Already submitted', 'You have a booking or queue request in My Bookings.',
-            [{ text: 'View bookings', onPress: navigateToBookings }]);
-          return;
-        }
-        clearUnconfirmed(accountId);
-      }
-
-      // The server chooses the flow. Check again before a request can record a deposit.
-      const latest = await bookingService.getAvailableSlots(barberProfileId, selectedDate, serviceIds, token);
-      if (!sameAccount() || navigation.isFocused?.() === false) return;
-      const current = slotOptions(latest, barberProfileId, selectedDate, branchId, serviceIds)
-        .find(slot => slot.startTime === selectedSlot.startTime);
-      if (!current || (!current.isAvailable && !current.canJoinQueue) ||
-          current.bookingFlow !== selectedSlot.bookingFlow ||
-          !!current.endsAfterClosing !== !!selectedSlot.endsAfterClosing ||
-          current.canJoinQueue !== joiningQueue || current.endTime !== selectedSlot.endTime) {
-        refreshTimes('The time, service duration or booking conditions changed. Please choose a time again.');
-        return;
-      }
-      // A points discount needs a live quote for this exact selection.
-      const points = redemption.forBooking();
-      if (!points.ok) {
-        Alert.alert('Points discount', points.message);
-        return;
-      }
-      spending = points.quote;
-      // The total the customer last saw, as the server priced it. If it moved, nothing is created.
-      const shownTotal = spending ? spending.totalAmount : priceQuote.price?.totalAmount;
-      if (!joiningQueue && !Number.isFinite(shownTotal)) {
-        Alert.alert('Price not confirmed', 'The price has not been confirmed yet. Please wait or try again.');
-        priceQuote.retry();
-        return;
-      }
-      setPriceChange(null);
-      setSentQuote(spending);
-      posted = true;
-      markUnconfirmed(accountId);
-      const response = await bookingService.createBooking(
-        { ...bookingData, ...(!joiningQueue && { expectedTotalAmount: shownTotal }),
-          ...(spending && { quoteId: spending.quoteId, redeemPoints: spending.points }) },
-        useAuthStore.getState().token
-      );
-
-      if (!sameAccount()) {
-        if (posted) stopSubmission();
-        return;
-      }
-      const booking = response?.data;
-      if (response?.success !== true || !booking) return checkBookings();
-      // Points: anything but the submitted quote repeated back is not a confirmation.
-      if (spending && (booking.queued === true || !confirmsQuote(booking, spending))) return checkBookings();
-      if (booking.queued === true) {
-        if (offPeak || !Number.isInteger(booking.position) || booking.position < 1) return checkBookings();
-        if (booking.bookingId || typeof booking.queueId !== 'string' || !booking.queueId.trim()) return checkBookings();
-        stopSubmission();
-        clearUnconfirmed(accountId);
-        setQueue(booking);
-        return;
-      }
-      const id = booking.bookingId || booking._id;
-      const state = statusOf(booking);
-      if (typeof id !== 'string' || !id.trim() ||
-          !['PENDING_BARBER', 'PENDING_BARBER_APPROVAL', 'CONFIRMED'].includes(state) ||
-          booking.branchId !== branchId || booking.customerId !== accountId ||
-          booking.date !== selectedDate || booking.startTime !== selectedSlot.startTime ||
-          (state !== 'CONFIRMED' && (state === 'PENDING_BARBER_APPROVAL') !== offPeak)) return checkBookings();
-      stopSubmission();
-      clearUnconfirmed(accountId);
-      setBookingConfirmation({
-        depositAmount: booking.depositAmount,
-        points: spending?.points || 0,
-        message: typeof booking.message === 'string' ? booking.message : '',
-        appointmentCode:
-          (statusOf(booking) === 'CONFIRMED' && booking?.appointmentCode) || 'Available after confirmation',
-
-        status: statusOf(booking),
-      });
-
-      setSuccessModalVisible(true);
-    } catch (error) {
-      if (!sameAccount()) {
-        if (posted) stopSubmission();
-        return;
-      }
-      const statusCode = error.response?.status;
-      if (posted && statusCode >= 400 && statusCode < 500 && statusCode !== 408) clearUnconfirmed(accountId);
-      const serverError = error.response?.data?.error;
-
-      const message =
-        error.response?.data?.error?.message || error.response?.data?.message ||
-        'Unable to submit your booking. Please try again.';
-
-      if (!posted) {
-        refreshTimes('Unable to check availability. No booking request was sent.');
-      } else if (serverError?.code === 'CUSTOMER_HAS_ACTIVE_BOOKING') {
-        stopSubmission();
-        const id = serverError.details?.queueId;
-        if (typeof id === 'string' && id.trim()) setQueue({ queueId: id });
-        else Alert.alert('Existing booking', message, [{ text: 'View bookings', onPress: navigateToBookings }]);
-      } else if (!error.response || statusCode === 408 || statusCode >= 500) {
-        checkBookings();
-      } else if (serverError?.code === PRICE_CHANGED) {
-        // Nothing was created. Show the new price and wait for the customer to confirm it; never resend.
-        const from = spending ? spending.totalAmount : priceQuote.price?.totalAmount;
-        const to = changedTotal(error);
-        if (spending) redemption.refused(PRICE_CHANGED, message);
-        setSubmitted(false);
-        setSentQuote(null);
-        setPriceChange({ from, to });
-        priceQuote.refresh();
-        Alert.alert('The price changed', (Number.isFinite(to) ? 'The total is now Rs. ' + formatAmount(to) +
-          (Number.isFinite(from) ? ' (it was Rs. ' + formatAmount(from) + ')' : '') + '. ' : '') +
-          'Review it and confirm again. Nothing was booked.');
-      } else if (spending && redemption.refused(serverError?.code, message)) {
-        Alert.alert('Points discount', message + ' Nothing was booked.');
-      } else if (statusCode === 409 || REFUSALS[serverError?.code] ||
-        ['BARBER_ON_BREAK', 'BARBER_UNAVAILABLE_ON_DATE'].includes(serverError?.code)) {
-        refreshTimes(message, REFUSALS[serverError?.code]);
-      } else {
-        Alert.alert('Booking failed', message);
-      }
-    } finally {
-      sending.current = locked;
-      setIsSubmitting(false);
-    }
-  };
-
-  const confirmDisabled = isSubmitting || (!submitted && (selectedServices.length === 0 || redemption.checking ||
-    (!joiningQueue && (priceQuote.loading || !display))));
-
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-          disabled={isSubmitting}
-        >
-          <Ionicons
-            name="arrow-back"
-            size={22}
-            color={Colors.primary}
-          />
+      <StatusBar barStyle="light-content" backgroundColor={ui.c.chrome} />
+      <SafeAreaView edges={['top']} style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Go back" style={touch(styles.backButton)}
+          onPress={() => navigation.goBack()} disabled={isSubmitting}>
+          <Ionicons name="arrow-back" size={23} color={ui.c.onChrome} />
         </Pressable>
-
-        <View>
-          <Text style={styles.eyebrow}>ALMOST THERE</Text>
-          <Text style={styles.headerTitle}>Review booking</Text>
-        </View>
-      </View>
-
+        <Text style={styles.headerTitle} accessibilityRole="header">Review booking</Text>
+      </SafeAreaView>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Confirmation heading */}
-        <View style={styles.intro}>
-          <Text style={styles.introTitle}>
-            Your appointment,{'\n'}your way.
-          </Text>
-
-          <Text style={styles.introSubtitle}>
-            Review everything before confirming your booking.
-          </Text>
-        </View>
-
         {/* Salon */}
         <View style={styles.card}>
           <Text style={styles.cardEyebrow}>SALON</Text>
@@ -484,7 +66,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="storefront-outline"
                 size={22}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
             </View>
 
@@ -514,7 +96,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="person-outline"
                 size={19}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
             </View>
 
@@ -533,7 +115,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="calendar-outline"
                 size={19}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
             </View>
 
@@ -552,7 +134,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="time-outline"
                 size={19}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
             </View>
 
@@ -571,19 +153,17 @@ const BookingReviewScreen = ({ navigation, route }) => {
         {/* Selected services */}
         <View style={styles.servicesSection}>
           <View style={styles.servicesHeading}>
-            <View>
+
+            <View style={{ flex: 1 }}>
               <Text style={styles.sectionTitle}>
                 Selected services
               </Text>
 
-              <Text style={styles.sectionSubtitle}>
-                {selectedServices.length} services selected
-              </Text>
             </View>
 
             <Pressable
               onPress={() => navigation.goBack()}
-              style={styles.editButton}
+              style={touch(styles.editButton)}
               disabled={isSubmitting}
             >
               <Text style={styles.editButtonText}>Edit</Text>
@@ -628,9 +208,10 @@ const BookingReviewScreen = ({ navigation, route }) => {
                   </Text>
 
                   <Pressable
-                    onPress={() => removeService(serviceId)}
+                    accessibilityLabel={'Remove ' + (service.name || 'service')} accessibilityRole="button"
+                  onPress={() => removeService(serviceId)}
                     hitSlop={10}
-                    style={styles.removeButton}
+                    style={touch(styles.removeButton)}
                     disabled={isSubmitting || submitted}
                   >
                     <Ionicons
@@ -697,7 +278,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
           )}
           {!joiningQueue && !display && !submitted && (
             priceQuote.loading
-              ? <ActivityIndicator color={Colors.secondary} />
+              ? <ActivityIndicator color={ui.c.goldOnCard} />
               : <Pressable onPress={priceQuote.retry} accessibilityRole="button">
                 <Text style={styles.secondaryText}>{priceQuote.error || 'The price has not been confirmed.'} Tap to try again.</Text>
               </Pressable>
@@ -725,7 +306,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
           <Ionicons
             name="information-circle-outline"
             size={18}
-            color={Colors.secondary}
+            color={ui.c.goldOnCard}
           />
 
           <Text style={styles.noteText}>
@@ -738,7 +319,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
         </View>
         {selectedSlot?.endsAfterClosing ? (
           <View style={styles.note}>
-            <Ionicons name="alert-circle-outline" size={18} color={Colors.secondary} />
+            <Ionicons name="alert-circle-outline" size={18} color={ui.c.goldOnCard} />
             <Text style={styles.noteText}>This slot is at the end of the barber's working day. The barber may decline this request.</Text>
           </View>
         ) : null}
@@ -746,24 +327,24 @@ const BookingReviewScreen = ({ navigation, route }) => {
 
       {/* Bottom confirmation bar */}
       <View style={styles.bottomBar}>
-        <View>
+        <View style={{ flexShrink: 1 }}>
           <Text style={styles.bottomLabel}>{quote ? 'TOTAL AFTER POINTS' : 'TOTAL AMOUNT'}</Text>
           <Text style={styles.bottomPrice}>
             Rs. {formatAmount(display ? display.totalAmount : totalAmount)}
           </Text>
         </View>
 
-        <Pressable
-          style={[
+        <Pressable accessibilityRole="button"
+          style={touch([
             styles.confirmButton,
             confirmDisabled && styles.disabledButton,
-          ]}
+          ])}
           disabled={confirmDisabled}
-          onPress={submitted ? navigateToBookings : offPeak ? () => setPayOpen(true) : handleConfirmBooking}
+          onPress={confirm}
         >
           {isSubmitting ? (
             <ActivityIndicator
-              color={Colors.white}
+              color={ui.c.onAction}
               size="small"
             />
           ) : (
@@ -775,7 +356,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="arrow-forward"
                 size={17}
-                color={Colors.white}
+                color={ui.c.onAction}
               />
             </>
           )}
@@ -787,15 +368,12 @@ const BookingReviewScreen = ({ navigation, route }) => {
           visible={payOpen}
           amount={display?.depositAmount}
           busy={isSubmitting}
-          onClose={() => setPayOpen(false)}
-          onPay={() => { setPayOpen(false); handleConfirmBooking(); }}
+          onClose={closeDeposit}
+          onPay={payDeposit}
         />
       )}
 
-      {queue && <QueueStatus token={token} entry={queue} onRebook={() => setQueue(null)} close={() => {
-        setQueue(null);
-        navigateToBookings();
-      }} />}
+      {queue && <QueueStatus token={token} entry={queue} onRebook={rebook} close={closeQueue} />}
       {/* Booking success modal */}
       <Modal
         visible={successModalVisible}
@@ -805,12 +383,12 @@ const BookingReviewScreen = ({ navigation, route }) => {
         onRequestClose={() => {}}
       >
         <View style={styles.modalOverlay}>
-          <View style={styles.successModal}>
+          <ScrollView style={styles.successModal} contentContainerStyle={{ alignItems: "center" }}>
             <View style={styles.successIconContainer}>
               <Ionicons
                 name="checkmark"
                 size={34}
-                color={Colors.white}
+                color={ui.c.onAction}
               />
             </View>
 
@@ -819,7 +397,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
             </Text>
 
             <Text style={styles.successTitle}>
-              You're one step{'\n'}closer to looking sharp.
+              {bookingConfirmation?.status === 'CONFIRMED' ? 'Booking confirmed' : 'Request sent'}
             </Text>
 
             <Text style={styles.successDescription}>
@@ -861,7 +439,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="time-outline"
                 size={18}
-                color={Colors.secondary}
+                color={ui.c.goldOnCard}
               />
 
               <Text style={styles.acceptanceText}>
@@ -877,7 +455,7 @@ const BookingReviewScreen = ({ navigation, route }) => {
             </View>
 
             <Pressable
-              style={styles.modalButton}
+              style={touch(styles.modalButton)}
               onPress={navigateToBookings}
             >
               <Text style={styles.modalButtonText}>
@@ -887,14 +465,11 @@ const BookingReviewScreen = ({ navigation, route }) => {
               <Ionicons
                 name="arrow-forward"
                 size={18}
-                color={Colors.white}
+                color={ui.c.onAction}
               />
             </Pressable>
 
-            <Text style={styles.modalFooter}>
-              THANK YOU FOR CHOOSING TRIMLY
-            </Text>
-          </View>
+            </ScrollView>
         </View>
       </Modal>
     </View>
@@ -902,70 +477,20 @@ const BookingReviewScreen = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 55,
-    paddingBottom: 18,
+    ...ui.hero,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+    gap: 8,
   },
-  backButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: Colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 14,
-  },
-  eyebrow: {
-    color: Colors.secondary,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 2,
-  },
-  headerTitle: {
-    color: Colors.primary,
-    fontSize: 23,
-    fontWeight: '700',
-    marginTop: 3,
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 35,
-  },
-  intro: {
-    marginBottom: 23,
-  },
-  introTitle: {
-    fontSize: 28,
-    lineHeight: 35,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-  introSubtitle: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-    marginTop: 8,
-    lineHeight: 20,
-  },
-  card: {
-    backgroundColor: Colors.white,
-    padding: 17,
-    borderRadius: 15,
-    marginBottom: 15,
-  },
-  cardEyebrow: {
-    color: Colors.textSecondary,
-    fontSize: 10,
-    letterSpacing: 1.5,
-    fontWeight: '700',
-    marginBottom: 16,
-  },
+  backButton: ui.iconButton,
+  headerTitle: { ...ui.type.heading, color: ui.c.onChrome, flexShrink: 1 },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 32 },
+  card: { padding: 17, marginBottom: 15, ...ui.card },
+  cardEyebrow: { marginBottom: 16, ...ui.kicker },
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -982,16 +507,8 @@ const styles = StyleSheet.create({
     flex: 1,
     marginLeft: 13,
   },
-  primaryText: {
-    color: Colors.primary,
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  secondaryText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
-  },
+  primaryText: { color: Colors.primary, ...ui.type.subheading },
+  secondaryText: { marginTop: 4, ...ui.muted },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1009,18 +526,8 @@ const styles = StyleSheet.create({
   detailContent: {
     flex: 1,
   },
-  detailLabel: {
-    color: Colors.textSecondary,
-    fontSize: 9,
-    letterSpacing: 1,
-    fontWeight: '700',
-  },
-  detailValue: {
-    color: Colors.primary,
-    fontSize: 13,
-    fontWeight: '600',
-    marginTop: 4,
-  },
+  detailLabel: ui.muted,
+  detailValue: { marginTop: 4, ...ui.label },
   detailDivider: {
     height: 1,
     backgroundColor: Colors.border,
@@ -1037,57 +544,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 14,
   },
-  sectionTitle: {
-    color: Colors.primary,
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  sectionSubtitle: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 4,
-  },
+  sectionTitle: ui.heading,
+  sectionSubtitle: { ...ui.muted, marginVertical: 6 },
   editButton: {
     paddingHorizontal: 15,
     paddingVertical: 8,
     backgroundColor: Colors.surfaceSecondary,
-    borderRadius: 20,
+    ...ui.iconButton,
   },
-  editButtonText: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  serviceCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.white,
-    padding: 15,
-    borderRadius: 12,
-    marginBottom: 9,
-  },
+  editButtonText: ui.label,
+  serviceCard: { flexDirection: 'row', alignItems: 'center', padding: 15, marginBottom: 9, ...ui.card },
   serviceInfo: {
     flex: 1,
   },
-  serviceName: {
-    color: Colors.primary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  serviceDuration: {
-    color: Colors.textSecondary,
-    fontSize: 11,
-    marginTop: 5,
-  },
-  servicePrice: {
-    color: Colors.primary,
-    fontSize: 13,
-    fontWeight: '700',
-    marginRight: 12,
-  },
-  removeButton: {
-    padding: 3,
-  },
+  serviceName: ui.label,
+  serviceDuration: { marginTop: 5, ...ui.muted },
+  servicePrice: { marginRight: 12, ...ui.label, maxWidth: "40%" },
+  removeButton: ui.iconButton,
   emptyServices: {
     backgroundColor: Colors.white,
     borderRadius: 12,
@@ -1099,31 +572,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: 12,
   },
-  priceCard: {
-    backgroundColor: Colors.surfaceSecondary,
-    padding: 18,
-    borderRadius: 15,
-  },
-  priceCardTitle: {
-    color: Colors.primary,
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 18,
-  },
+  priceCard: { padding: 18, ...ui.ticket },
+  priceCardTitle: { color: Colors.primary, marginBottom: 18, ...ui.type.subheading },
   priceRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginBottom: 14,
   },
-  priceLabel: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-  },
-  priceValue: {
-    color: Colors.primary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
+  priceLabel: { ...ui.muted, flex: 1 },
+  priceValue: { ...ui.label, maxWidth: "55%", textAlign: "right" },
   priceDivider: {
     height: 1,
     backgroundColor: Colors.border,
@@ -1150,54 +607,29 @@ const styles = StyleSheet.create({
     marginTop: 18,
     marginBottom: 10,
   },
-  noteText: {
-    flex: 1,
-    color: Colors.textSecondary,
-    fontSize: 11,
-    lineHeight: 17,
-    marginLeft: 8,
-  },
+  noteText: { flex: 1, marginLeft: 8, ...ui.muted },
   bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    paddingBottom: 25,
-    backgroundColor: Colors.white,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 12,
+    gap: 8,
+    backgroundColor: ui.c.surface,
     borderTopWidth: 1,
-    borderTopColor: Colors.border,
+    borderColor: ui.c.cardDivider,
   },
-  bottomLabel: {
-    color: Colors.textSecondary,
-    fontSize: 9,
-    letterSpacing: 1,
-    fontWeight: '700',
-  },
-  bottomPrice: {
-    color: Colors.primary,
-    fontSize: 19,
-    fontWeight: '700',
-    marginTop: 3,
-  },
+  bottomLabel: ui.muted,
+  bottomPrice: { ...ui.type.subheading, color: ui.c.onCard },
   confirmButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 19,
-    paddingVertical: 15,
-    borderRadius: 10,
-    gap: 9,
+    ...ui.action,
+    flexDirection: "row",
+    maxWidth: "56%",
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 6,
   },
-  disabledButton: {
-    opacity: 0.4,
-  },
-  confirmButtonText: {
-    color: Colors.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
+  disabledButton: { opacity: 0.48 },
+  confirmButtonText: ui.actionText,
 
   // Success modal
   modalOverlay: {
@@ -1210,12 +642,11 @@ const styles = StyleSheet.create({
   successModal: {
     width: '100%',
     maxWidth: 420,
-    backgroundColor: Colors.background,
-    borderRadius: 22,
     paddingHorizontal: 24,
     paddingTop: 30,
     paddingBottom: 22,
-    alignItems: 'center',
+    ...ui.ticket,
+    maxHeight: "92%",
   },
   successIconContainer: {
     width: 66,
@@ -1226,13 +657,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 22,
   },
-  successEyebrow: {
-    color: Colors.secondary,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 2,
-    marginBottom: 12,
-  },
+  successEyebrow: { marginBottom: 12, ...ui.kicker },
   successTitle: {
     color: Colors.primary,
     fontSize: 25,
@@ -1240,26 +665,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
   },
-  successDescription: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    lineHeight: 19,
-    textAlign: 'center',
-    marginTop: 12,
-    marginBottom: 23,
-  },
+  successDescription: { color: Colors.textSecondary, textAlign: 'center', marginTop: 12, marginBottom: 23, ...ui.type.body },
   confirmationCard: {
     width: '100%',
     backgroundColor: Colors.white,
     borderRadius: 14,
     padding: 17,
   },
-  confirmationLabel: {
-    color: Colors.textSecondary,
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-  },
+  confirmationLabel: ui.muted,
   appointmentCode: {
     color: Colors.primary,
     fontSize: 21,
@@ -1276,15 +689,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
+   flexWrap: "wrap", gap: 6 },
   pendingBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF3DC',
     paddingHorizontal: 11,
     paddingVertical: 7,
     borderRadius: 20,
     gap: 6,
+    backgroundColor: ui.c.warning,
   },
   pendingDot: {
     width: 6,
@@ -1292,12 +705,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: '#C58A28',
   },
-  pendingText: {
-    color: '#95651C',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
+  pendingText: { letterSpacing: 0.5, ...ui.type.caption, color: ui.c.onWarning },
   acceptanceNote: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1305,35 +713,9 @@ const styles = StyleSheet.create({
     marginBottom: 22,
     paddingHorizontal: 4,
   },
-  acceptanceText: {
-    flex: 1,
-    color: Colors.textSecondary,
-    fontSize: 11,
-    lineHeight: 17,
-    marginLeft: 9,
-  },
-  modalButton: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-    borderRadius: 11,
-    paddingVertical: 16,
-    gap: 10,
-  },
-  modalButtonText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  modalFooter: {
-    color: Colors.textSecondary,
-    fontSize: 8,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-    marginTop: 20,
-  },
+  acceptanceText: { flex: 1, marginLeft: 9, ...ui.muted },
+  modalButton: { width: '100%', flexDirection: 'row', paddingVertical: 16, gap: 10, ...ui.action },
+  modalButtonText: ui.actionText,
 });
 
 export default BookingReviewScreen;

@@ -1,7 +1,6 @@
 import React, { createContext, useContext } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 
-import NoSalonScreen from '../../screens/Barber/NoSalonScreen';
 import Colors from '../../constants/Colors';
 
 // gate: 'loading' | 'ready' | 'nosalon'
@@ -13,7 +12,7 @@ export const SalonGateContext = createContext({
 
 // Wraps screens that need a salon (dashboard, bookings, schedule).
 // Profile, inbox, reviews and notifications stay available without one.
-export const withSalonGate = (Screen) => {
+export const withSalonGate = (Screen, NoSalonScreen) => {
   const Gated = (props) => {
     const { gate, checking, recheck } = useContext(SalonGateContext);
 

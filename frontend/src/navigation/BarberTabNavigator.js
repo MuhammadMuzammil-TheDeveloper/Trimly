@@ -3,8 +3,7 @@ import { View } from 'react-native';
 
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import useGlassTabs from './useGlassTabs';
 
 import ChatStackNavigator from './ChatStackNavigator';
 import BarberProfileScreen from '../screens/Barber/BarberProfileScreen';
@@ -27,16 +26,16 @@ import BookingStatusToast from '../components/Barber/BookingStatusToast';
 import LeaveModal from '../components/Barber/LeaveModal';
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
 import BarberEditAboutScreen from '../screens/Barber/BarberEditAboutScreen';
-import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import ServiceInProgressScreen from '../screens/Barber/ServiceInProgressScreen';
+import NoSalonScreen from '../screens/Barber/NoSalonScreen';
 import { SalonGateContext, withSalonGate } from '../components/Barber/SalonGate';
 import useBarberStore from '../store/useBarberStore';
 import { getLanguage, onLanguageChange, t } from '../utils/barberText';
 import { loadLanguage } from '../services/language';
 
 // Screens that need a salon show a "waiting for salon" message instead.
-const GatedDashboard = withSalonGate(BarberDashboardScreen);
-const GatedSchedule = withSalonGate(BarberScheduleScreen);
+const GatedDashboard = withSalonGate(BarberDashboardScreen, NoSalonScreen);
+const GatedSchedule = withSalonGate(BarberScheduleScreen, NoSalonScreen);
 
 const Tab = createBottomTabNavigator();
 const ProfileStack = createNativeStackNavigator();
@@ -53,7 +52,7 @@ const TABS = {
   Inbox: { label: 'Inbox', icon: 'chatbubble' },
 };
 
-const GatedAppointments = withSalonGate(BarberAppointmentsScreen);
+const GatedAppointments = withSalonGate(BarberAppointmentsScreen, NoSalonScreen);
 
 // Profile Stack
 const BarberProfileStackNavigator = () => (
@@ -76,56 +75,17 @@ const BarberAppointmentsStackNavigator = () => (
 
 // Bottom Tab Navigator
 const BarberTabNavigator = () => {
-  const insets = useSafeAreaInsets();
+  const options = useGlassTabs(TABS);
   const unread = useUnreadChats();
   const { request: pendingRequest } = useActiveIncomingRequest();
 
   return (
     <Tab.Navigator
       initialRouteName="Dashboard"
-      screenOptions={({ route }) => {
-        const focusedRoute = getFocusedRouteNameFromRoute(route);
-
-        const hideTabBar =
-          route.name === 'Inbox' &&
-          focusedRoute === 'ChatScreen';
-
-        return {
-          headerShown: false,
-          tabBarActiveTintColor: Colors.accent,
-          tabBarInactiveTintColor: Colors.textMuted,
-
-          tabBarStyle: {
-            display: hideTabBar ? 'none' : 'flex',
-            backgroundColor: Colors.primary,
-            borderTopColor: Colors.borderDark,
-            height: 64 + insets.bottom,
-            paddingTop: 6,
-            paddingBottom: insets.bottom + 6,
-          },
-
-          tabBarLabel: t(TABS[route.name].label),
-          tabBarLabelPosition: 'below-icon',
-          tabBarAllowFontScaling: false,
-          tabBarLabelStyle: {
-            fontSize: 11,
-            lineHeight: 15,
-            fontWeight: '600',
-          },
-
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={
-                focused
-                  ? TABS[route.name].icon
-                  : `${TABS[route.name].icon}-outline`
-              }
-              size={22}
-              color={color}
-            />
-          ),
-        };
-      }}
+      screenOptions={props => ({
+        ...options(props),
+        tabBarLabel: t(TABS[props.route.name].label),
+      })}
     >
       <Tab.Screen
         name="Dashboard"

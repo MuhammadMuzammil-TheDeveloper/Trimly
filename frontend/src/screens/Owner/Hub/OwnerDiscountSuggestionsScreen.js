@@ -1,3 +1,4 @@
+import { ui as theme } from '../../../theme/luxury';
 import React, { useCallback, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +9,7 @@ import { Button, Field, Panel, State, ui, useAction, useResource } from '../../.
 import useSalonForm from '../../../hooks/useSalonForm';
 import SalonPicker from '../SalonPicker';
 import ownerService from '../../../services/ownerService';
+import { scopeNow, sameScope } from '../../../store/ownerScope';
 import useAuthStore from '../../../store/useAuthStore';
 import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonStore';
 import { accountOf, idOf } from '../../../utils/bookingUtils';
@@ -23,13 +25,6 @@ const LIMITS = 'The discount applies to the chosen services on this day only, in
 // Off until the rollout is switched on. Suggestions and Ignore stay available.
 const canApply = () => supports('discountApplication');
 const PAUSED = 'Applying discounts is switched off for now. You can still review quiet days and ignore suggestions.';
-
-// The salon and account a decision was started for must still be current when it returns.
-const scopeNow = () => ({
-  branchId: activeSalonId(useOwnerSalonStore.getState()),
-  account: accountOf(useAuthStore.getState()),
-});
-const sameScope = (a, b) => !!a.branchId && a.branchId === b.branchId && a.account === b.account;
 
 async function allServices(token, branchId) {
   const rows = [];
@@ -105,7 +100,7 @@ export default function OwnerDiscountSuggestionsScreen({ navigation }) {
         <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={10} onPress={() => navigation.goBack()}>
           <Ionicons name="chevron-back" size={24} color={Colors.textLight} />
         </Pressable>
-        <Text style={[ui.heading, styles.title]} numberOfLines={1}>Quiet days ahead</Text>
+        <Text style={[ui.barTitle, styles.title]} numberOfLines={1}>Quiet days ahead</Text>
         <View style={styles.side} />
       </View>
 
@@ -368,7 +363,7 @@ export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, on
       {create && (
         <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: everything, disabled: save.busy }}
           disabled={save.busy} onPress={() => setEverything(!everything)} style={styles.serviceRow}>
-          <Ionicons name={everything ? 'checkbox' : 'square-outline'} size={22} color={everything ? Colors.accent : Colors.textMuted} />
+          <Ionicons name={everything ? 'checkbox' : 'square-outline'} size={22} color={everything ? theme.c.goldOnCard : Colors.textSecondary} />
           <View style={styles.serviceText}><Text style={ui.text}>All services of this salon</Text></View>
         </Pressable>
       )}
@@ -380,7 +375,7 @@ export function ApplyDiscount({ suggestion, scope, token, onClose, onApplied, on
           return (
             <Pressable key={row._id} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: save.busy }}
               disabled={save.busy || (create && everything)} onPress={() => toggle(row._id)} style={styles.serviceRow}>
-              <Ionicons name={on ? 'checkbox' : 'square-outline'} size={22} color={on ? Colors.accent : Colors.textMuted} />
+              <Ionicons name={on ? 'checkbox' : 'square-outline'} size={22} color={on ? theme.c.goldOnCard : Colors.textSecondary} />
               <View style={styles.serviceText}>
                 <Text style={ui.text} numberOfLines={2}>{row.name}</Text>
                 <Text style={ui.muted}>
@@ -407,8 +402,8 @@ const styles = StyleSheet.create({
   notice: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   decided: { opacity: 0.72 },
   cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
-  status: { color: '#C3B8AB', fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'right' },
-  statusPending: { color: Colors.accent },
+  status: { color: Colors.textSecondary, fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'right' },
+  statusPending: { color: theme.c.goldOnCard },
   track: { height: 10, borderRadius: 5, backgroundColor: Colors.surfaceDarkSecondary, overflow: 'visible', marginVertical: 4 },
   fill: { height: 10, borderRadius: 5, backgroundColor: Colors.secondary },
   mark: { position: 'absolute', top: -3, width: 2, height: 16, marginLeft: -1, backgroundColor: Colors.textLight },
@@ -420,5 +415,5 @@ const styles = StyleSheet.create({
   list: { gap: 10, marginTop: 8 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: Colors.surfaceDarkSecondary },
-  chipOn: { borderColor: Colors.accent },
+  chipOn: { backgroundColor: Colors.surfaceSecondary, borderColor: theme.c.goldOnCard },
 });

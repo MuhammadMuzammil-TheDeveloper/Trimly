@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { ui } from '../../theme/luxury';
+import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, StatusBar, RefreshControl, ActivityIndicator, Switch } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -6,29 +7,20 @@ import TodayAppointmentCard from '../../components/Barber/TodayAppointmentCard';
 import BarberHeader from '../../components/Barber/BarberHeader';
 import BarberMenu from '../../components/Barber/BarberMenu';
 import StatusChip from '../../components/Barber/StatusChip';
-import { karachiTime } from '../../utils/bookingUtils';
-import { serverNow } from '../../utils/serverClock';
+import useBarberDashboard from '../../hooks/useBarberDashboard';
+import { slotKind } from '../../utils/barberSchedule';
 import BreakModal from '../../components/Barber/BreakModal';
 import RiskBadge from '../../components/Barber/RiskBadge';
 import { riskView } from '../../utils/noShowRisk';
+import { rupees as formatMoney } from '../../utils/formatMoney';
+import { Feedback, readState } from '../../components/ui/Feedback';
 import Colors from '../../constants/Colors';
-import useAuthStore from '../../store/useAuthStore';
-import useBarberStore from '../../store/useBarberStore';
 import { t } from '../../utils/barberText';
 
 const SLOT = {
   AVAILABLE: { bg: '#1F4D36', label: 'Free' },
   BOOKED: { bg: '#6E2B2B', label: 'Booked' },
   OTHER: { bg: '#4A4A4A', label: 'Unavailable' },
-};
-
-// Booking statuses that mean a customer has taken the slot
-const TAKEN = ['BOOKED', 'PENDING', 'PENDING_BARBER_APPROVAL', 'ACCEPTED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED', 'HELD', 'RESERVED'];
-
-const getSlotStyle = (slot) => {
-  const status = String(slot.status).toUpperCase();
-  if (TAKEN.includes(status) || slot.bookingId || slot.booking) return SLOT.BOOKED;
-  return SLOT[status] || SLOT.OTHER;
 };
 
 const getGreeting = () => {
@@ -38,7 +30,6 @@ const getGreeting = () => {
   return t('Good evening');
 };
 
-const formatMoney = (n) => `Rs ${Number(n || 0).toLocaleString('en-PK')}`;
 
 const SectionHeader = ({ title, action }) => (
   <View style={styles.sectionHeader}>
@@ -48,59 +39,15 @@ const SectionHeader = ({ title, action }) => (
 );
 
 export default function BarberDashboardScreen({ navigation }) {
-  const { user } = useAuthStore();
   const {
-    appointments, dashboardLoading, dashboardError, dashboardLoaded, fetchDashboard, setAvailable,
-    dailyTimeline, timelineLoading, timelineError, fetchDailyTimeline, activeBreak, fetchActiveBreak,
-    incomingBookingRequest: request, clearIncomingBookingRequest, barberProfile, fetchMyProfile,
-  } = useBarberStore();
-
-  const [refreshing, setRefreshing] = useState(false);
-  const [now, setNow] = useState(serverNow());
+    user, sorted, dashboardLoading, dashboardError, unknown, fetchDashboard, refreshing,
+    onRefresh, dailyTimeline, timelineLoading, timelineError, fetchDailyTimeline,
+    activeBreak, onBreak, canBreak, barberProfile, request, left, reviewRequest, openAppointment,
+  } = useBarberDashboard(navigation);
+  const blocking = dashboardLoading && !refreshing;
+  const state = readState({ loading: blocking, error: dashboardError, keepData: !unknown && !blocking });
   const [breakVisible, setBreakVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
-
-  useEffect(() => {
-    if (!request?.holdExpiresAt) return;
-    setNow(serverNow());
-    const timer = setInterval(() => setNow(serverNow()), 1000);
-    return () => clearInterval(timer);
-  }, [request?.holdExpiresAt]);
-
-  useEffect(() => {
-    setAvailable(user?.barberProfile?.isAvailable);
-    fetchDashboard();
-    fetchDailyTimeline();
-    fetchActiveBreak();
-  }, [user?.barberProfile?.isAvailable, setAvailable, fetchDashboard, fetchDailyTimeline, fetchActiveBreak]);
-
-  // New requests are received globally (useBarberIncomingRequests)
-  // so they also reach the barber on other screens.
-
-  // The availability switch shows what the owner set; it is read with the barber's own profile.
-  useEffect(() => {
-    fetchMyProfile?.();
-  }, [fetchMyProfile]);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-    try {
-      await Promise.all([fetchDashboard(), fetchDailyTimeline(), fetchActiveBreak(), fetchMyProfile?.()]);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const sorted = useMemo(
-    () => [...appointments].sort((a, b) => new Date(a.startTime) - new Date(b.startTime)),
-    [appointments]
-  );
-
-  // A failed first load is not an empty day: the counts are unknown.
-  const unknown = !!dashboardError && !dashboardLoaded;
-
-  const nowHM = karachiTime();
-  const onBreak = activeBreak && activeBreak.startTime <= nowHM && activeBreak.endTime > nowHM;
 
   // Where the barber stands right now, from existing data only: the break and today's timeline.
   const status = (() => {
@@ -113,18 +60,9 @@ export default function BarberDashboardScreen({ navigation }) {
     const hours = dailyTimeline.workingHours;
     return { kind: 'working', text: t('Working {from} to {to}', { from: hours?.start || '--:--', to: hours?.end || '--:--' }) };
   })();
-  const canBreak = !!dailyTimeline?.isWorkingDay || onBreak;
-
-  const reviewRequest = () => {
-    const bookingId = request.bookingId || request._id;
-    if (!bookingId) return;
-    navigation.navigate('BookingRequestDetails', { bookingId });
-    clearIncomingBookingRequest();
-  };
 
   const renderRequest = () => {
     if (!request) return null;
-    const left = Math.max(0, Math.ceil((new Date(request.holdExpiresAt) - now) / 1000)) || 0;
     const time = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     const services = (request.services || []).map((s) => s.name).join(', ');
 
@@ -172,7 +110,7 @@ export default function BarberDashboardScreen({ navigation }) {
         <>
           <View style={styles.slots}>
             {slots.map((slot, i) => {
-              const s = getSlotStyle(slot);
+              const s = SLOT[slotKind(slot)];
               // Only a real booking the customer has not reached yet carries a risk badge.
               // That row is full width so the badge can be read and tapped.
               const risky = !!slot.bookingId && !!riskView(slot, slot.status);
@@ -238,7 +176,7 @@ export default function BarberDashboardScreen({ navigation }) {
         </Text>
         {!unknown && (
           <Text style={styles.count}>
-            {t(appointments.length === 1 ? '{n} appointment today' : '{n} appointments today', { n: appointments.length })}
+            {t(sorted.length === 1 ? '{n} appointment today' : '{n} appointments today', { n: sorted.length })}
           </Text>
         )}
 
@@ -268,21 +206,18 @@ export default function BarberDashboardScreen({ navigation }) {
 
         {renderRequest()}
 
-        {dashboardLoading && !refreshing ? (
-          <ActivityIndicator color={Colors.secondary} style={{ marginVertical: 60 }} />
-        ) : unknown ? (
-          <View style={[styles.card, styles.center, styles.spaced]}>
-            <MaterialCommunityIcons name="cloud-alert" size={28} color={Colors.error} />
-            <Text style={styles.cardTitle}>{t("Today's appointments could not be loaded")}</Text>
-            <Text style={[styles.muted, styles.centerText]}>{dashboardError}</Text>
-            <TouchableOpacity style={styles.retry} activeOpacity={0.85} onPress={() => fetchDashboard()}
-              accessibilityRole="button">
-              <Text style={styles.retryText}>{t('Try again')}</Text>
-            </TouchableOpacity>
-          </View>
+        {state === 'loading' ? (
+          <Feedback state="loading" color={Colors.secondary} styles={{ container: { marginVertical: 60 } }} />
+        ) : state === 'error' ? (
+          <Feedback state="error" message={dashboardError} action={t('Try again')}
+            title={t("Today's appointments could not be loaded")}
+            icon={<MaterialCommunityIcons name="cloud-alert" size={28} color={Colors.error} />}
+            onAction={fetchDashboard}
+            styles={{ container: [styles.card, styles.center, styles.spaced], title: styles.cardTitle,
+              message: [styles.muted, styles.centerText], button: styles.retry, label: styles.retryText }} />
         ) : (
           <>
-            {!!dashboardError && (
+            {state === 'stale' && (
               <TouchableOpacity style={styles.stale} onPress={() => fetchDashboard()} accessibilityRole="button"
                 accessibilityLabel={`Not refreshed: ${dashboardError}. Try again`}>
                 <Text style={styles.error}>{t('Not refreshed: {error}', { error: dashboardError })}</Text>
@@ -296,9 +231,7 @@ export default function BarberDashboardScreen({ navigation }) {
                 <TodayAppointmentCard
                   key={a._id || a.id}
                   appointment={a}
-                  onPress={() => navigation.navigate('Appointments', {
-                    screen: 'AppointmentDetails', initial: false, params: { appointmentId: a._id || a.id },
-                  })}
+                  onPress={() => openAppointment(a)}
                 />
               ))
             ) : (
@@ -322,7 +255,7 @@ export default function BarberDashboardScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.primary },
-  scroll: { flex: 1, backgroundColor: Colors.background },
+  scroll: { flex: 1, ...ui.canvas },
   content: { padding: 18, paddingBottom: 40 },
 
   greeting: { color: Colors.text, fontSize: 26, fontWeight: '700', fontFamily: 'serif', marginTop: 2 },
@@ -336,25 +269,19 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   spaced: { marginTop: 22 },
 
-  availability: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, padding: 14, borderRadius: 16,
-    backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border,
-  },
+  availability: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, padding: 14, ...ui.ticket },
   availabilityText: { flex: 1 },
   availabilityTitle: { color: Colors.text, fontSize: 15, fontWeight: '700', marginBottom: 2 },
 
   statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 16 },
-  breakButton: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16,
-    borderRadius: 22, backgroundColor: Colors.primary,
-  },
+  breakButton: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, ...ui.action },
   breakButtonText: { color: Colors.accent, fontSize: 13, fontWeight: '800' },
 
-  retry: { minHeight: 44, minWidth: 120, marginTop: 12, paddingHorizontal: 20, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },
+  retry: { minWidth: 120, marginTop: 12, paddingHorizontal: 20, ...ui.action },
   retryText: { color: Colors.accent, fontSize: 14, fontWeight: '800' },
   stale: { marginTop: 16, minHeight: 44, paddingVertical: 4, justifyContent: 'center' },
 
-  card: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 18, padding: 16 },
+  card: { borderWidth: 1, borderColor: Colors.border, padding: 16, ...ui.card },
   cardTitle: { color: Colors.text, fontSize: 16, fontWeight: '700', marginBottom: 3 },
   cardBody: { marginTop: 14 },
   legend: { flexDirection: 'row', gap: 16, marginTop: 14 },
@@ -364,14 +291,20 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 26, marginBottom: 12 },
   sectionTitle: { color: Colors.text, fontSize: 18, fontWeight: '700', fontFamily: 'serif' },
 
-  request: { backgroundColor: Colors.primary, borderRadius: 16, padding: 16, marginTop: 18 },
+  request: { borderRadius: 16, padding: 16, marginTop: 18, ...ui.glass },
   requestTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
   requestName: { flex: 1, color: Colors.white, fontSize: 18, fontWeight: '700', marginRight: 10 },
   requestTimer: { color: Colors.accent, fontSize: 18, fontWeight: '700', fontVariant: ['tabular-nums'] },
   requestText: { color: Colors.white, opacity: 0.75, fontSize: 13, marginTop: 3 },
   requestBottom: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 },
   requestAmount: { color: Colors.white, fontSize: 17, fontWeight: '700' },
-  requestButton: { backgroundColor: Colors.accent, borderRadius: 10, minHeight: 44, paddingHorizontal: 18, justifyContent: 'center' },
+  requestButton: {
+    backgroundColor: Colors.accent,
+    paddingHorizontal: 18,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
+  },
   requestButtonText: { color: Colors.primary, fontSize: 13, fontWeight: '800' },
 
   slots: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3 },

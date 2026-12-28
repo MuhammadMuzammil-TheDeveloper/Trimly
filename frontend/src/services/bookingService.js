@@ -1,11 +1,5 @@
-
+import getAuthConfig from './authConfig';
 import api from './api';
-
-const getAuthConfig = (token) => ({
-  headers: {
-    Authorization: `Bearer ${token}`,
-  },
-});
 
 // Normalize a single service ID or an array into an array.
 // Booking data counts only when the server says the read succeeded.

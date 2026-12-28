@@ -1,30 +1,30 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Linking, Pressable, ScrollView, StyleSheet, Text,
-  TextInput, View,
+  ActivityIndicator, Alert, BackHandler, FlatList, Keyboard, Linking, Pressable, ScrollView, StatusBar, Text, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as MapLibreGL from '@maplibre/maplibre-react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScreenHeader } from '../../../components/ui/Surfaces';
+import { SearchField } from '../../../components/ui/Controls';
+import useMapStyle from '../../../hooks/useMapStyle';
+import useExploreLayout from '../../../hooks/useExploreLayout';
 
-import Colors from '../../../constants/Colors';
+import { useTheme, useThemedStyles } from '../../../theme/useTheme';
 import useRecommendations from '../../../hooks/useRecommendations';
 import useSalonDiscovery, { NEARBY_KM, readPosition } from '../../../hooks/useSalonDiscovery';
 import useSalonPhotos from '../../../hooks/useSalonPhotos';
 import useFavorites from '../../../hooks/useFavorites';
+import useMotionEnabled from '../../../hooks/useMotionEnabled';
 import MapSheet from '../../../components/Customer/MapSheet';
 import RecommendationsPanel from '../../../components/Customer/RecommendationsPanel';
 import SalonMarker from '../../../components/Customer/SalonMarker';
-import SalonPreview from '../../../components/Customer/SalonPreview';
-import SalonRow, { CLOSED } from '../../../components/Customer/SalonRow';
+import SalonPreview, { PreviewPhotos } from '../../../components/Customer/SalonPreview';
+import SalonRow from '../../../components/Customer/SalonRow';
 import { boundsOf, clampZoom, distanceLabel, groupSalons, isOnePlace, salonCoordinates } from '../../../utils/salonMap';
 
-const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
-const MAP_WAIT = 15000;
 const KARACHI = [67.0011, 24.8607];
 const START_ZOOM = 12;
-const MARKER_HEIGHT = 60;
 
 const FILTERS = [
   { mode: 'nearby', label: 'Nearby', icon: 'navigate-outline' },
@@ -34,26 +34,26 @@ const FILTERS = [
 
 const salonCount = count => `${count} ${count === 1 ? 'salon' : 'salons'}`;
 
-// The map style without its text layers, whose fonts the style server does not provide.
-async function fetchMapStyle(signal) {
-  const response = await fetch(MAP_STYLE_URL, { signal });
-  if (!response.ok) throw new Error('Map style unavailable');
-  const style = await response.json();
-  return { ...style, layers: style.layers.filter(layer => layer.type !== 'symbol') };
-}
-
-function RoundButton({ icon, label, onPress, color = Colors.primary, busy = false, style }) {
+function RoundButton({ icon, label, onPress, color, busy = false, style }) {
+  const styles = useThemedStyles(makeStyles);
+  const { colors } = useTheme();
   return (
-    <Pressable style={[styles.round, style]} onPress={onPress} disabled={busy} hitSlop={4}
+    <Pressable style={({ pressed }) => [styles.round, style, pressed && styles.pressed]} onPress={onPress} disabled={busy} hitSlop={4}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ busy }}>
-      {busy ? <ActivityIndicator size="small" color={Colors.secondary} /> : <Ionicons name={icon} size={21} color={color} />}
+      {busy ? <ActivityIndicator size="small" color={color || colors.onCard} /> : <Ionicons name={icon} size={21} color={color || colors.onCard} />}
     </Pressable>
   );
 }
 
 const ExploreScreen = ({ navigation }) => {
   const focused = useIsFocused();
-  const insets = useSafeAreaInsets();
+  const { colors, map, motion, minTouchSize } = useTheme();
+  const animate = useMotionEnabled();
+  // A location request may finish after the user changes their motion preference.
+  const allowMotion = useRef(animate);
+  allowMotion.current = animate;
+  const duration = ms => allowMotion.current ? ms : 0;
+  const styles = useThemedStyles(makeStyles);
 
   // P4-36: loads on focus, separately from salon discovery, so a failure never blocks the map.
   const recommendations = useRecommendations(focused);
@@ -89,56 +89,14 @@ const ExploreScreen = ({ navigation }) => {
   }, [focused, cancelLocation]);
   const inputRef = useRef(null);
   const typing = useRef(false);
-  const [mapStyle, setMapStyle] = useState(null);
-  const [mapFailed, setMapFailed] = useState(false);
-  const [mapReady, setMapReady] = useState(false);
-  const [mapTry, setMapTry] = useState(0);
+  const { tiles, failed: mapFailed, ready: mapReady, retry: reloadMap,
+    attempt: mapTry, onReady, onFailure } = useMapStyle(true, map);
   const [view, setView] = useState({ zoom: START_ZOOM, bounds: null });
   const zoomTarget = useRef(null);
   const [locating, setLocating] = useState(false);
 
-  const [size, setSize] = useState({ screen: 0, top: 130, heading: 76, preview: 190 });
-  const measure = (name, ignore) => event => {
-    const height = Math.round(event.nativeEvent.layout.height);
-    // The keyboard shrinks the screen for a moment; the sheet must not jump with it.
-    if (!height || ignore?.()) return;
-    setSize(previous => (Math.abs(previous[name] - height) < 2 ? previous : { ...previous, [name]: height }));
-  };
-
-  const screenHeight = size.screen || 600;
-  const sheetMax = Math.max(200, screenHeight - size.top - 8);
-  const stops = useMemo(() => {
-    const fit = height => Math.min(sheetMax, height);
-    if (selected) return { collapsed: fit(size.heading), half: fit(size.heading + size.preview) };
-    return { collapsed: fit(size.heading), half: fit(Math.round(screenHeight * 0.5)), full: sheetMax };
-  }, [selected, size.heading, size.preview, screenHeight, sheetMax]);
-  const currentStop = stops[stop] ? stop : 'half';
-
-  // Space the search bar and the sheet take from the map, so nothing is centred behind them.
-  const padding = useCallback((sheet) => {
-    const bottom = sheet + 16;
-    const top = Math.max(0, Math.min(size.top + MARKER_HEIGHT, screenHeight - bottom - 40));
-    return { top, bottom, left: 60, right: 60 };
-  }, [size.top, screenHeight]);
-
-  // ---------- map ----------
-  useEffect(() => {
-    let active = true;
-    const request = new AbortController();
-    const timer = setTimeout(() => request.abort(), MAP_WAIT);
-    setMapFailed(false);
-    fetchMapStyle(request.signal)
-      .then(style => { if (active) setMapStyle(style); })
-      .catch(() => { if (active) setMapFailed(true); })
-      .finally(() => clearTimeout(timer));
-    return () => { active = false; clearTimeout(timer); request.abort(); };
-  }, [mapTry]);
-
-  const reloadMap = () => {
-    setMapStyle(null);
-    setMapReady(false);
-    setMapTry(value => value + 1);
-  };
+  const { measure, size, screenHeight, sheetMax, photoHeight, stops, currentStop, padding } =
+    useExploreLayout(selected, stop);
 
   // A map that failed leaves the list as the way to find a salon.
   useEffect(() => { if (mapFailed) setStop(now => (now === 'collapsed' ? 'half' : now)); }, [mapFailed]);
@@ -153,7 +111,7 @@ const ExploreScreen = ({ navigation }) => {
   const zoomBy = (step) => {
     cancelLocation();
     zoomTarget.current = clampZoom((zoomTarget.current ?? view.zoom) + step);
-    cameraRef.current?.zoomTo(zoomTarget.current, { duration: 250 });
+    cameraRef.current?.zoomTo(zoomTarget.current, { duration: duration(motion.zoom) });
   };
 
   const locate = async () => {
@@ -165,7 +123,7 @@ const ExploreScreen = ({ navigation }) => {
     setLocating(false);
     if (position) {
       setUserLocation(position);
-      cameraRef.current?.easeTo({ center: position, zoom: 14, padding: padding(stops[currentStop]), duration: 600 });
+      cameraRef.current?.easeTo({ center: position, zoom: 14, padding: padding(stops[currentStop]), duration: duration(motion.locate) });
     } else if (reason === 'denied') {
       Alert.alert('Location is off', 'Allow location for Trimly in your phone settings to see where you are.', [
         { text: 'Not now', style: 'cancel' },
@@ -212,7 +170,7 @@ const ExploreScreen = ({ navigation }) => {
     setChoices(group.salons);
     setStop('half');
     const bounds = boundsOf(group.salons.map(salonCoordinates));
-    if (!isOnePlace(bounds)) cameraRef.current?.fitBounds(bounds, { padding: padding(screenHeight * 0.5), duration: 500 });
+    if (!isOnePlace(bounds)) cameraRef.current?.fitBounds(bounds, { padding: padding(screenHeight * 0.5), duration: duration(motion.focus) });
   };
 
   const openDetails = salon => navigation.navigate('SalonDetails', { branchId: salon._id });
@@ -233,7 +191,7 @@ const ExploreScreen = ({ navigation }) => {
   useEffect(() => {
     const center = salonCoordinates(selected);
     if (!mapReady || !center) return;
-    cameraRef.current?.easeTo({ center, zoom: Math.max(zoomNow.current, 15), padding: padding(stops.half), duration: 500 });
+    cameraRef.current?.easeTo({ center, zoom: Math.max(zoomNow.current, 15), padding: padding(stops.half), duration: duration(motion.focus) });
   }, [selectedId, mapReady, stops.half]);
 
   // Shows new results: several are fitted, one is centred. A salon chosen meanwhile keeps the map.
@@ -251,12 +209,12 @@ const ExploreScreen = ({ navigation }) => {
     const bounds = boundsOf(mode === 'nearby' && userLocation && places.length ? [...places, userLocation] : places);
     if (!bounds) {
       if (userLocation && mode === 'nearby') {
-        cameraRef.current?.easeTo({ center: userLocation, zoom: 13, padding: space, duration: 600 });
+        cameraRef.current?.easeTo({ center: userLocation, zoom: 13, padding: space, duration: duration(motion.locate) });
       }
     } else if (isOnePlace(bounds)) {
-      cameraRef.current?.easeTo({ center: places[0], zoom: 15, padding: space, duration: 600 });
+      cameraRef.current?.easeTo({ center: places[0], zoom: 15, padding: space, duration: duration(motion.locate) });
     } else {
-      cameraRef.current?.fitBounds(bounds, { padding: space, duration: 600 });
+      cameraRef.current?.fitBounds(bounds, { padding: space, duration: duration(motion.locate) });
     }
   }, [results, loading, mapReady, size.screen]);
 
@@ -338,20 +296,37 @@ const ExploreScreen = ({ navigation }) => {
   else if (error) summary = 'Could not load salons';
 
   const saved = favourites.has(selectedId);
-  const heading = (
+  const controlBottom = stops[currentStop] + 12;
+  const mapSpace = screenHeight - size.top - controlBottom;
+  const selectedPhotos = selected ? photosOf(selectedId) : [];
+  const gallery = selectedPhotos.length > 0 && photoHeight > 0;
+  const saveButton = selected && (
+    <RoundButton busy={favourites.isBusy(selectedId)} onPress={() => favourites.toggle(selectedId)}
+      icon={saved ? 'heart' : 'heart-outline'} style={gallery && styles.photoControl}
+      color={saved ? (gallery ? colors.favouriteOnPhoto : colors.favourite) : (gallery ? colors.onPhoto : colors.onCard)}
+      label={`${saved ? 'Remove from favourites' : 'Save to favourites'}: ${title}`} />
+  );
+  const closeButton = (
+    <RoundButton icon="close" label={selected && (choices || fromList.current) ? 'Back to the list' : 'Close'}
+      style={gallery && styles.photoControl} color={gallery ? colors.onPhoto : colors.onCard} onPress={stepBack} />
+  );
+  const heading = gallery ? (
+    <View style={styles.gallery}>
+      <PreviewPhotos key={selectedId} name={title} photos={selectedPhotos} height={photoHeight}
+        onOpen={() => openDetails(selected)} />
+      <View pointerEvents="box-none" style={styles.photoActions}>
+        {saveButton}
+        {closeButton}
+      </View>
+    </View>
+  ) : (
     <View style={styles.heading}>
       <View style={styles.flex}>
         <Text style={styles.title} numberOfLines={2} accessibilityRole="header" maxFontSizeMultiplier={1.4}>{title}</Text>
         {!!summary && <Text style={styles.summary} accessibilityLiveRegion="polite">{summary}</Text>}
       </View>
-      {!!selected && (
-        <RoundButton busy={favourites.isBusy(selectedId)} onPress={() => favourites.toggle(selectedId)}
-          icon={saved ? 'heart' : 'heart-outline'} color={saved ? CLOSED : Colors.primary}
-          label={`${saved ? 'Remove from favourites' : 'Save to favourites'}: ${title}`} />
-      )}
-      {selected || choices ? (
-        <RoundButton icon="close" label={selected && (choices || fromList.current) ? 'Back to the list' : 'Close'} onPress={stepBack} />
-      ) : (
+      {saveButton}
+      {selected || choices ? closeButton : (
         <RoundButton icon={stop === 'collapsed' ? 'chevron-up' : 'chevron-down'}
           label={stop === 'collapsed' ? 'Show the list of salons' : 'Hide the list of salons'}
           onPress={() => setStop(stop === 'collapsed' ? 'half' : 'collapsed')} />
@@ -369,7 +344,7 @@ const ExploreScreen = ({ navigation }) => {
   );
 
   let empty = message(`Nothing matches “${query}”. Try a shorter name or another area.`, 'Clear the search', clearSearch);
-  if (loading) empty = <ActivityIndicator style={styles.message} color={Colors.secondary} />;
+  if (loading) empty = <ActivityIndicator style={styles.message} color={colors.goldOnCard} />;
   else if (error) empty = message(error, 'Try again', discovery.retry);
   else if (mode === 'nearby') {
     empty = message(`No salon has joined Trimly within ${NEARBY_KM} km of you yet.`, 'Show all salons', () => find('all'));
@@ -380,12 +355,12 @@ const ExploreScreen = ({ navigation }) => {
       {!!notice && <Text style={styles.notice}>{notice}</Text>}
       {!!recommendations.view && (
         <Pressable style={styles.forYou} accessibilityRole="button" onPress={() => setRecommendationsOpen(true)}>
-          <Ionicons name="star-outline" size={19} color={Colors.secondary} />
+          <Ionicons name="star-outline" size={19} color={colors.goldOnCard} />
           <View style={styles.flex}>
             <Text style={styles.forYouTitle} numberOfLines={1}>{recommendations.view.title}</Text>
-            <Text style={styles.forYouText} numberOfLines={2}>Barbers, services and salons picked from ratings and bookings</Text>
+            <Text style={styles.forYouText} numberOfLines={2}>Based on ratings and bookings</Text>
           </View>
-          <Ionicons name="chevron-forward" size={17} color={Colors.textSecondary} />
+          <Ionicons name="chevron-forward" size={17} color={colors.onCardMuted} />
         </Pressable>
       )}
     </View>
@@ -403,18 +378,19 @@ const ExploreScreen = ({ navigation }) => {
 
   return (
     <View style={styles.screen} testID="explore" onLayout={measure('screen', () => typing.current)}>
-      {!!mapStyle && !mapFailed && (
-        <MapLibreGL.Map key={mapTry} style={styles.map} mapStyle={mapStyle} logo={false} attribution
+      {focused && <StatusBar barStyle="light-content" backgroundColor={colors.chrome} />}
+      {!!tiles && !mapFailed && (
+        <MapLibreGL.Map key={mapTry} style={styles.map} mapStyle={tiles} logo={false} attribution
           attributionPosition={{ top: size.top + 8, left: 8 }} compass={false} touchRotate={false} touchPitch={false}
           onPress={() => { Keyboard.dismiss(); dismiss(); }} onRegionDidChange={onRegion}
-          onDidFinishLoadingStyle={() => setMapReady(true)} onDidFinishLoadingMap={() => setMapReady(true)}
-          onDidFailLoadingMap={() => { if (!mapReady) setMapFailed(true); }}>
+          onDidFinishLoadingStyle={onReady} onDidFinishLoadingMap={onReady}
+          onDidFailLoadingMap={onFailure}>
           <MapLibreGL.Camera ref={cameraRef} initialViewState={{ center: KARACHI, zoom: START_ZOOM }} />
           {!!userLocation && (
             <MapLibreGL.GeoJSONSource id="userLocation" data={{ type: 'Feature', properties: {},
               geometry: { type: 'Point', coordinates: userLocation } }}>
-              <MapLibreGL.Layer id="userLocationCircle" type="circle" paint={{ 'circle-radius': 8, 'circle-color': '#2583E9',
-                'circle-stroke-width': 3, 'circle-stroke-color': '#FFFFFF' }} />
+              <MapLibreGL.Layer id="userLocationCircle" type="circle" paint={{ 'circle-radius': 8, 'circle-color': colors.location,
+                'circle-stroke-width': 3, 'circle-stroke-color': colors.onPhoto }} />
             </MapLibreGL.GeoJSONSource>
           )}
           {groups.map(group => marker(group, false))}
@@ -424,11 +400,11 @@ const ExploreScreen = ({ navigation }) => {
 
       {!mapFailed && !mapReady && (
         <View style={[styles.mapState, { top: size.top }]} pointerEvents="none">
-          <ActivityIndicator color={Colors.secondary} />
+          <ActivityIndicator color={colors.text} />
         </View>
       )}
       {mapFailed && (
-        <View style={[styles.mapState, { top: size.top }]}>
+        <View style={[styles.mapState, styles.mapError, { top: size.top }]}>
           <Text style={styles.messageText}>The map could not be loaded. You can still use the list below.</Text>
           <Pressable style={styles.messageButton} onPress={reloadMap} accessibilityRole="button" accessibilityLabel="Reload the map">
             <Text style={styles.messageButtonText}>Reload the map</Text>
@@ -436,21 +412,22 @@ const ExploreScreen = ({ navigation }) => {
         </View>
       )}
 
-      {/* The controls sit above the closed sheet and go under it when it opens. */}
-      {!mapFailed && (
-        <View style={[styles.controls, { bottom: stops.collapsed + 16 }]}>
-          <RoundButton icon="add" label="Zoom in" onPress={() => zoomBy(1)} />
-          <RoundButton icon="remove" label="Zoom out" onPress={() => zoomBy(-1)} />
-          <RoundButton icon="locate-outline" label="Show my location" onPress={locate} busy={locating} />
+      {/* Keep the controls together above the sheet, including on short screens. */}
+      {!mapFailed && mapSpace >= minTouchSize + 8 && (
+        <View style={[styles.controls, mapSpace < minTouchSize * 3 + 8 && styles.compactControls,
+          { bottom: controlBottom }]}>
+          <RoundButton style={styles.headerAction} color={colors.onChrome} icon="add" label="Zoom in" onPress={() => zoomBy(1)} />
+          <RoundButton style={styles.headerAction} color={colors.onChrome} icon="remove" label="Zoom out" onPress={() => zoomBy(-1)} />
+          <RoundButton style={styles.headerAction} color={colors.onChrome} icon="locate-outline" label="Show my location" onPress={locate} busy={locating} />
         </View>
       )}
 
-      <MapSheet max={sheetMax} stops={stops} stop={currentStop} heading={heading} onHeading={measure('heading')}
+      <MapSheet animate={animate} max={sheetMax} stops={stops} stop={currentStop} heading={heading} onHeading={measure('heading')}
         onStop={next => { if (next === 'collapsed' && (selected || choices)) dismiss(); else setStop(next); }}>
         {selected ? (
           <ScrollView showsVerticalScrollIndicator={false}>
             <View onLayout={measure('preview')}>
-              <SalonPreview salon={selected} photos={photosOf(selectedId)} distance={distanceLabel(userLocation, selected)}
+              <SalonPreview gallery={gallery} salon={selected} photos={selectedPhotos} distance={distanceLabel(userLocation, selected)}
                 onOpen={() => openDetails(selected)} />
             </View>
           </ScrollView>
@@ -465,39 +442,35 @@ const ExploreScreen = ({ navigation }) => {
         )}
       </MapSheet>
 
-      <View style={[styles.top, { paddingTop: insets.top + 10 }]} pointerEvents="box-none" onLayout={measure('top')}>
-        <View style={styles.searchLine}>
-          <View style={styles.search}>
-            <Pressable style={styles.searchIcon} onPress={() => submit(entering)} accessibilityRole="button" accessibilityLabel="Search">
-              <Ionicons name="search" size={20} color={Colors.primary} />
-            </Pressable>
-            <TextInput ref={inputRef} style={styles.input} value={text} onChangeText={value => { cancelLocation(); setText(value); }} maxLength={80}
-              placeholder={entering === 'area' ? 'Type an area, like Gulshan' : 'Salon, area or street'} placeholderTextColor={Colors.textSecondary} returnKeyType="search"
-              accessibilityLabel="Search salons by name, area or street" autoCorrect={false} maxFontSizeMultiplier={1.3}
-              onFocus={() => { typing.current = true; }} onBlur={() => { typing.current = false; }}
-              onSubmitEditing={() => submit(entering)} />
-            {(text.length > 0 || mode === 'search' || mode === 'area') && (
-              <Pressable style={styles.searchIcon} onPress={clearSearch} accessibilityRole="button" accessibilityLabel="Clear search">
-                <Ionicons name="close" size={20} color={Colors.textSecondary} />
-              </Pressable>
-            )}
+      <View style={styles.top} pointerEvents="box-none" onLayout={measure('top')}>
+        <ScreenHeader title="Explore" actions={
+          <View style={styles.actions}>
+            <RoundButton icon="heart-outline" label="Your favourites" style={styles.headerAction}
+              color={colors.onChrome} onPress={() => navigation.navigate('Favorites')} />
+            <RoundButton icon="notifications-outline" label="Notifications" style={styles.headerAction}
+              color={colors.onChrome} onPress={() => navigation.navigate('Notifications')} />
           </View>
-          <RoundButton icon="heart-outline" label="Your favourites" style={styles.favourites}
-            onPress={() => navigation.navigate('Favorites')} />
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.filters}>
-          {FILTERS.map(filter => {
-            const on = filter.mode === mode;
-            return (
-              <Pressable key={filter.mode} style={[styles.filter, on && styles.filterOn]} onPress={() => onFilter(filter.mode)}
-                accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 3, bottom: 3 }}>
-                <Ionicons name={filter.icon} size={15} color={on ? Colors.accent : Colors.textSecondary} />
-                <Text style={[styles.filterText, on && styles.filterTextOn]} maxFontSizeMultiplier={1.3}>{filter.label}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        }>
+          <SearchField inputRef={inputRef} value={text} onChangeText={value => { cancelLocation(); setText(value); }}
+            placeholder={entering === 'area' ? 'Type an area, like Gulshan' : 'Search salons or areas'}
+            accessibilityLabel="Search salons by name, area or street" maxLength={80} maxFontSizeMultiplier={1.3}
+            onFocus={() => { typing.current = true; }} onBlur={() => { typing.current = false; }}
+            onSubmitEditing={() => submit(entering)} onSearch={() => submit(entering)}
+            showClear={!!text || mode === 'search' || mode === 'area'} onClear={clearSearch} />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.filters}>
+            {FILTERS.map(filter => {
+              const on = filter.mode === (entering === 'area' ? 'area' : mode);
+              return (
+                <Pressable key={filter.mode} style={({ pressed }) => [styles.filter, on && styles.filterOn, pressed && styles.pressed]} onPress={() => onFilter(filter.mode)}
+                  accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 3, bottom: 3 }}>
+                  <Ionicons name={filter.icon} size={15} color={on ? colors.onSelected : colors.onChrome} />
+                  <Text style={[styles.filterText, on && styles.filterTextOn]} maxFontSizeMultiplier={1.3}>{filter.label}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </ScreenHeader>
       </View>
 
       <RecommendationsPanel visible={recommendationsOpen} result={recommendations}
@@ -506,47 +479,46 @@ const ExploreScreen = ({ navigation }) => {
   );
 };
 
-const floating = {
-  elevation: 4, shadowColor: Colors.black, shadowOpacity: 0.12, shadowRadius: 6, shadowOffset: { width: 0, height: 2 },
-};
+function makeStyles({ colors, typography, shadows, radius, minTouchSize }) {
+  return {
+    screen: { flex: 1, backgroundColor: colors.background, overflow: 'hidden' },
+    flex: { flex: 1 },
+    map: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+    top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, elevation: 20 },
+    actions: { flexDirection: 'row' },
+    headerAction: { backgroundColor: 'transparent' },
+    filters: { gap: 8 },
+    filter: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 42, paddingHorizontal: 12,
+      borderRadius: radius.pill, backgroundColor: colors.chrome, borderWidth: 1, borderColor: colors.outline },
+    filterOn: { backgroundColor: colors.selected, borderColor: colors.selected },
+    filterText: { ...typography.caption, fontWeight: '600', color: colors.onChrome },
+    filterTextOn: { color: colors.onSelected },
+    gallery: { marginHorizontal: 12, marginBottom: 8 },
+    photoActions: { position: 'absolute', top: 6, left: 6, right: 6, flexDirection: 'row', justifyContent: 'space-between' },
+    photoControl: { backgroundColor: colors.photoShade },
+    pressed: { opacity: 0.75 },
+    round: { width: minTouchSize, height: minTouchSize, borderRadius: radius.pill,
+      alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card },
+    compactControls: { flexDirection: 'row' },
+    controls: { position: 'absolute', right: 12, borderRadius: radius.pill,
+      backgroundColor: colors.chrome, borderWidth: 1, borderColor: colors.outline, ...shadows.card },
+    mapState: { position: 'absolute', left: 16, right: 16, padding: 12, alignItems: 'center', gap: 8 },
+    mapError: { marginTop: 8, backgroundColor: colors.card, borderRadius: radius.md },
+    heading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 20, paddingRight: 14, paddingBottom: 10 },
+    title: { ...typography.heading, color: colors.onCard },
+    summary: { marginTop: 1, ...typography.caption, color: colors.onCardMuted },
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#EAE6DF', overflow: 'hidden' },
-  flex: { flex: 1 },
-  map: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+    forYou: { borderWidth: 1, borderColor: colors.cardDivider, flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 20, marginTop: 2, marginBottom: 6, padding: 14,
+      borderRadius: 16, backgroundColor: colors.card },
+    forYouTitle: { fontSize: 15, fontWeight: '700', color: colors.onCard },
+    forYouText: { marginTop: 1, fontSize: 13, lineHeight: 18, color: colors.onCardMuted },
+    notice: { marginHorizontal: 20, marginBottom: 8, fontSize: 13, lineHeight: 19, color: colors.onCardMuted },
 
-  // Above the sheet, whose shadow would otherwise lift it over the search bar on Android.
-  top: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 6, zIndex: 20, elevation: 20 },
-  searchLine: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
-  search: { flex: 1, flexDirection: 'row', alignItems: 'center', minHeight: 50, borderRadius: 16, backgroundColor: Colors.surface, ...floating },
-  searchIcon: { width: 46, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-  input: { flex: 1, minHeight: 48, paddingVertical: 8, fontSize: 15, color: Colors.text },
-  filters: { gap: 8, paddingHorizontal: 16, paddingVertical: 9 },
-  filter: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 20,
-    backgroundColor: Colors.surface, ...floating },
-  filterOn: { backgroundColor: Colors.primary },
-  filterText: { fontSize: 14, fontWeight: '600', color: Colors.text },
-  filterTextOn: { color: Colors.textLight },
-
-  round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.background },
-  favourites: { width: 50, height: 50, borderRadius: 16, backgroundColor: Colors.surface, ...floating },
-  controls: { position: 'absolute', right: 16, gap: 8, padding: 4, borderRadius: 28, backgroundColor: Colors.surface, ...floating },
-  mapState: { position: 'absolute', left: 32, right: 32, paddingTop: 40, alignItems: 'center', gap: 12 },
-
-  heading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 20, paddingRight: 14, paddingBottom: 10 },
-  title: { fontSize: 20, lineHeight: 26, fontWeight: '700', color: Colors.text },
-  summary: { marginTop: 1, fontSize: 13, color: Colors.textSecondary },
-
-  forYou: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 20, marginTop: 2, marginBottom: 6, padding: 14,
-    borderRadius: 16, backgroundColor: Colors.background },
-  forYouTitle: { fontSize: 15, fontWeight: '700', color: Colors.text },
-  forYouText: { marginTop: 1, fontSize: 13, lineHeight: 18, color: Colors.textSecondary },
-  notice: { marginHorizontal: 20, marginBottom: 8, fontSize: 13, lineHeight: 19, color: Colors.textSecondary },
-
-  message: { paddingHorizontal: 28, paddingVertical: 22, alignItems: 'center', gap: 12 },
-  messageText: { fontSize: 14, lineHeight: 21, textAlign: 'center', color: Colors.text },
-  messageButton: { minHeight: 46, paddingHorizontal: 20, justifyContent: 'center', borderRadius: 14, backgroundColor: Colors.primary },
-  messageButtonText: { fontSize: 14, fontWeight: '700', color: Colors.accent },
-});
+    message: { paddingHorizontal: 28, paddingVertical: 22, alignItems: 'center', gap: 12 },
+    messageText: { fontSize: 14, lineHeight: 21, textAlign: 'center', color: colors.onCard },
+    messageButton: { minHeight: 46, paddingHorizontal: 20, justifyContent: 'center', borderRadius: 14, backgroundColor: colors.action },
+    messageButtonText: { fontSize: 14, fontWeight: '700', color: colors.onAction },
+  };
+}
 
 export default ExploreScreen;

@@ -1,35 +1,20 @@
-
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ui } from '../../../theme/luxury';
+import React, { useEffect } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  RefreshControl,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+  ActivityIndicator, KeyboardAvoidingView, Modal, Platform, RefreshControl, ScrollView, StatusBar,
+  StyleSheet, Text, TextInput, TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
-import ownerService from '../../../services/ownerService';
 
 import PriceHistory from './PriceHistory';
-import useSalonForm from '../../../hooks/useSalonForm';
 import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonStore';
 import { accountOf } from '../../../utils/bookingUtils';
-import { messageOf } from '../../../utils/responseUtils';
-
-const validAmount = (value, min, max) =>
-  /^\d+$/.test(value.trim()) && Number(value) >= min && Number(value) <= max;
+import { getCategoryName } from '../../../utils/ownerServiceForm';
+import useOwnerServices from '../../../hooks/useOwnerServices';
 
 function SalonPicker({ salonId }) {
   const { salons, loaded, loading, error, load, select } = useOwnerSalonStore();
@@ -68,18 +53,6 @@ function SalonPicker({ salonId }) {
   );
 }
 
-const getCategoryName = (category) => {
-  if (typeof category === 'string') {
-    return category;
-  }
-
-  if (category && typeof category === 'object') {
-    return category.name || 'Uncategorized';
-  }
-
-  return 'Uncategorized';
-};
-
 const formatPrice = (price) => {
   const value = Number(price);
   return Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
@@ -101,273 +74,16 @@ export default function OwnerServicesScreen({ navigation }) {
 }
 
 function ServiceMenu({ account, salonId, navigation }) {
-  const [services, setServices] = useState([]);
-  const [activeCategory, setActiveCategory] = useState(null);
-
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [loadError, setLoadError] = useState('');
-
-  const [modalVisible, setModalVisible] = useState(false);
-  const [serviceName, setServiceName] = useState('');
-  const [servicePrice, setServicePrice] = useState('');
-  const [serviceDuration, setServiceDuration] = useState('');
-  const [serviceCategory, setServiceCategory] = useState('');
-  const [serviceCategories, setCategories] = useState([]);
-  const [categoryError, setCategoryError] = useState('');
-  const [history, setHistory] = useState(null);
-  const generation = useRef(0);
-  const categories = [null, ...new Set(services.map(s => getCategoryName(s.category)))];
-
-  const [formErrors, setFormErrors] = useState({});
-
-  const [editingService, setEditingService] = useState(null);
-  const [editPrice, setEditPrice] = useState('');
-  const [editPriceError, setEditPriceError] = useState('');
-  const [editPriceVisible, setEditPriceVisible] = useState(false);
-  const [updatingPrice, setUpdatingPrice] = useState(false);
-
-  const mounted = useRef(false);
-  const writing = useRef(false);
-  const current = useCallback(() => {
-    const auth = useAuthStore.getState();
-    return mounted.current && !!account && accountOf(auth) === account && !!auth.token &&
-      activeSalonId(useOwnerSalonStore.getState()) === salonId;
-  }, [account, salonId]);
-
-  const fetchServices = useCallback(async (isRefresh = false) => {
-    if (!salonId || !current()) return false;
-    const version = ++generation.current;
-    const latest = () => current() && version === generation.current;
-    setRefreshing(isRefresh);
-    setLoading(!isRefresh);
-    setLoadError('');
-    setCategoryError('');
-
-    try {
-      const token = useAuthStore.getState().token;
-      const [catalog, categoryResult] = await Promise.allSettled([
-        ownerService.getServices(token, salonId),
-        ownerService.getCategories(token, salonId),
-      ]);
-      if (!latest()) return false;
-      const options = categoryResult.status === 'fulfilled' ? categoryResult.value : [];
-      setCategories(options);
-      if (categoryResult.status === 'rejected') {
-        setCategoryError(messageOf(categoryResult.reason, 'Could not load categories.'));
-      }
-      if (catalog.status === 'rejected') throw catalog.reason;
-      const items = [...catalog.value.services];
-      for (let page = 2; page <= catalog.value.totalPages; page++) {
-        const next = await ownerService.getServices(useAuthStore.getState().token, salonId, page);
-        if (!latest()) return false;
-        items.push(...next.services);
-      }
-      setServices([...new Map(items.map(item => [item._id, item])).values()]);
-      setActiveCategory(previous => items.some(s => getCategoryName(s.category) === previous)
-        ? previous : null);
-      return true;
-    } catch (error) {
-      if (latest()) setLoadError(messageOf(error, 'Unable to load services.'));
-      return false;
-    } finally {
-      if (latest()) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, [current, salonId]);
-
-  useEffect(() => {
-    mounted.current = true;
-    fetchServices();
-    return () => {
-      mounted.current = false;
-      generation.current++;
-    };
-  }, [fetchServices]);
-
-  const closeModal = () => {
-    if (submitting) return;
-
-    setModalVisible(false);
-    setServiceName('');
-    setServicePrice('');
-    setServiceDuration('');
-    setServiceCategory('');
-    setFormErrors({});
-  };
-
-  const validateForm = () => {
-    const errors = {};
-    const name = serviceName.trim();
-
-    if (!name) {
-      errors.name = 'Service name is required.';
-    } else if (name.length < 3 || name.length > 100) {
-      errors.name = 'Name must be between 3 and 100 characters.';
-    }
-
-    if (!servicePrice.trim()) {
-      errors.price = 'Price is required.';
-    } else if (!validAmount(servicePrice, 50, 50000)) {
-      errors.price = 'Enter a whole price from Rs 50 to Rs 50,000.';
-    }
-
-    if (!serviceDuration.trim()) {
-      errors.duration = 'Duration is required.';
-    } else if (!validAmount(serviceDuration, 5, 240)) {
-      errors.duration = 'Enter 5–240 whole minutes.';
-    }
-
-    // With no categories set up, the service goes under the default "General" category.
-    if (serviceCategories.length && !serviceCategories.some(c => c._id === serviceCategory)) {
-      errors.category = 'Select a valid category.';
-    }
-
-    setFormErrors(errors);
-    return Object.keys(errors).length === 0;
-  };
-
-  // P4-39: a discount set from a suggestion stays until removed here (0 clears it).
-  const [removingDiscount, setRemovingDiscount] = useState('');
-  const removeDiscount = (service) => {
-    Alert.alert('Remove discount?', `${service.name} will no longer show ${service.discountPercentage}% off.`, [
-      { text: 'Keep', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: async () => {
-        if (writing.current || !current() || !salonId || loading || refreshing || loadError) return;
-        writing.current = true;
-        setRemovingDiscount(service._id);
-        try {
-          await ownerService.updateServiceDiscount(service._id, 0, useAuthStore.getState().token, salonId);
-          if (!current()) return;
-          const reloaded = await fetchServices();
-          if (current() && !reloaded) Alert.alert('Discount removed', 'Refresh the list to see your change.');
-        } catch (error) {
-          if (!current()) return;
-          Alert.alert('Discount not removed', messageOf(error, 'Please refresh and try again.'));
-          fetchServices();
-        } finally {
-          writing.current = false;
-          setRemovingDiscount('');
-        }
-      } },
-    ]);
-  };
-
-  const saveChange = async (isEdit) => {
-    if (writing.current || !current() || !salonId || loading || refreshing || loadError) return;
-    writing.current = true;
-    const setBusy = isEdit ? setUpdatingPrice : setSubmitting;
-    setBusy(true);
-    const token = useAuthStore.getState().token;
-    try {
-      if (isEdit) {
-        await ownerService.updateServicePrice(editingService._id, Number(editPrice), token, salonId);
-      } else {
-        await ownerService.createService({
-          name: serviceName.trim(),
-          categoryId: serviceCategories.length ? serviceCategory : undefined,
-          price: Number(servicePrice),
-          durationMinutes: Number(serviceDuration),
-        }, token, salonId);
-      }
-      if (!current()) return;
-      if (isEdit) closePriceEditor();
-      else {
-        closeModal();
-        setActiveCategory(null);
-      }
-      const reloaded = await fetchServices();
-      if (!current()) return;
-      if (!reloaded) {
-        Alert.alert('Change saved', 'Refresh the list to see your change. Do not submit it again.');
-      } else if (isEdit) {
-        Alert.alert('Price updated', 'The new price applies to future bookings.');
-      } else {
-        Alert.alert('Service added', 'Your service has been added to the menu.');
-      }
-    } catch (error) {
-      if (!current()) return;
-      const status = error?.response?.status;
-      if (!status || status >= 500 || status === 408) {
-        // A lost response can follow a successful write. Never repeat it automatically.
-        if (isEdit) closePriceEditor();
-        else closeModal();
-        Alert.alert('Check your menu', 'We could not confirm the change. Check the service and its history before trying again.');
-        await fetchServices();
-      } else if (isEdit) {
-        setEditPriceError(messageOf(error, 'Unable to update the service price.'));
-      } else {
-        Alert.alert('Unable to add service', messageOf(error, 'Check the service details.'));
-      }
-    } finally {
-      writing.current = false;
-      if (current()) setBusy(false);
-    }
-  };
-
-  const handleAddService = () => {
-    if (!submitting && validateForm()) return saveChange(false);
-  };
-
-  const openPriceEditor = (service) => {
-    const currentPrice = service.price ?? service.basePrice ?? '';
-
-    setEditingService(service);
-    setEditPrice(String(currentPrice));
-    setEditPriceError('');
-    setEditPriceVisible(true);
-  };
-
-  const closePriceEditor = () => {
-    if (updatingPrice) return;
-
-    setEditPriceVisible(false);
-    setEditingService(null);
-    setEditPrice('');
-    setEditPriceError('');
-  };
-
-  const handleUpdatePrice = async () => {
-    if (updatingPrice || !editingService) return;
-
-    const price = Number(editPrice);
-
-    if (!validAmount(editPrice, 50, 50000)) {
-      setEditPriceError('Enter a whole price from Rs 50 to Rs 50,000.');
-      return;
-    }
-
-    if (price === Number(editingService?.price ?? editingService?.basePrice)) {
-      setEditPriceError('The price has not changed.');
-      return;
-    }
-    setEditPriceError('');
-    return saveChange(true);
-  };
-
-  useSalonForm({
-    open: modalVisible || editPriceVisible || !!history,
-    dirty: (modalVisible && (!!(serviceName || servicePrice || serviceDuration) ||
-      serviceCategory !== (serviceCategories[0]?._id || ''))) ||
-      (editPriceVisible && editPrice !== String(editingService?.price ?? editingService?.basePrice ?? '')),
-    busy: submitting || updatingPrice || !!removingDiscount,
-    close: () => { closeModal(); closePriceEditor(); setHistory(null); },
-  });
-
-  const saveDisabled = updatingPrice || Number(editPrice) === editingService?.price;
-  // If the categories could not be read, adding waits: the owner must not file a service blindly.
-  const addDisabled = loading || refreshing || !!loadError || !!categoryError;
-  const filteredServices =
-    activeCategory === null
-      ? services
-      : services.filter(service => getCategoryName(service.category) === activeCategory);
-
-  const activeCount = services.filter(
-    (service) => service.isActive !== false && service.active !== false
-  ).length;
+  const {
+    services, activeCategory, setActiveCategory, loading, refreshing, submitting, loadError,
+    modalVisible, openAddService, serviceName, setServiceName, servicePrice, setServicePrice,
+    serviceDuration, setServiceDuration, serviceCategory, setServiceCategory, serviceCategories,
+    categoryError, history, setHistory, categories, formErrors, setFormErrors, editingService,
+    editPrice, setEditPrice, editPriceError, setEditPriceError, editPriceVisible, updatingPrice,
+    current, fetchServices, closeModal, removingDiscount, removeDiscount, handleAddService,
+    openPriceEditor, closePriceEditor, handleUpdatePrice, saveDisabled, addDisabled,
+    filteredServices, activeCount,
+  } = useOwnerServices({ account, salonId });
 
   const renderService = (service) => {
     const name = service.name || service.serviceName || 'Unnamed service';
@@ -549,10 +265,7 @@ function ServiceMenu({ account, salonId, navigation }) {
           <TouchableOpacity
             style={[styles.addButton, addDisabled && { opacity: 0.45 }]}
             disabled={addDisabled}
-            onPress={() => {
-              setServiceCategory(serviceCategories[0]?._id || '');
-              setModalVisible(true);
-            }}
+            onPress={openAddService}
             activeOpacity={0.8}
           >
             <Ionicons name="add" size={18} color={Colors.white} />
@@ -987,19 +700,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scrollContent: {
-    flexGrow: 1,
-    backgroundColor: Colors.background,
-    paddingHorizontal: 18,
-    paddingTop: 22,
-    paddingBottom: 35,
-  },
-  summaryCard: {
-    backgroundColor: Colors.primary,
-    borderRadius: 19,
-    padding: 20,
-    marginBottom: 27,
-  },
+  scrollContent: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 22, paddingBottom: 35, ...ui.canvas },
+  summaryCard: { borderRadius: 19, padding: 20, marginBottom: 27, ...ui.glass },
   summaryTopRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1070,15 +772,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     marginTop: 4,
   },
-  addButton: {
-    backgroundColor: Colors.primary,
-    borderRadius: 11,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
+  addButton: { paddingHorizontal: 12, paddingVertical: 10, flexDirection: 'row', gap: 4, ...ui.action },
   addButtonText: {
     color: Colors.white,
     fontSize: 11,
@@ -1086,9 +780,13 @@ const styles = StyleSheet.create({
   },
   salonPicker: { gap: 8, marginBottom: 16 },
   salonRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-    padding: 12, borderRadius: 14, borderWidth: 1,
-    borderColor: Colors.border, backgroundColor: Colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...ui.card,
   },
   selectedSalon: { borderColor: Colors.secondary },
   categoryWarning: { gap: 10, alignItems: 'center', marginBottom: 14 },
@@ -1119,13 +817,7 @@ const styles = StyleSheet.create({
   serviceList: {
     gap: 11,
   },
-  serviceCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 16,
-    padding: 15,
-  },
+  serviceCard: { borderWidth: 1, borderColor: Colors.border, padding: 15, ...ui.card },
   serviceTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1227,14 +919,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   stateContainer: {
-    backgroundColor: Colors.surface,
-    borderRadius: 15,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: 28,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
+    ...ui.card,
   },
   stateTitle: {
     color: Colors.text,
@@ -1253,13 +944,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
   },
-  retryButton: {
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 9,
-    marginTop: 4,
-  },
+  retryButton: { paddingHorizontal: 18, paddingVertical: 10, marginTop: 4, ...ui.action },
   retryButtonText: {
     color: Colors.white,
     fontSize: 11,
@@ -1292,22 +977,8 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'flex-end',
   },
-  modalContent: {
-    backgroundColor: Colors.background,
-    borderTopLeftRadius: 25,
-    borderTopRightRadius: 25,
-    paddingHorizontal: 22,
-    paddingTop: 12,
-    paddingBottom: 28,
-  },
-  priceModalContent: {
-    backgroundColor: Colors.background,
-    borderTopLeftRadius: 25,
-    borderTopRightRadius: 25,
-    paddingHorizontal: 22,
-    paddingTop: 12,
-    paddingBottom: 28,
-  },
+  modalContent: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 28, ...ui.sheet },
+  priceModalContent: { paddingHorizontal: 22, paddingTop: 12, paddingBottom: 28, ...ui.sheet },
   editingServiceName: {
     color: Colors.textSecondary,
     fontSize: 11,
@@ -1354,17 +1025,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.1,
     marginBottom: 8,
   },
-  input: {
-    height: 48,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 11,
-    paddingHorizontal: 13,
-    color: Colors.text,
-    fontSize: 13,
-    marginBottom: 8,
-  },
+  input: { height: 48, paddingHorizontal: 13, color: Colors.text, fontSize: 13, marginBottom: 8, ...ui.field },
   inputError: {
     borderColor: Colors.error,
   },
@@ -1408,16 +1069,7 @@ const styles = StyleSheet.create({
   inputColumn: {
     flex: 1,
   },
-  submitButton: {
-    minHeight: 50,
-    backgroundColor: Colors.primary,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-    marginTop: 4,
-  },
+  submitButton: { flexDirection: 'row', gap: 9, marginTop: 4, ...ui.action },
   submitButtonDisabled: {
     opacity: 0.6,
   },

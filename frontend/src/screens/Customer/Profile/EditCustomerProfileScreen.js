@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -220,7 +221,7 @@ const EditCustomerProfileScreen = ({ navigation }) => {
             <SafeAreaView edges={['top']}>
               <View style={styles.header}>
                 <Pressable
-                  style={styles.backButton}
+                  style={touch(styles.backButton)}
                   onPress={() => navigation.goBack()}
                   hitSlop={8}
                 >
@@ -241,7 +242,7 @@ const EditCustomerProfileScreen = ({ navigation }) => {
               <Pressable
                 onPress={handleChangePhoto}
                 disabled={busy}
-                style={styles.avatarWrap}
+                style={touch(styles.avatarWrap)}
               >
                 <View style={styles.avatar}>
                   {hasPhoto ? (
@@ -355,7 +356,7 @@ const EditCustomerProfileScreen = ({ navigation }) => {
         {/* Save bar */}
         <SafeAreaView edges={['bottom']} style={styles.footer}>
           <Pressable
-            style={[styles.saveButton, busy && styles.disabledButton]}
+            style={touch([styles.saveButton, busy && styles.disabledButton])}
             onPress={handleSave}
             disabled={busy}
           >
@@ -374,22 +375,13 @@ const EditCustomerProfileScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
 
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
 
   scrollContent: {
     paddingBottom: 24,
   },
 
-  hero: {
-    backgroundColor: Colors.primary,
-    paddingBottom: 64,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
-    overflow: 'hidden',
-  },
+  hero: { paddingBottom: 64, overflow: 'hidden', ...ui.hero },
 
   ringOuter: {
     position: 'absolute',
@@ -524,14 +516,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 13,
-    minHeight: 62,
     paddingHorizontal: 15,
     paddingVertical: 8,
     marginBottom: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.background,
+    ...ui.field,
   },
 
   fieldFocused: {
@@ -580,18 +568,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 8,
-    backgroundColor: Colors.background,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
+    ...ui.canvas,
   },
 
-  saveButton: {
-    height: 54,
-    borderRadius: 15,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  saveButton: { height: 54, ...ui.action },
 
   disabledButton: {
     opacity: 0.6,

@@ -1,3 +1,5 @@
+import { ui } from '../../theme/luxury';
+import { authColors as COLORS } from '../../theme/auth';
 import React, { useEffect, useState } from 'react';
 import {
   View,
@@ -16,21 +18,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import authService from '../../services/authService';
-
-const COLORS = {
-  background: '#F5F3ED',
-  dark: '#181614',
-  gold: '#E5C583',
-  goldDark: '#B99A5B',
-  white: '#FFFFFF',
-  text: '#24211D',
-  textSecondary: '#77716A',
-  muted: '#A39D94',
-  border: '#E9E5DC',
-  error: '#C34F4F',
-  successBg: '#F1F7F1',
-  success: '#3E7D4F',
-};
 
 const RESEND_SECONDS = 60;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -180,7 +167,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
                   activeOpacity={0.85}
                 >
                   {isLoading ? (
-                    <ActivityIndicator color={COLORS.dark} />
+                    <ActivityIndicator color={ui.c.onAction} />
                   ) : (
                     <>
                       <Text style={styles.primaryButtonText}>
@@ -189,7 +176,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
                       <Ionicons
                         name="paper-plane-outline"
                         size={18}
-                        color={COLORS.dark}
+                        color={ui.c.onAction}
                       />
                     </>
                   )}
@@ -241,7 +228,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
                   activeOpacity={0.85}
                 >
                   {isLoading ? (
-                    <ActivityIndicator color={COLORS.dark} />
+                    <ActivityIndicator color={ui.c.onAction} />
                   ) : (
                     <Text style={styles.primaryButtonText}>
                       {cooldown > 0
@@ -290,15 +277,7 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: { flexGrow: 1, paddingBottom: 25 },
 
-  hero: {
-    backgroundColor: COLORS.dark,
-    paddingHorizontal: 25,
-    paddingTop: 12,
-    paddingBottom: 48,
-    borderBottomLeftRadius: 30,
-    borderBottomRightRadius: 30,
-    overflow: 'hidden',
-  },
+  hero: { paddingHorizontal: 25, paddingTop: 12, paddingBottom: 48, overflow: 'hidden', ...ui.hero },
   orbitOuter: {
     position: 'absolute',
     width: 210,
@@ -384,16 +363,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     marginBottom: 10,
   },
-  inputContainer: {
-    minHeight: 56,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FCFBF8',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingHorizontal: 15,
-  },
+  inputContainer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 15, ...ui.field },
   input: {
     flex: 1,
     color: COLORS.text,
@@ -412,17 +382,9 @@ const styles = StyleSheet.create({
   },
   errorText: { color: COLORS.error, fontSize: 12, flex: 1, lineHeight: 18 },
 
-  primaryButton: {
-    minHeight: 56,
-    backgroundColor: COLORS.gold,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-  },
+  primaryButton: { flexDirection: 'row', gap: 10, ...ui.action },
   disabled: { opacity: 0.6 },
-  primaryButtonText: { color: COLORS.dark, fontSize: 15, fontWeight: '700' },
+  primaryButtonText: ui.actionText,
 
   successBox: {
     flexDirection: 'row',

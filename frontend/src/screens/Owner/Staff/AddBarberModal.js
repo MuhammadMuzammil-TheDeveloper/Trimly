@@ -1,3 +1,4 @@
+import { ui, touch } from '../../../theme/luxury';
 
 import React, { useState } from 'react';
 import {
@@ -42,7 +43,7 @@ const AddBarberModal = ({ route }) => {
       <View style={styles.header}>
         <Pressable
           onPress={() => navigation.goBack()}
-          style={styles.closeButton}
+          style={touch(styles.closeButton)}
         >
           <Ionicons name="close" size={22} color={Colors.text} />
         </Pressable>
@@ -106,10 +107,10 @@ const AddBarberModal = ({ route }) => {
         </View>
 
         <Pressable
-          style={[
+          style={touch([
             styles.submitButton,
             actionLoading && styles.submitDisabled,
-          ]}
+          ])}
           onPress={handleAddBarber}
           disabled={actionLoading}
         >
@@ -132,10 +133,7 @@ const AddBarberModal = ({ route }) => {
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  container: { flex: 1, ...ui.canvas },
   header: {
     height: 58,
     paddingHorizontal: 20,
@@ -187,17 +185,7 @@ const styles = StyleSheet.create({
     color: Colors.text,
     marginBottom: 9,
   },
-  inputContainer: {
-    height: 52,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    paddingHorizontal: 14,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 11,
-  },
+  inputContainer: { height: 52, flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: 14, ...ui.field },
   inputError: {
     borderColor: Colors.error,
   },
@@ -223,16 +211,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 18,
   },
-  submitButton: {
-    height: 52,
-    backgroundColor: Colors.primary,
-    borderRadius: 11,
-    marginTop: 30,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 10,
-  },
+  submitButton: { height: 52, marginTop: 30, flexDirection: 'row', gap: 10, ...ui.action },
   submitDisabled: {
     opacity: 0.65,
   },

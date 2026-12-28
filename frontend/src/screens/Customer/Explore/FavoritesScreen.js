@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View,
+  ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StatusBar, Text, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScreenHeader } from '../../../components/ui/Surfaces';
+import { SegmentedTabs } from '../../../components/ui/Controls';
 
-import Colors from '../../../constants/Colors';
+import { Feedback, readState } from '../../../components/ui/Feedback';
+import { useThemedStyles } from '../../../theme/useTheme';
 import { BarberAvatar, barberName, barberPhoto, barberSkills } from '../../../components/Customer/BarberCard';
 import SalonThumb from '../../../components/Customer/SalonThumb';
 import useSalonPhotos from '../../../hooks/useSalonPhotos';
@@ -27,6 +29,7 @@ const START = { account: '', rows: [], loading: true, error: '' };
 
 // One saved salon or barber. The heart is a separate control beside the card's main press.
 function FavoriteCard({ name, detail, rating, picture, hint, onOpen, removing, onRemove }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.card}>
       <Pressable style={({ pressed }) => [styles.main, pressed && styles.pressed]} onPress={onOpen} accessibilityRole="button"
@@ -36,21 +39,21 @@ function FavoriteCard({ name, detail, rating, picture, hint, onOpen, removing, o
           <Text style={styles.name} numberOfLines={2}>{name}</Text>
           {!!detail && <Text style={styles.detail} numberOfLines={2}>{detail}</Text>}
           <View style={styles.rating}>
-            <Ionicons name="star" size={13} color={Colors.secondary} />
+            <Ionicons name="star" size={13} color={styles.gold.color} />
             <Text style={styles.detail}>{rating}</Text>
           </View>
         </View>
       </Pressable>
-      <Pressable style={styles.heart} onPress={onRemove} disabled={removing} accessibilityRole="button"
+      <Pressable style={({ pressed }) => [styles.heart, pressed && styles.pressed]} onPress={onRemove} disabled={removing} accessibilityRole="button"
         accessibilityState={{ busy: removing }} accessibilityLabel={`Remove from favourites: ${name}`}>
-        {removing ? <ActivityIndicator size="small" color={Colors.secondary} /> : <Ionicons name="heart" size={22} color="#A23B33" />}
+        {removing ? <ActivityIndicator size="small" color={styles.gold.color} /> : <Ionicons name="heart" size={22} color={styles.saved.color} />}
       </Pressable>
     </View>
   );
 }
 
 const FavoritesScreen = ({ navigation }) => {
-  const insets = useSafeAreaInsets();
+  const styles = useThemedStyles(makeStyles);
   const focused = useIsFocused();
   const account = useAuthStore(accountOf);
   const [tab, setTab] = useState('salon');
@@ -148,71 +151,62 @@ const FavoritesScreen = ({ navigation }) => {
     );
   };
 
-  const message = (title, text, action, onPress) => (
-    <View style={styles.message}>
-      <Text style={styles.messageTitle}>{title}</Text>
-      <Text style={styles.messageText}>{text}</Text>
-      <Pressable style={styles.button} onPress={onPress} accessibilityRole="button">
-        <Text style={styles.buttonText}>{action}</Text>
-      </Pressable>
-    </View>
-  );
-  let empty = message(`No saved ${TABS[tab].title.toLowerCase()} yet`, TABS[tab].empty, 'Find a salon', () => navigation.navigate('ExploreHome'));
-  if (loading) empty = <ActivityIndicator style={styles.message} size="large" color={Colors.secondary} />;
-  else if (error) empty = message('Favourites could not be loaded', error, 'Try again', () => load(tab));
+  const state = readState({ loading, error, empty: !rows.length, keepData: !!rows.length });
+  const failed = state === 'error';
+  const empty = <Feedback state={state} size="large" color={styles.gold.color}
+    styles={{ container: styles.message, title: styles.messageTitle, message: styles.messageText,
+      button: styles.button, label: styles.buttonText }}
+    title={loading ? undefined : failed ? 'Favourites could not be loaded' : `No saved ${TABS[tab].title.toLowerCase()} yet`}
+    message={loading ? undefined : failed ? error : TABS[tab].empty}
+    action={failed ? 'Try again' : 'Find a salon'}
+    onAction={failed ? () => load(tab) : () => navigation.navigate('ExploreHome')} />;
+
+  const options = Object.keys(TABS).map(key => {
+    const count = shown(key).rows.length;
+    return { key, label: TABS[key].title + (count ? ' (' + count + ')' : '') };
+  });
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"
+    <View style={styles.screen}>
+      <StatusBar barStyle="light-content" backgroundColor={styles.ink.color} />
+      <ScreenHeader title="Favourites" actions={
+        <Pressable style={({ pressed }) => [styles.back, pressed && styles.pressed]}
+          accessibilityRole="button" accessibilityLabel="Go back"
           onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('ExploreHome'))}>
-          <Ionicons name="arrow-back" size={22} color={Colors.primary} />
+          <Ionicons name="close" size={23} color={styles.buttonText.color} />
         </Pressable>
-        <Text style={styles.title} accessibilityRole="header">Favourites</Text>
-      </View>
-      <View style={styles.tabs} accessibilityRole="tablist">
-        {Object.keys(TABS).map(kind => (
-          <Pressable key={kind} style={[styles.tab, tab === kind && styles.tabOn]} onPress={() => setTab(kind)}
-            accessibilityRole="tab" accessibilityState={{ selected: tab === kind }}>
-            <Text style={[styles.tabText, tab === kind && styles.tabTextOn]} numberOfLines={1} maxFontSizeMultiplier={1.4}>
-              {TABS[kind].title}{shown(kind).rows.length ? ` (${shown(kind).rows.length})` : ''}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      }>
+        <SegmentedTabs options={options} value={tab} onChange={setTab} />
+      </ScreenHeader>
       <FlatList data={rows} onViewableItemsChanged={onVisiblePhotos} keyExtractor={row => String(row.favoriteId || row[tab]._id)} renderItem={renderItem}
         contentContainerStyle={styles.list} ListEmptyComponent={empty}
-        ListHeaderComponent={error && rows.length ? <Text style={styles.stale}>Not refreshed: {error}</Text> : null}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.secondary} colors={[Colors.secondary]} />} />
+        ListHeaderComponent={state === 'stale' ? <Text style={styles.stale}>Not refreshed: {error}</Text> : null}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={styles.gold.color} colors={[styles.gold.color]} />} />
     </View>
   );
 };
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Colors.background },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14 },
-  back: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.surface },
-  title: { flex: 1, fontSize: 25, fontWeight: '700', fontFamily: 'serif', color: Colors.text },
-  tabs: { flexDirection: 'row', marginHorizontal: 20, padding: 4, borderRadius: 16, backgroundColor: Colors.surfaceSecondary },
-  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12 },
-  tabOn: { backgroundColor: Colors.primary },
-  tabText: { fontSize: 15, fontWeight: '600', color: Colors.text },
-  tabTextOn: { color: Colors.accent },
-  list: { flexGrow: 1, gap: 10, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 28 },
-  card: { flexDirection: 'row', alignItems: 'center', borderRadius: 20, backgroundColor: Colors.surface },
-  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, borderRadius: 20 },
-  pressed: { opacity: 0.7 },
-  text: { flex: 1, gap: 3 },
-  name: { fontSize: 16, fontWeight: '700', color: Colors.text },
-  detail: { fontSize: 13, lineHeight: 18, color: Colors.textSecondary },
-  rating: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  heart: { width: 54, height: 54, alignItems: 'center', justifyContent: 'center' },
-  stale: { fontSize: 13, lineHeight: 19, color: Colors.textSecondary },
-  message: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, padding: 20 },
-  messageTitle: { fontSize: 18, fontWeight: '700', textAlign: 'center', color: Colors.text },
-  messageText: { fontSize: 15, lineHeight: 22, textAlign: 'center', color: Colors.textSecondary },
-  button: { minHeight: 50, marginTop: 8, paddingHorizontal: 24, justifyContent: 'center', borderRadius: 16, backgroundColor: Colors.primary },
-  buttonText: { fontSize: 15, fontWeight: '700', color: Colors.accent },
+const makeStyles = ({ colors: c, typography: t, luxury, radius: r, spacing: p, minTouchSize }) => ({
+  screen: { flex: 1, backgroundColor: luxury.canvas },
+  back: { width: minTouchSize, height: minTouchSize, alignItems: 'center', justifyContent: 'center' },
+  list: { flexGrow: 1, gap: p.md, padding: p.lg, paddingBottom: p.xl },
+  card: { ...luxury.panel, flexDirection: 'row', alignItems: 'center', borderRadius: r.card, backgroundColor: luxury.paper },
+  main: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: p.md, padding: p.md, paddingRight: 0 },
+  pressed: { opacity: 0.64 },
+  text: { flex: 1, gap: p.xs },
+  name: { ...t.subheading, color: c.onCard },
+  detail: { ...t.caption, color: c.onCardMuted, flexShrink: 1 },
+  rating: { flexDirection: 'row', alignItems: 'center', gap: p.xs },
+  heart: { width: minTouchSize, height: minTouchSize, alignItems: 'center', justifyContent: 'center' },
+  saved: { color: c.favourite },
+  gold: { color: c.goldOnCard },
+  ink: { color: c.chrome },
+  stale: { ...t.caption, color: c.onError, backgroundColor: c.error, borderRadius: r.md, padding: p.md },
+  message: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: p.sm, padding: p.lg },
+  messageTitle: { ...t.subheading, textAlign: 'center', color: c.onCard },
+  messageText: { ...t.body, textAlign: 'center', color: c.onCardMuted },
+  button: { minHeight: minTouchSize, marginTop: p.sm, paddingHorizontal: p.xl, justifyContent: 'center', borderRadius: r.pill, backgroundColor: c.action },
+  buttonText: { ...t.label, color: c.onAction },
 });
 
 export default FavoritesScreen;

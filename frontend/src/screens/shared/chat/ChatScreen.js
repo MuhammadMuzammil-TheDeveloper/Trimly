@@ -19,11 +19,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { getBarberSocket } from '../../../services/barberSocket';
 import useChatStore from '../../../store/useChatStore';
 import useAuthStore from '../../../store/useAuthStore';
-import Colors from '../../../constants/Colors';
+import { pkr as formatPKR } from '../../../utils/formatMoney';
+import { useTheme, useThemedStyles } from '../../../theme/useTheme';
 import { ACCESS_MESSAGES, MESSAGE_MAX, hasOlder, visibleCode } from '../../../utils/chatRules';
 
-const formatPKR = (amount) =>
-    `PKR ${Number(amount || 0).toLocaleString('en-PK')}`;
 
 const formatDate = (date) =>
     date
@@ -46,23 +45,27 @@ const formatTime12 = (time) => {
     return `${hour12}:${String(minutes).padStart(2, '0')} ${suffix}`;
 };
 
-const STATUS_PILLS = {
-    CONFIRMED: { label: 'Confirmed', bg: 'rgba(77,155,115,0.2)', color: '#86D4A9' },
-    COMPLETED: { label: 'Completed', bg: 'rgba(229,184,117,0.18)', color: Colors.accent },
+const SummaryRow = ({ label, value, strong }) => {
+    const styles = useThemedStyles(makeStyles);
+    return (
+        <View style={styles.summaryRow}>
+            <Text style={[styles.summaryLabel, strong && styles.summaryLabelStrong]}>
+                {label}
+            </Text>
+            <Text style={[styles.summaryValue, strong && styles.summaryValueStrong]}>
+                {value}
+            </Text>
+        </View>
+    );
 };
 
-const SummaryRow = ({ label, value, strong }) => (
-    <View style={styles.summaryRow}>
-        <Text style={[styles.summaryLabel, strong && styles.summaryLabelStrong]}>
-            {label}
-        </Text>
-        <Text style={[styles.summaryValue, strong && styles.summaryValueStrong]}>
-            {value}
-        </Text>
-    </View>
-);
-
 const ChatScreen = ({ route, navigation }) => {
+    const styles = useThemedStyles(makeStyles);
+    const { colors: c } = useTheme();
+    const statusPills = {
+        CONFIRMED: { label: 'Confirmed', bg: c.success, color: c.onSuccess },
+        COMPLETED: { label: 'Completed', bg: c.info, color: c.onInfo },
+    };
     const { bookingId } = route.params;
 
     const flatListRef = useRef(null);
@@ -291,17 +294,17 @@ const ChatScreen = ({ route, navigation }) => {
     return (
         <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
             <StatusBar
-                backgroundColor={Colors.primary}
+                backgroundColor={c.chrome}
                 barStyle="light-content"
             />
 
             {/* Header */}
             <View style={styles.header}>
                 <TouchableOpacity
-                    style={styles.backButton}
+                    style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back"
                     onPress={() => navigation.goBack()}
                 >
-                    <Ionicons name="arrow-back" size={23} color={Colors.white} />
+                    <Ionicons name="arrow-back" size={23} color={c.onChrome} />
                 </TouchableOpacity>
 
                 <View style={styles.headerInfo}>
@@ -315,7 +318,7 @@ const ChatScreen = ({ route, navigation }) => {
                             <Ionicons
                                 name="person"
                                 size={20}
-                                color={Colors.accent}
+                                color={c.onChrome}
                             />
                         </View>
                     )}
@@ -332,13 +335,13 @@ const ChatScreen = ({ route, navigation }) => {
 
                 {!accessDenied && (
                     <TouchableOpacity
-                        style={styles.detailsButton}
+                        style={styles.detailsButton} accessibilityRole="button" accessibilityLabel="Booking details"
                         onPress={() => setDetailsVisible(true)}
                     >
                         <Ionicons
                             name="information-circle-outline"
                             size={18}
-                            color={Colors.accent}
+                            color={c.onChrome}
                         />
                         <Text style={styles.detailsButtonText}>Booking</Text>
                     </TouchableOpacity>
@@ -353,14 +356,14 @@ const ChatScreen = ({ route, navigation }) => {
             >
                 {accessLoading || chatLoading ? (
                     <View style={styles.centerContainer}>
-                        <ActivityIndicator size="large" color={Colors.accent} />
+                        <ActivityIndicator size="large" color={c.text} />
                     </View>
                 ) : accessDenied ? (
                     <View style={styles.centerContainer}>
                         <Ionicons
                             name="lock-closed-outline"
                             size={42}
-                            color={Colors.textMuted}
+                            color={c.textMuted}
                         />
                         <Text style={[styles.errorText, { marginTop: 12 }]}>
                             {ACCESS_DENIED_MESSAGES[chatAccess.reason] ||
@@ -389,7 +392,7 @@ const ChatScreen = ({ route, navigation }) => {
                                 <Ionicons
                                     name="chatbubbles-outline"
                                     size={42}
-                                    color={Colors.textMuted}
+                                    color={c.textMuted}
                                 />
                                 <Text style={styles.emptyText}>
                                     No messages yet. Start a conversation!
@@ -403,7 +406,7 @@ const ChatScreen = ({ route, navigation }) => {
                                 onPress={() => { keepPosition.current = true; fetchOlderMessages(bookingId); }}
                             >
                                 {loadingOlder
-                                    ? <ActivityIndicator size="small" color={Colors.accent} />
+                                    ? <ActivityIndicator size="small" color={c.text} />
                                     : <Text style={styles.olderText}>Load earlier messages</Text>}
                             </TouchableOpacity>
                         ) : null}
@@ -420,11 +423,10 @@ const ChatScreen = ({ route, navigation }) => {
                         <Ionicons
                             name="lock-closed-outline"
                             size={16}
-                            color={Colors.textMuted}
+                            color={c.onChromeMuted}
                         />
                         <Text style={styles.readOnlyText}>
-                            This booking is completed. You can read the
-                            conversation but can no longer send messages.
+                            Completed visit. You can no longer send messages.
                         </Text>
                     </View>
                 )}
@@ -437,8 +439,8 @@ const ChatScreen = ({ route, navigation }) => {
                 <View style={styles.inputContainer}>
                     <TextInput
                         style={styles.textInput}
-                        placeholder="Type a message..."
-                        placeholderTextColor={Colors.textMuted}
+                        accessibilityLabel="Message" placeholder="Type a message…"
+                        placeholderTextColor={c.onCardMuted}
                         value={messageText}
                         onChangeText={text => { setMessageText(text); if (sendError) setSendError(""); }}
                         maxLength={MESSAGE_MAX}
@@ -451,16 +453,17 @@ const ChatScreen = ({ route, navigation }) => {
                             (!messageText.trim() || sendingMessage) &&
                             styles.disabledSendButton,
                         ]}
+                        accessibilityRole="button" accessibilityLabel="Send message"
                         onPress={handleSendMessage}
                         disabled={!messageText.trim() || sendingMessage}
                     >
                         {sendingMessage ? (
-                            <ActivityIndicator size="small" color={Colors.white} />
+                            <ActivityIndicator size="small" color={c.onSelected} />
                         ) : (
                             <Ionicons
                                 name="send"
                                 size={19}
-                                color={Colors.white}
+                                color={c.onSelected}
                             />
                         )}
                     </TouchableOpacity>
@@ -477,7 +480,7 @@ const ChatScreen = ({ route, navigation }) => {
             >
                 <View style={styles.modalOverlay}>
                     <TouchableOpacity
-                        style={styles.modalBackdrop}
+                        style={styles.modalBackdrop} accessible={false}
                         activeOpacity={1}
                         onPress={() => setDetailsVisible(false)}
                     />
@@ -490,11 +493,11 @@ const ChatScreen = ({ route, navigation }) => {
                             <View style={styles.sheetTopRow}>
                                 <Text style={styles.sheetTitle}>Booking details</Text>
                                 <TouchableOpacity
-                                    style={styles.sheetClose}
+                                    style={styles.sheetClose} accessibilityRole="button" accessibilityLabel="Close booking details"
                                     onPress={() => setDetailsVisible(false)}
                                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                                 >
-                                    <Ionicons name="close" size={18} color={Colors.textLight} />
+                                    <Ionicons name="close" size={18} color={c.onChrome} />
                                 </TouchableOpacity>
                             </View>
 
@@ -508,7 +511,7 @@ const ChatScreen = ({ route, navigation }) => {
                                             />
                                         ) : (
                                             <View style={[styles.personPhoto, styles.personPhotoFallback]}>
-                                                <Ionicons name="person" size={22} color={Colors.accent} />
+                                                <Ionicons name="person" size={22} color={c.onChrome} />
                                             </View>
                                         )}
 
@@ -522,13 +525,13 @@ const ChatScreen = ({ route, navigation }) => {
                                         </View>
 
                                         {(() => {
-                                            const pill = STATUS_PILLS[bookingDetails.status] || {
+                                            const pill = statusPills[bookingDetails.status] || {
                                                 label: String(bookingDetails.status || '')
                                                     .replace(/_/g, ' ')
                                                     .toLowerCase()
                                                     .replace(/^./, (c) => c.toUpperCase()),
-                                                bg: 'rgba(255,255,255,0.1)',
-                                                color: '#D8CFC3',
+                                                bg: c.card,
+                                                color: c.onCard,
                                             };
 
                                             return (
@@ -550,7 +553,7 @@ const ChatScreen = ({ route, navigation }) => {
 
                                     {visibleCode(bookingDetails, currentUserId) ? (
                                         <View style={styles.codeChip}>
-                                            <Ionicons name="ticket-outline" size={14} color={Colors.accent} />
+                                            <Ionicons name="ticket-outline" size={14} color={c.onChrome} />
                                             <Text style={styles.codeText}>
                                                 {visibleCode(bookingDetails, currentUserId)}
                                             </Text>
@@ -569,17 +572,17 @@ const ChatScreen = ({ route, navigation }) => {
                             <ActivityIndicator
                                 style={{ marginVertical: 40 }}
                                 size="large"
-                                color={Colors.accent}
+                                color={c.onCard}
                             />
                         ) : bookingDetailsError && !bookingDetails ? (
                             <View style={styles.modalCenter}>
-                                <Text style={styles.errorText}>
+                                <Text style={[styles.errorText, styles.sheetError]}>
                                     {bookingDetailsError}
                                 </Text>
                                 <TouchableOpacity
                                     onPress={() => fetchBookingDetails(bookingId)}
                                 >
-                                    <Text style={styles.retryText}>Try Again</Text>
+                                    <Text style={[styles.retryText, styles.sheetRetry]}>Try Again</Text>
                                 </TouchableOpacity>
                             </View>
                         ) : bookingDetails ? (
@@ -591,7 +594,7 @@ const ChatScreen = ({ route, navigation }) => {
                                 {/* Where */}
                                 <View style={styles.placeRow}>
                                     <View style={styles.placeIcon}>
-                                        <Ionicons name="storefront-outline" size={18} color={Colors.secondary} />
+                                        <Ionicons name="storefront-outline" size={18} color={c.goldOnCard} />
                                     </View>
                                     <View style={{ flex: 1 }}>
                                         <Text style={styles.placeName}>
@@ -653,7 +656,7 @@ const ChatScreen = ({ route, navigation }) => {
 
                                 {bookingDetails.isOffPeakBooking ? (
                                     <View style={styles.offPeakPill}>
-                                        <Ionicons name="moon-outline" size={13} color={Colors.secondary} />
+                                        <Ionicons name="moon-outline" size={13} color={c.goldOnCard} />
                                         <Text style={styles.offPeakText}>Off-peak booking</Text>
                                     </View>
                                 ) : null}
@@ -668,25 +671,28 @@ const ChatScreen = ({ route, navigation }) => {
 
 export default ChatScreen;
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors: c, typography: t, radius, spacing, minTouchSize, luxury }) => ({
+    sheetError: { color: c.onError },
+    sheetRetry: { color: c.onCard },
     olderButton: { alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 16, marginBottom: 6 },
-    olderText: { color: Colors.accent, fontSize: 12, fontWeight: '700' },
-    sendError: { color: Colors.error, fontSize: 12, paddingHorizontal: 16, paddingTop: 6 },
+    olderText: { color: c.text, fontSize: 12, fontWeight: '700' },
+    sendError: { color: c.danger, fontSize: 12, paddingHorizontal: 16, paddingTop: 6 },
     container: {
         flex: 1,
-        backgroundColor: Colors.background,
+        backgroundColor: c.chrome,
     },
 
     header: {
+        ...luxury.glass, borderWidth: 0, borderBottomLeftRadius: radius.card, borderBottomRightRadius: radius.card, zIndex: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: Colors.primary,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
+        backgroundColor: c.chrome,
+        paddingHorizontal: spacing.sm,
+        paddingVertical: spacing.sm,
     },
 
     backButton: {
-        marginRight: 14,
+        width: minTouchSize, minHeight: minTouchSize, alignItems: 'center', justifyContent: 'center',
     },
 
     headerInfo: {
@@ -705,14 +711,15 @@ const styles = StyleSheet.create({
         borderRadius: 20,
         marginRight: 11,
         borderWidth: 1,
-        borderColor: Colors.accent,
+        borderColor: c.onChrome,
     },
 
     detailsButton: {
+        minHeight: minTouchSize, maxWidth: '40%',
         flexDirection: 'row',
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: Colors.accent,
+        borderColor: c.onChrome,
         borderRadius: 16,
         paddingHorizontal: 10,
         paddingVertical: 6,
@@ -720,7 +727,8 @@ const styles = StyleSheet.create({
     },
 
     detailsButtonText: {
-        color: Colors.accent,
+        flexShrink: 1,
+        color: c.onChrome,
         fontSize: 12,
         fontWeight: '700',
         marginLeft: 4,
@@ -733,11 +741,11 @@ const styles = StyleSheet.create({
 
     modalBackdrop: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(0,0,0,0.5)',
+        backgroundColor: c.photoShade,
     },
 
     modalSheet: {
-        backgroundColor: Colors.background,
+        backgroundColor: c.card,
         borderTopLeftRadius: 26,
         borderTopRightRadius: 26,
         overflow: 'hidden',
@@ -745,7 +753,7 @@ const styles = StyleSheet.create({
     },
 
     sheetHero: {
-        backgroundColor: Colors.primary,
+        backgroundColor: c.chrome,
         paddingHorizontal: 20,
         paddingTop: 10,
         paddingBottom: 22,
@@ -756,7 +764,7 @@ const styles = StyleSheet.create({
         width: 38,
         height: 4,
         borderRadius: 2,
-        backgroundColor: Colors.borderDark,
+        backgroundColor: c.outline,
         marginBottom: 14,
     },
 
@@ -768,7 +776,7 @@ const styles = StyleSheet.create({
     },
 
     sheetTitle: {
-        color: Colors.textMuted,
+        color: c.onChromeMuted,
         fontSize: 13,
         fontWeight: '600',
     },
@@ -777,7 +785,7 @@ const styles = StyleSheet.create({
         width: 30,
         height: 30,
         borderRadius: 15,
-        backgroundColor: Colors.surfaceDark,
+        backgroundColor: c.action,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -801,21 +809,21 @@ const styles = StyleSheet.create({
     },
 
     personPhotoFallback: {
-        backgroundColor: Colors.surfaceDark,
+        backgroundColor: c.action,
         borderWidth: 1,
-        borderColor: Colors.borderDark,
+        borderColor: c.outline,
         alignItems: 'center',
         justifyContent: 'center',
     },
 
     personName: {
-        color: Colors.textLight,
+        color: c.onChrome,
         fontSize: 15,
         fontWeight: '700',
     },
 
     personRole: {
-        color: Colors.textMuted,
+        color: c.onChromeMuted,
         fontSize: 12,
         marginTop: 2,
     },
@@ -832,14 +840,14 @@ const styles = StyleSheet.create({
     },
 
     heroTime: {
-        color: Colors.white,
+        color: c.onChrome,
         fontSize: 30,
         fontWeight: '700',
         letterSpacing: -0.5,
     },
 
     heroDate: {
-        color: Colors.accent,
+        color: c.onChrome,
         fontSize: 14,
         fontWeight: '600',
         marginTop: 4,
@@ -855,12 +863,12 @@ const styles = StyleSheet.create({
         paddingVertical: 6,
         borderRadius: 9,
         borderWidth: 1,
-        borderColor: Colors.borderDark,
-        backgroundColor: Colors.surfaceDark,
+        borderColor: c.outline,
+        backgroundColor: c.action,
     },
 
     codeText: {
-        color: Colors.textLight,
+        color: c.onChrome,
         fontSize: 13,
         fontWeight: '600',
         letterSpacing: 0.5,
@@ -876,7 +884,7 @@ const styles = StyleSheet.create({
         height: 2,
         borderWidth: 1,
         borderStyle: 'dashed',
-        borderColor: Colors.border,
+        borderColor: c.cardDivider,
         borderRadius: 1,
     },
 
@@ -900,26 +908,26 @@ const styles = StyleSheet.create({
         width: 40,
         height: 40,
         borderRadius: 12,
-        backgroundColor: Colors.surfaceSecondary,
+        backgroundColor: c.warning,
         alignItems: 'center',
         justifyContent: 'center',
     },
 
     placeName: {
-        color: Colors.text,
+        color: c.onCard,
         fontSize: 15,
         fontWeight: '700',
     },
 
     placeAddress: {
-        color: Colors.textSecondary,
+        color: c.onCardMuted,
         fontSize: 12,
         lineHeight: 17,
         marginTop: 2,
     },
 
     sectionTitle: {
-        color: Colors.text,
+        color: c.onCard,
         fontSize: 15,
         fontWeight: '700',
         marginTop: 24,
@@ -931,23 +939,23 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingVertical: 11,
         borderBottomWidth: 1,
-        borderBottomColor: Colors.border,
+        borderBottomColor: c.cardDivider,
     },
 
     serviceName: {
-        color: Colors.text,
+        color: c.onCard,
         fontSize: 14,
         fontWeight: '600',
     },
 
     serviceMeta: {
-        color: Colors.textSecondary,
+        color: c.onCardMuted,
         fontSize: 12,
         marginTop: 2,
     },
 
     servicePrice: {
-        color: Colors.text,
+        color: c.onCard,
         fontSize: 14,
         fontWeight: '600',
     },
@@ -956,9 +964,9 @@ const styles = StyleSheet.create({
         marginTop: 18,
         padding: 16,
         borderRadius: 16,
-        backgroundColor: Colors.surface,
+        backgroundColor: c.card,
         borderWidth: 1,
-        borderColor: Colors.border,
+        borderColor: c.cardDivider,
     },
 
     summaryRow: {
@@ -969,30 +977,30 @@ const styles = StyleSheet.create({
     },
 
     summaryLabel: {
-        color: Colors.textSecondary,
+        color: c.onCardMuted,
         fontSize: 13,
     },
 
     summaryValue: {
-        color: Colors.text,
+        color: c.onCard,
         fontSize: 13,
         fontWeight: '600',
     },
 
     summaryDivider: {
         height: 1,
-        backgroundColor: Colors.border,
+        backgroundColor: c.cardDivider,
         marginVertical: 8,
     },
 
     summaryLabelStrong: {
-        color: Colors.text,
+        color: c.onCard,
         fontSize: 14,
         fontWeight: '700',
     },
 
     summaryValueStrong: {
-        color: Colors.secondary,
+        color: c.goldOnCard,
         fontSize: 18,
         fontWeight: '700',
     },
@@ -1006,11 +1014,11 @@ const styles = StyleSheet.create({
         paddingHorizontal: 11,
         paddingVertical: 6,
         borderRadius: 10,
-        backgroundColor: Colors.surfaceSecondary,
+        backgroundColor: c.warning,
     },
 
     offPeakText: {
-        color: Colors.secondary,
+        color: c.goldOnCard,
         fontSize: 12,
         fontWeight: '600',
     },
@@ -1019,25 +1027,26 @@ const styles = StyleSheet.create({
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: Colors.surfaceDark,
+        backgroundColor: c.action,
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 11,
     },
 
     headerName: {
-        color: Colors.white,
+        color: c.onChrome,
         fontSize: 16,
         fontWeight: '600',
     },
 
     headerSubtitle: {
-        color: Colors.textMuted,
+        color: c.onChromeMuted,
         fontSize: 12,
         marginTop: 3,
     },
 
     chatContainer: {
+        backgroundColor: c.background,
         flex: 1,
     },
 
@@ -1061,43 +1070,40 @@ const styles = StyleSheet.create({
     },
 
     messageBubble: {
-        maxWidth: '80%',
-        paddingHorizontal: 13,
-        paddingVertical: 9,
-        borderRadius: 14,
+        ...luxury.panel,
+        maxWidth: '84%',
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.sm,
+        borderRadius: radius.card,
     },
 
     myMessage: {
-        backgroundColor: Colors.primary,
+        backgroundColor: c.action,
         borderBottomRightRadius: 3,
     },
 
     otherMessage: {
-        backgroundColor: Colors.surface,
+        backgroundColor: luxury.paper,
         borderBottomLeftRadius: 3,
         borderWidth: 1,
-        borderColor: Colors.border,
+        borderColor: c.cardDivider,
     },
 
-    messageText: {
-        fontSize: 14,
-        color: Colors.text,
-        lineHeight: 20,
-    },
+    messageText: { ...t.body, color: c.onCard },
 
     myMessageText: {
-        color: Colors.white,
+        color: c.onAction,
     },
 
     messageTime: {
-        fontSize: 10,
-        color: Colors.textMuted,
+        ...t.caption,
+        color: c.onCardMuted,
         textAlign: 'right',
         marginTop: 5,
     },
 
     myMessageTime: {
-        color: Colors.textMuted,
+        color: c.onChromeMuted,
     },
 
     readOnlyBar: {
@@ -1107,51 +1113,30 @@ const styles = StyleSheet.create({
         paddingHorizontal: 16,
         paddingVertical: 14,
         borderTopWidth: 1,
-        borderTopColor: Colors.borderDark,
-        backgroundColor: Colors.primary,
+        borderTopColor: c.outline,
+        backgroundColor: c.chrome,
     },
 
     readOnlyText: {
         flex: 1,
-        color: Colors.textMuted,
+        color: c.onChromeMuted,
         fontSize: 12,
         lineHeight: 17,
     },
 
     inputContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        backgroundColor: Colors.surface,
-        borderTopWidth: 1,
-        borderTopColor: Colors.border,
+        flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm,
+        padding: spacing.md, backgroundColor: c.chrome,
     },
-
     textInput: {
-        flex: 1,
-        maxHeight: 100,
-        minHeight: 42,
-        backgroundColor: Colors.background,
-        borderRadius: 22,
-        paddingHorizontal: 16,
-        paddingVertical: 10,
-        color: Colors.text,
-        fontSize: 14,
-        borderWidth: 1,
-        borderColor: Colors.border,
+        ...t.body, flex: 1, maxHeight: 140, minHeight: minTouchSize,
+        backgroundColor: c.card, borderRadius: radius.card,
+        paddingHorizontal: spacing.lg, paddingVertical: spacing.md, color: c.onCard,
     },
-
     sendButton: {
-        width: 42,
-        height: 42,
-        borderRadius: 21,
-        backgroundColor: Colors.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginLeft: 9,
+        width: minTouchSize, height: minTouchSize, borderRadius: radius.pill,
+        backgroundColor: c.selected, alignItems: 'center', justifyContent: 'center',
     },
-
     disabledSendButton: {
         opacity: 0.5,
     },
@@ -1164,13 +1149,15 @@ const styles = StyleSheet.create({
     },
 
     errorText: {
-        color: Colors.error,
+        color: c.danger,
         fontSize: 14,
         textAlign: 'center',
     },
 
     retryText: {
-        color: Colors.accent,
+        minHeight: minTouchSize,
+        paddingVertical: spacing.md,
+        color: c.text,
         fontWeight: '600',
         marginTop: 12,
     },
@@ -1183,7 +1170,7 @@ const styles = StyleSheet.create({
     },
 
     emptyText: {
-        color: Colors.textSecondary,
+        color: c.textMuted,
         fontSize: 14,
         textAlign: 'center',
         marginTop: 12,

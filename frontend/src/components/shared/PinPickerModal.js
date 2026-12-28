@@ -5,33 +5,20 @@ import * as MapLibreGL from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 
+import useMapStyle from '../../hooks/useMapStyle';
 import Colors from '../../constants/Colors';
 import { pinText, pointFromMapEvent, toPoint } from '../../utils/salonApplication';
 
-const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const KARACHI = [67.0011, 24.8607]; // [lng, lat]; only where the camera starts, never a chosen pin
 
 // Tap to place or move a pin, then confirm. Location is requested only on tap.
 export default function PinPickerModal({ visible, initial, onConfirm, onClose }) {
-  const [style, setStyle] = useState(null);
-  const [failed, setFailed] = useState(false);
+  const { tiles: style, failed, retry, onReady, onFailure, attempt } = useMapStyle(visible);
   const [draft, setDraft] = useState(initial || null);
   const [notice, setNotice] = useState('');
   const camera = useRef(null);
 
   useEffect(() => { if (visible) { setDraft(initial || null); setNotice(''); } }, [visible]);
-
-  useEffect(() => {
-    if (!visible || style) return undefined;
-    let live = true;
-    setFailed(false);
-    fetch(MAP_STYLE_URL)
-      .then(response => { if (!response.ok) throw new Error('style'); return response.json(); })
-      // Symbol layers need glyphs that are unavailable, as on the Explore map.
-      .then(json => { if (live) setStyle({ ...json, layers: json.layers.filter(layer => layer.type !== 'symbol') }); })
-      .catch(() => { if (live) setFailed(true); });
-    return () => { live = false; };
-  }, [visible, style]);
 
   const place = event => {
     const point = pointFromMapEvent(event);
@@ -70,8 +57,9 @@ export default function PinPickerModal({ visible, initial, onConfirm, onClose })
         </View>
 
         <View style={styles.mapBox}>
-          {style && (
-            <MapLibreGL.Map style={StyleSheet.absoluteFill} mapStyle={style} logo={false} compass={false}
+          {style && !failed && (
+            <MapLibreGL.Map key={attempt} onDidFinishLoadingMap={onReady} onDidFailLoadingMap={onFailure}
+              style={StyleSheet.absoluteFill} mapStyle={style} logo={false} compass={false}
               onPress={place}>
               <MapLibreGL.Camera ref={camera}
                 initialViewState={{ center: initial ? initial.coordinates : KARACHI, zoom: initial ? 16 : 11 }} />
@@ -88,7 +76,7 @@ export default function PinPickerModal({ visible, initial, onConfirm, onClose })
           {failed && (
             <View style={styles.center}>
               <Text style={styles.body}>The map could not load. Your details are saved; check your connection.</Text>
-              <Pressable accessibilityRole="button" style={styles.ghost} onPress={() => { setFailed(false); setStyle(null); }}>
+              <Pressable accessibilityRole="button" style={styles.ghost} onPress={retry}>
                 <Text style={styles.ghostText}>Retry map</Text>
               </Pressable>
             </View>

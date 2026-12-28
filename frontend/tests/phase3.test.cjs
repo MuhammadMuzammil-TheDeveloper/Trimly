@@ -22,7 +22,7 @@ function screen(name, mocks, props = {}) {
   });
   const view = mount(load(name).default, props);
   // Small presentational components of the screens are read in place.
-  const pure = ['AppointmentCard', 'StatusPill', 'StatusChip', 'SectionHeader', 'LoadingState', 'EmptyState', 'ErrorState', 'InfoRow', 'Stat', 'ErrorText'];
+  const pure = ['Feedback', 'AppointmentCard', 'StatusPill', 'StatusChip', 'SectionHeader', 'LoadingState', 'EmptyState', 'ErrorState', 'InfoRow', 'Stat', 'ErrorText'];
   return { view, alerts, load, tree: async () => expand(await settle(view), pure), close: () => view.unmount() };
 }
 

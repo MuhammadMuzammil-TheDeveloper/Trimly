@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 import React from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,8 +23,8 @@ export default function BarberMenu({ visible, onClose, navigation }) {
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close menu">
-        <Pressable style={styles.sheet} onPress={() => {}}>
+      <Pressable style={touch(styles.backdrop)} onPress={onClose} accessibilityLabel="Close menu">
+        <Pressable style={touch(styles.sheet)} onPress={() => {}}>
           <View style={styles.handle} />
           <Text style={styles.title}>{t('Menu')}</Text>
           {ITEMS.map((item) => (
@@ -53,17 +54,18 @@ export default function BarberMenu({ visible, onClose, navigation }) {
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
   sheet: {
-    backgroundColor: Colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24,
-    paddingHorizontal: 18, paddingTop: 10, paddingBottom: 28, borderTopWidth: 1, borderColor: Colors.border,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 28,
+    borderTopWidth: 1,
+    borderColor: Colors.border,
+    ...ui.sheet,
   },
   handle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: Colors.border, marginBottom: 14 },
   title: { color: Colors.text, fontSize: 20, fontWeight: '700', fontFamily: 'serif', marginBottom: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 60, paddingVertical: 8, borderRadius: 14 },
   rowPressed: { backgroundColor: Colors.surfaceSecondary },
-  iconBox: {
-    width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: Colors.surface,
-  },
+  iconBox: { width: 40, height: 40, backgroundColor: Colors.surface, ...ui.iconButton },
   rowText: { flex: 1 },
   label: { color: Colors.text, fontSize: 15, fontWeight: '700' },
   hint: { color: Colors.textSecondary, fontSize: 12, marginTop: 2 },

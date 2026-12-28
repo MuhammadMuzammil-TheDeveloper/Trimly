@@ -1,5 +1,5 @@
-
-import React, { useEffect, useMemo, useState } from 'react';
+import { ui } from '../../theme/luxury';
+import React from 'react';
 import {
   View,
   Text,
@@ -15,16 +15,22 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
+import { Feedback, readState } from '../../components/ui/Feedback';
 import Colors from '../../constants/Colors';
-import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
+import useBarberAppointments from '../../hooks/useBarberAppointments';
+import { appointmentAction, isOverdue, getServicesText, getDuration } from '../../utils/barberSchedule';
 import BarberHeader from '../../components/Barber/BarberHeader';
 import { offPeakDeadlineFromStart, respondByText } from '../../utils/respondBy';
 import RiskBadge from '../../components/Barber/RiskBadge';
 import { t } from '../../utils/barberText';
 
-/* ------------------------------------------------------------------ */
-/* Helpers                                                             */
-/* ------------------------------------------------------------------ */
+export { isOverdue };
+
+const ACTIONS = {
+  review: { icon: 'checkmark', label: 'Review request' },
+  start: { icon: 'play', label: 'Start Service' },
+  continue: { icon: 'play', label: 'Continue Service' },
+};
 
 const STATUS = {
   PENDING: {
@@ -91,10 +97,6 @@ const STATUS = {
 
 // A confirmed visit whose start time has passed and that nobody started yet.
 const OVERDUE = { label: 'Overdue', bg: '#FBE9E9', border: '#F2D8D8', color: '#B33A3A' };
-export const isOverdue = (item, now = Date.now()) =>
-  item?.status === 'CONFIRMED' && new Date(item.startTime).getTime() < now;
-
-const DONE = ['COMPLETED', 'CANCELLED', 'REJECTED', 'PENDING_BARBER', 'PENDING_CUSTOMER', 'EXPIRED', 'PENDING'];
 
 const formatWhen = (value) => {
   if (!value) return 'Time unavailable';
@@ -135,101 +137,14 @@ const formatWhen = (value) => {
   return `${day}, ${time}`;
 };
 
-const getServicesText = (item) => {
-  // Supports the backend's services array.
-  if (Array.isArray(item.services) && item.services.length > 0) {
-    return item.services
-      .map((service) => service.name)
-      .filter(Boolean)
-      .join(', ');
-  }
-
-  // Supports the older single-service response.
-  if (item.service?.name) {
-    return item.service.name;
-  }
-
-  return 'Service';
-};
-
-const getDuration = (item) => {
-  if (item.durationMinutes) return item.durationMinutes;
-
-  if (Array.isArray(item.services)) {
-    return item.services.reduce(
-      (total, service) => total + Number(service.durationMinutes || 0),
-      0
-    ) || 30;
-  }
-
-  return 30;
-};
-
 export default function BarberAppointmentsScreen({ navigation }) {
   const {
-    appointments,
-    loading,
-    actionId,
-    error,
-    loaded,
-    fetchAppointments,
-  } = useBarberAppointmentsStore();
-  // A failed first load is not an empty list: nothing is known about the counts.
-  const unknown = !!error && !loaded;
-
-  const [tab, setTab] = useState('upcoming');
-  const [refreshing, setRefreshing] = useState(false);
-  const openServiceScreen = (item) => {
-    navigation.navigate('ServiceInProgress', {
-      booking: item,
-    });
-  };
-  useEffect(() => {
-    fetchAppointments();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const onRefresh = async () => {
-    setRefreshing(true);
-
-    try {
-      await fetchAppointments();
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  /* -------------------------- derived ------------------------------ */
-
-  const upcoming = useMemo(
-    () =>
-      appointments
-        .filter((a) => !DONE.includes(a.status))
-        .sort(
-          (a, b) =>
-            new Date(a.startTime) - new Date(b.startTime)
-        ),
-    [appointments]
-  );
-
-  const completed = useMemo(
-    () =>
-      appointments
-        .filter((a) => a.status === 'COMPLETED')
-        .sort(
-          (a, b) =>
-            new Date(b.startTime) - new Date(a.startTime)
-        ),
-    [appointments]
-  );
-
-  const list = tab === 'upcoming' ? upcoming : completed;
-
-  const openDetails = (id) => {
-    navigation.navigate('AppointmentDetails', {
-      appointmentId: id,
-    });
-  };
+    loading, actionId, error, unknown, fetchAppointments, tab, setTab,
+    refreshing, onRefresh, upcoming, completed, list, openDetails, openAction,
+  } = useBarberAppointments(navigation);
+  const blocking = loading && !refreshing;
+  const state = readState({ loading: blocking, error, empty: !list.length,
+    keepData: !unknown && !blocking && !!list.length });
 
   /* --------------------------- pieces ------------------------------ */
 
@@ -255,39 +170,13 @@ export default function BarberAppointmentsScreen({ navigation }) {
 
   const ActionButton = ({ item }) => {
     const busy = actionId === item._id;
-
-    let config = null;
-
-    if (
-      item.status === 'PENDING_BARBER' ||
-      item.status === 'PENDING' ||
-      item.status === 'PENDING_BARBER_APPROVAL'
-    ) {
-      config = {
-        icon: 'checkmark',
-        label: 'Review request',
-        onPress: () => navigation.navigate('BookingRequestDetails', { bookingId: item._id }),
-      };
-    } else if (item.status === 'CONFIRMED') {
-      config = {
-        icon: 'play',
-        label: 'Start Service',
-        onPress: () => openServiceScreen(item),
-      };
-    } else if (item.status === 'IN_PROGRESS') {
-      config = {
-        icon: 'play',
-        label: 'Continue Service',
-        onPress: () => openServiceScreen(item),
-      };
-    }
-
+    const config = ACTIONS[appointmentAction(item.status)];
     if (!config) return null;
 
     return (
       <TouchableOpacity
         style={[styles.primaryButton, busy && styles.disabled]}
-        onPress={config.onPress}
+        onPress={() => openAction(item)}
         disabled={busy}
         activeOpacity={0.85}
       >
@@ -472,48 +361,24 @@ export default function BarberAppointmentsScreen({ navigation }) {
         </View>
 
         {/* List */}
-        {loading && !refreshing ? (
-          <ActivityIndicator
-            color={Colors.secondary}
-            style={{ marginVertical: 60 }}
-          />
-        ) : unknown ? (
-          <View style={styles.emptyCard}>
-            <MaterialCommunityIcons name="cloud-alert" size={30} color={Colors.error} />
-            <Text style={styles.emptyTitle}>{t('Appointments could not be loaded')}</Text>
-            <Text style={styles.emptySub}>{error}</Text>
-            <TouchableOpacity style={styles.retryButton} activeOpacity={0.85} onPress={() => fetchAppointments()}
-              accessibilityRole="button">
-              <Text style={styles.retryText}>{t('Try again')}</Text>
-            </TouchableOpacity>
-          </View>
-        ) : list.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <MaterialCommunityIcons
-              name={
-                tab === 'upcoming'
-                  ? 'calendar-blank-outline'
-                  : 'check-circle-outline'
-              }
-              size={30}
-              color={Colors.textMuted}
-            />
-
-            <Text style={styles.emptyTitle}>
-              {tab === 'upcoming'
-                ? t('No upcoming appointments')
-                : t('No completed appointments yet')}
-            </Text>
-
-            <Text style={styles.emptySub}>
-              {tab === 'upcoming'
-                ? t('New bookings from your clients will appear here.')
-                : t('Finished services will be listed here.')}
-            </Text>
-          </View>
+        {state === 'loading' ? (
+          <Feedback state="loading" color={Colors.secondary} styles={{ container: { marginVertical: 60 } }} />
+        ) : state === 'error' ? (
+          <Feedback state="error" message={error} action={t('Try again')}
+            title={t('Appointments could not be loaded')}
+            icon={<MaterialCommunityIcons name="cloud-alert" size={30} color={Colors.error} />}
+            onAction={fetchAppointments}
+            styles={{ container: styles.emptyCard, title: styles.emptyTitle,
+              message: styles.emptySub, button: styles.retryButton, label: styles.retryText }} />
+        ) : state === 'empty' ? (
+          <Feedback state="empty" styles={{ container: styles.emptyCard, title: styles.emptyTitle, message: styles.emptySub }}
+            icon={<MaterialCommunityIcons name={tab === 'upcoming' ? 'calendar-blank-outline' : 'check-circle-outline'}
+              size={30} color={Colors.textMuted} />}
+            title={tab === 'upcoming' ? t('No upcoming appointments') : t('No completed appointments yet')}
+            message={tab === 'upcoming' ? t('New bookings from your clients will appear here.') : t('Finished services will be listed here.')} />
         ) : (
           <>
-          {!!error && (
+          {state === 'stale' && (
             <TouchableOpacity style={styles.staleNotice} onPress={() => fetchAppointments()} accessibilityRole="button"
               accessibilityLabel={`Not refreshed: ${error}. Try again`}>
               <Text style={styles.staleText}>{t('Not refreshed: {error}. Try again', { error })}</Text>
@@ -544,16 +409,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
 
-  retryButton: {
-    minHeight: 44,
-    minWidth: 120,
-    marginTop: 14,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.primary,
-  },
+  retryButton: { minWidth: 120, marginTop: 14, paddingHorizontal: 20, ...ui.action },
   retryText: {
     color: Colors.accent,
     fontSize: 14,
@@ -572,12 +428,12 @@ const styles = StyleSheet.create({
   header: {
     height: 56,
     paddingHorizontal: 18,
-    backgroundColor: Colors.primary,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     borderBottomWidth: 1,
     borderBottomColor: Colors.borderDark,
+    ...ui.glass,
   },
 
   brandRow: {
@@ -634,10 +490,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  scrollView: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
+  scrollView: { flex: 1, ...ui.canvas },
 
   scrollContent: {
     paddingHorizontal: 14,
@@ -661,12 +514,11 @@ const styles = StyleSheet.create({
 
   tabs: {
     flexDirection: 'row',
-    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 14,
     padding: 4,
     marginBottom: 18,
+    ...ui.card,
   },
 
   tab: {
@@ -692,15 +544,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  card: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 18,
-    padding: 14,
-    marginBottom: 14,
-    elevation: 2,
-  },
+  card: { borderWidth: 1, borderColor: Colors.border, padding: 14, marginBottom: 14, elevation: 2, ...ui.card },
 
   cardTop: {
     flexDirection: 'row',
@@ -743,12 +587,11 @@ const styles = StyleSheet.create({
   timeBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceSecondary,
-    borderRadius: 11,
     paddingVertical: 11,
     paddingHorizontal: 12,
     marginTop: 14,
     marginBottom: 12,
+    ...ui.ticket,
   },
 
   timeText: {
@@ -780,11 +623,12 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: Colors.accent,
-    borderRadius: 12,
     paddingVertical: 13,
     gap: 7,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   primaryButtonText: {
@@ -796,12 +640,13 @@ const styles = StyleSheet.create({
   secondaryButton: {
     flex: 1,
     alignItems: 'center',
-    justifyContent: 'center',
     backgroundColor: Colors.background,
     borderWidth: 1,
     borderColor: Colors.border,
-    borderRadius: 12,
     paddingVertical: 13,
+    borderRadius: ui.radius.pill,
+    minHeight: ui.minTouchSize,
+    justifyContent: "center",
   },
 
   fullWidthButton: {
@@ -830,14 +675,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  emptyCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 18,
-    padding: 28,
-    alignItems: 'center',
-  },
+  emptyCard: { borderWidth: 1, borderColor: Colors.border, padding: 28, alignItems: 'center', ...ui.card },
 
   emptyTitle: {
     color: Colors.text,

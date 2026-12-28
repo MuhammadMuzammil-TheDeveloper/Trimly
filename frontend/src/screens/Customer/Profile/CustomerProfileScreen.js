@@ -22,69 +22,46 @@ import ReviewList from '../../../components/shared/ReviewList';
 import { accountOf } from '../../../utils/bookingUtils';
 import useAuthStore from '../../../store/useAuthStore';
 import useNotificationStore from '../../../store/useNotificationStore';
-import Colors from '../../../constants/Colors';
+import { useThemedStyles } from '../../../theme/useTheme';
+import useMotionEnabled from '../../../hooks/useMotionEnabled';
 
 // Loyalty notices already opened. A remounted profile must not open one again.
 const openedNotices = new WeakSet();
 
-// Reusable menu row
-const MenuRow = ({
-  icon,
-  title,
-  subtitle,
-  iconColor = '#74665A',
-  iconBackground = '#F5F2ED',
-  rightText,
-  danger = false,
-  onPress,
-}) => (
-  <Pressable style={styles.menuRow} onPress={onPress}>
-    <View style={[styles.menuIcon, { backgroundColor: iconBackground }]}>
-      <Ionicons
-        name={icon}
-        size={18}
-        color={danger ? Colors.error : iconColor}
-      />
+const pressedStyle = (base, down) => ({ pressed }) => [base, pressed && down];
+
+function MenuRow({ icon, title, onPress, danger, status }) {
+  const s = useThemedStyles(makeStyles);
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={pressedStyle(s.row, s.pressed)}>
+      <Ionicons name={icon} size={21} color={danger ? s.danger.color : s.label.color} />
+      <Text style={[s.label, danger && s.danger]}>{title}</Text>
+      {!!status && <Text style={s.status}>{status}</Text>}
+      <Ionicons name="chevron-forward" size={18} color={s.status.color} />
+    </Pressable>
+  );
+}
+
+function Portrait({ uri, initials }) {
+  const s = useThemedStyles(makeStyles);
+  const [failed, setFailed] = useState(null);
+  return (
+    <View accessible={false} style={s.portrait}>
+      {uri && failed !== uri ? (
+        <Image source={{ uri }} style={StyleSheet.absoluteFillObject} onError={() => setFailed(uri)} />
+      ) : <Text style={s.initials}>{initials}</Text>}
+      <View style={s.fade} />
+      <View style={s.shade} />
     </View>
-
-    <View style={styles.menuContent}>
-      <Text style={[styles.menuTitle, danger && styles.dangerText]}>
-        {title}
-      </Text>
-
-      {!!subtitle && (
-        <Text style={styles.menuSubtitle} numberOfLines={1}>
-          {subtitle}
-        </Text>
-      )}
-    </View>
-
-    {rightText ? (
-      <Text style={styles.rightText}>{rightText}</Text>
-    ) : null}
-
-    <Ionicons
-      name="chevron-forward"
-      size={17}
-      color={danger ? Colors.error : Colors.textMuted}
-    />
-  </Pressable>
-);
-
-// Reusable section
-const MenuSection = ({ title, children }) => (
-  <View style={styles.section}>
-    <Text style={styles.sectionTitle}>{title}</Text>
-    <View style={styles.menuCard}>{children}</View>
-  </View>
-);
+  );
+}
 
 // Reusable information modal
-const ProfileModal = ({ visible, title, message, onClose, icon }) => (
+const ProfileModal = ({ visible, title, message, onClose, icon, styles, animate }) => (
   <Modal
     visible={visible}
     transparent
-    animationType="fade"
+    animationType={animate ? 'fade' : 'none'}
     onRequestClose={onClose}
   >
     <View style={styles.modalOverlay}>
@@ -93,7 +70,7 @@ const ProfileModal = ({ visible, title, message, onClose, icon }) => (
           <Ionicons
             name={icon || 'information-circle-outline'}
             size={27}
-            color={Colors.accent}
+            color={styles.gold.color}
           />
         </View>
 
@@ -102,7 +79,7 @@ const ProfileModal = ({ visible, title, message, onClose, icon }) => (
         <Text style={styles.modalMessage}>{message}</Text>
 
         <Pressable
-          style={styles.modalButton}
+          style={pressedStyle(styles.modalButton, styles.dim)} accessibilityRole="button"
           onPress={onClose}
         >
           <Text style={styles.modalButtonText}>Got it</Text>
@@ -113,6 +90,8 @@ const ProfileModal = ({ visible, title, message, onClose, icon }) => (
 );
 
 const CustomerProfileScreen = ({ route } = {}) => {
+  const styles = useThemedStyles(makeStyles);
+  const animate = useMotionEnabled();
   const navigation = useNavigation();
   const { user, logout, token } = useAuthStore();
   const account = accountOf({ user });
@@ -144,7 +123,7 @@ const CustomerProfileScreen = ({ route } = {}) => {
   }, [loyaltyNotice]);
 
   const name = user?.name || 'Customer';
-  const phone = user?.phone || 'Phone number unavailable';
+  const phone = user?.phone || user?.email || 'Phone number unavailable';
 
   const initials = name
     .split(' ')
@@ -154,12 +133,6 @@ const CustomerProfileScreen = ({ route } = {}) => {
     .join('');
 
   const modalContent = {
-    saved: {
-      title: 'Saved Salons & Barbers',
-      message:
-        'Your favourite salons and barbers will be available here. The dedicated favorites section is coming soon.',
-      icon: 'heart-outline',
-    },
     security: {
       title: 'Account Security',
       message:
@@ -216,297 +189,83 @@ const CustomerProfileScreen = ({ route } = {}) => {
   const currentModal = modalContent[activeModal];
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <StatusBar
-        barStyle="dark-content"
-        backgroundColor={Colors.background}
-      />
-
-      {/* Header */}
-      <View style={styles.header}>
-        <View style={styles.brand}>
-          <Text style={styles.brandName}>Trimly</Text>
-          <View style={styles.brandDot} />
-        </View>
-
-        <Text style={styles.headerTitle}>Profile</Text>
-
-        <Pressable
-          style={styles.headerButton}
-          onPress={() => navigation.navigate('Notifications')}
-        >
-          <Ionicons
-            name="notifications-outline"
-            size={22}
-            color={Colors.primary}
-          />
-        </Pressable>
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* Profile Information */}
-        <View style={styles.profileSection}>
-          <View style={styles.avatarWrapper}>
-            {user?.profilePhoto ? (
-              <Image
-                source={{ uri: user.profilePhoto }}
-                style={styles.avatar}
-              />
-            ) : (
-              <View style={styles.avatarFallback}>
-                <Text style={styles.initials}>{initials}</Text>
-              </View>
-            )}
-
-            <Pressable
-              style={styles.editAvatar}
-              onPress={() =>
-                navigation.navigate('EditCustomerProfile')
-              }
-              hitSlop={8}
-            >
-              <Ionicons
-                name="pencil"
-                size={13}
-                color={Colors.white}
-              />
+    <View style={styles.page}>
+      <StatusBar barStyle="light-content" backgroundColor={styles.header.backgroundColor} />
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+        <SafeAreaView style={styles.header} edges={['top']}>
+          <View style={styles.top}>
+            <Text style={styles.brand}>trimly</Text>
+            <Text accessibilityRole="header" style={styles.title}>Profile</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Notifications"
+              style={pressedStyle(styles.bell, styles.dim)} onPress={() => navigation.navigate('Notifications')}>
+              <Ionicons name="notifications-outline" size={24} color={styles.name.color} />
             </Pressable>
           </View>
-
-          <Text style={styles.userName}>{name}</Text>
-
-          <View style={styles.profileMeta}>
-            <Text style={styles.phone}>{phone}</Text>
-
-            {user?.isVerified && (
-              <View style={styles.verifiedBadge}>
-                <Ionicons
-                  name="checkmark-circle"
-                  size={13}
-                  color={Colors.textGold}
-                />
-                <Text style={styles.verifiedText}>VERIFIED</Text>
+          <View style={styles.identity}>
+            <Portrait key={account} uri={user?.profilePhoto} initials={initials} />
+            <View style={styles.bio}>
+              <View style={styles.nameRow}>
+                <Text style={styles.name}>{name}</Text>
+                {!!user?.isVerified && <Ionicons name="checkmark-circle" size={18}
+                  accessible accessibilityLabel="Verified" color={styles.verified.color} />}
               </View>
-            )}
-          </View>
-
-          <Text style={styles.profileCaption}>
-            Your personal grooming profile
-          </Text>
-        </View>
-
-        {/* Rewards */}
-        <Pressable
-          style={styles.rewardsCard}
-          accessibilityRole="button"
-          accessibilityHint="Opens your points history"
-          disabled={!account || !token}
-          onPress={() => {
-            if (!summary.loading) summary.reload();
-            openModal(rewardsKey);
-          }}
-        >
-          <View style={styles.orbitalOne} />
-          <View style={styles.orbitalTwo} />
-
-          <View style={styles.rewardsHeader}>
-            <View style={styles.rewardsHeading}>
-              <MaterialCommunityIcons
-                name="content-cut"
-                size={17}
-                color={Colors.accent}
-              />
-              <Text style={styles.rewardsTitle}>TRIMLY REWARDS</Text>
+              <Text selectable style={styles.phone}>{phone}</Text>
+              <Pressable accessibilityRole="button" style={pressedStyle(styles.edit, styles.dim)}
+                onPress={() => navigation.navigate('EditCustomerProfile')}>
+                <Ionicons name="pencil-outline" size={17} color={styles.name.color} />
+                <Text style={styles.editLabel}>Edit profile</Text>
+              </Pressable>
             </View>
-
-            <Ionicons name="chevron-forward" size={19} color={Colors.accent} />
           </View>
+        </SafeAreaView>
 
-          <Text style={styles.rewardsMainText}>
-            {summary.data ? pointsText(summary.data.balance) : summary.loading ? 'Loading points…' : 'Balance unavailable'}
-          </Text>
-
-          <Text style={styles.rewardsDescription}>
-            {summary.data ? bonusText(summary.data.visitsUntilBonus) : 'Earn points when you complete and pay for a visit.'}
-          </Text>
-
-          <View style={styles.rewardsBottom}>
-            <Text style={styles.rewardsBottomText}>
-              {summary.error ? 'Retry and view history' : 'View points history'}
-            </Text>
-
-            <MaterialCommunityIcons
-              name="star-four-points"
-              size={20}
-              color={Colors.accent}
-            />
-          </View>
-        </Pressable>
-
-        {/* AI Hairstyle Studio */}
-        <Pressable
-          style={styles.aiCard}
-          onPress={() => openModal('ai')}
-        >
-          <View style={styles.aiIcon}>
-            <Ionicons
-              name="sparkles"
-              size={19}
-              color={Colors.accent}
-            />
-          </View>
-
-          <View style={styles.aiContent}>
-            <View style={styles.aiTitleRow}>
-              <Text style={styles.aiTitle}>AI Hairstyle Studio</Text>
-              <Text style={styles.betaTag}>BETA</Text>
+        <View style={styles.body}>
+          <Pressable accessibilityRole="button" accessibilityHint="Opens your points history"
+            style={pressedStyle(styles.ticket, animate ? styles.down : styles.dim)}
+            disabled={!account || !token}
+            onPress={() => {
+              if (!summary.loading) summary.reload();
+              openModal(rewardsKey);
+            }}>
+            <View style={styles.pass}>
+              <View style={styles.copy}>
+                <Text style={styles.gold}>★  TRIMLY REWARDS</Text>
+                <Text style={styles.amount}>{summary.data ? pointsText(summary.data.balance)
+                  : summary.loading ? 'Loading points.' : 'Balance unavailable'}</Text>
+                <Text style={styles.description}>{summary.data ? bonusText(summary.data.visitsUntilBonus)
+                  : 'Earn points when you complete and pay for a visit.'}</Text>
+              </View>
+              <MaterialCommunityIcons accessible={false} name="content-cut" size={62}
+                color={styles.gold.color} style={styles.art} />
             </View>
-
-            <Text style={styles.aiSubtitle}>
-              Discover a look that suits you.
-            </Text>
-          </View>
-
-          <View style={styles.chevronCircle}>
-            <Ionicons
-              name="chevron-forward"
-              size={16}
-              color={Colors.textSecondary}
-            />
-          </View>
-        </Pressable>
-
-        {/* Saved & Engagement */}
-        <MenuSection title="SAVED & ENGAGEMENT">
-          <MenuRow
-            icon="star-outline"
-            title="My reviews"
-            subtitle="Your ratings and feedback"
-            iconColor="#8C6337"
-            iconBackground="#F5EFE6"
-            onPress={() => openModal('reviews')}
-          />
-          <View style={styles.divider} />
-          <MenuRow
-  icon="heart"
-  title="Saved Salons & Barbers"
-  subtitle="Your favourite places and professionals"
-  iconColor="#8C6337"
-  iconBackground="#F5EFE6"
-  onPress={openFavorites}
-/>
-
-          <View style={styles.divider} />
-
-          <MenuRow
-            icon="shield-checkmark-outline"
-            title="Account Security"
-            subtitle={
-              user?.isVerified
-                ? 'Your account is verified'
-                : 'Verification status'
-            }
-            iconColor="#4B6B59"
-            iconBackground="#EDF3EE"
-            rightText={user?.isVerified ? 'ACTIVE' : 'PENDING'}
-            onPress={() => openModal('security')}
-          />
-        </MenuSection>
-
-        {/* Preferences */}
-        <MenuSection title="PREFERENCES & SETTINGS">
-          <MenuRow
-            icon="card-outline"
-            title="Payment Methods"
-            subtitle="Manage your payment options"
-            onPress={() => openModal('payments')}
-          />
-
-          <View style={styles.divider} />
-
-          <MenuRow
-            icon="notifications-outline"
-            title="Notifications & Reminders"
-            subtitle="View your appointment updates"
-            onPress={() => navigation.navigate('Notifications')}
-          />
-
-          <View style={styles.divider} />
-
-          <MenuRow
-            icon="document-text-outline"
-            title="Terms & Policies"
-            subtitle="Privacy and booking terms"
-            onPress={() => openModal('terms')}
-          />
-        </MenuSection>
-
-        {/* Session */}
-        <MenuSection title="SESSION & SECURITY">
-          <MenuRow
-            icon="lock-closed-outline"
-            title="Change Password"
-            subtitle="Update your account password"
-            iconColor="#4B6B59"
-            iconBackground="#EDF3EE"
-            onPress={handleChangePassword}
-          />
-
-          <View style={styles.divider} />
-
-          <Pressable
-            style={styles.menuRow}
-            onPress={handleLogout}
-          >
-            <View style={styles.menuIcon}>
-              <Ionicons
-                name="log-out-outline"
-                size={18}
-                color={Colors.textSecondary}
-              />
+            <View style={styles.tear}>
+              <View style={[styles.notch, { left: -10 }]} />
+              <View style={[styles.notch, { right: -10 }]} />
             </View>
-
-            <View style={styles.menuContent}>
-              <Text style={styles.menuTitle}>
-                Sign Out of Account
-              </Text>
-
-              <Text style={styles.menuSubtitle}>
-                Sign out from this device
-              </Text>
+            <View style={styles.history}>
+              <Text style={styles.label}>{summary.error ? 'Retry and view history' : 'View points history'}</Text>
+              <Ionicons name="arrow-forward" size={22} color={styles.label.color} />
             </View>
-
-            <Ionicons
-              name="chevron-forward"
-              size={17}
-              color={Colors.textMuted}
-            />
           </Pressable>
 
-          <View style={styles.divider} />
-
-          <MenuRow
-            icon="trash-outline"
-            title="Delete Account & Personal Data"
-            subtitle="Permanently remove your account"
-            danger
-            iconBackground="#FDECEC"
-            onPress={() => openModal('delete')}
-          />
-        </MenuSection>
-
-        {/* Footer */}
-        <View style={styles.footer}>
-          <Text style={styles.footerBrand}>
-            Trimly Concierge
-          </Text>
-
-          <Text style={styles.footerCaption}>
-            Crafted for refined grooming
-          </Text>
+          <View style={styles.group}>
+            <MenuRow icon="heart-outline" title="Saved Salons & Barbers" onPress={openFavorites} />
+            <MenuRow icon="star-outline" title="My reviews" onPress={() => openModal('reviews')} />
+            <MenuRow icon="notifications-outline" title="Notifications & Reminders" onPress={() => navigation.navigate('Notifications')} />
+            <MenuRow icon="shield-checkmark-outline" title="Account Security"
+              status={user?.isVerified ? undefined : 'Pending'} onPress={() => openModal('security')} />
+          </View>
+          <View style={styles.group}>
+            <MenuRow icon="sparkles-outline" title="AI Hairstyle Studio" status="Coming soon" onPress={() => openModal('ai')} />
+            <MenuRow icon="card-outline" title="Payment Methods" onPress={() => openModal('payments')} />
+            <MenuRow icon="document-text-outline" title="Terms & Policies" onPress={() => openModal('terms')} />
+          </View>
+          <Text accessibilityRole="header" style={styles.section}>Session & Security</Text>
+          <View style={styles.group}>
+            <MenuRow icon="lock-closed-outline" title="Change Password" onPress={handleChangePassword} />
+            <MenuRow icon="log-out-outline" title="Sign Out of Account" onPress={handleLogout} />
+            <MenuRow icon="trash-outline" title="Delete Account & Personal Data" danger onPress={() => openModal('delete')} />
+          </View>
         </View>
       </ScrollView>
 
@@ -519,7 +278,7 @@ const CustomerProfileScreen = ({ route } = {}) => {
       )}
 
       {/* Information Modal */}
-      <ProfileModal
+      <ProfileModal styles={styles} animate={animate}
         visible={!!currentModal}
         title={currentModal?.title}
         message={currentModal?.message}
@@ -531,7 +290,7 @@ const CustomerProfileScreen = ({ route } = {}) => {
       <Modal
         visible={activeModal === 'logout'}
         transparent
-        animationType="fade"
+        animationType={animate ? 'fade' : 'none'}
         onRequestClose={closeModal}
       >
         <View style={styles.modalOverlay}>
@@ -540,7 +299,7 @@ const CustomerProfileScreen = ({ route } = {}) => {
               <Ionicons
                 name="log-out-outline"
                 size={27}
-                color={Colors.accent}
+                color={styles.gold.color}
               />
             </View>
 
@@ -553,7 +312,7 @@ const CustomerProfileScreen = ({ route } = {}) => {
             </Text>
 
             <Pressable
-              style={styles.modalButton}
+              style={pressedStyle(styles.modalButton, styles.dim)} accessibilityRole="button"
               onPress={confirmLogout}
             >
               <Text style={styles.modalButtonText}>
@@ -562,7 +321,7 @@ const CustomerProfileScreen = ({ route } = {}) => {
             </Pressable>
 
             <Pressable
-              style={styles.cancelButton}
+              style={pressedStyle(styles.cancelButton, styles.dim)} accessibilityRole="button"
               onPress={closeModal}
             >
               <Text style={styles.cancelButtonText}>
@@ -572,465 +331,65 @@ const CustomerProfileScreen = ({ route } = {}) => {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 };
 
-const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Colors.background,
-  },
-
-  header: {
-    height: 58,
-    paddingHorizontal: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
-  },
-
-  brand: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-
-  brandName: {
-    fontSize: 21,
-    fontWeight: '700',
-    fontFamily: 'serif',
-    color: Colors.primary,
-  },
-
-  brandDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.secondary,
-    marginLeft: 5,
-    marginTop: 9,
-  },
-
-  headerTitle: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    textAlign: 'center',
-    fontSize: 15,
-    fontWeight: '600',
-    color: Colors.primary,
-  },
-
-  headerButton: {
-    width: 34,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1,
-  },
-
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 20,
-    paddingBottom: 35,
-  },
-
-  profileSection: {
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-
-  avatarWrapper: {
-    position: 'relative',
-    marginBottom: 15,
-  },
-
-  avatar: {
-    width: 88,
-    height: 88,
-    borderRadius: 23,
-    borderWidth: 2,
-    borderColor: Colors.secondary,
-  },
-
-  avatarFallback: {
-    width: 88,
-    height: 88,
-    borderRadius: 23,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 2,
-    borderColor: Colors.secondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  initials: {
-    fontSize: 28,
-    fontWeight: '700',
-    color: Colors.primary,
-    fontFamily: 'serif',
-  },
-
-  editAvatar: {
-    position: 'absolute',
-    right: -5,
-    bottom: -4,
-    width: 27,
-    height: 27,
-    borderRadius: 14,
-    backgroundColor: Colors.primary,
-    borderWidth: 2,
-    borderColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  userName: {
-    fontSize: 25,
-    fontWeight: '700',
-    fontFamily: 'serif',
-    color: Colors.primary,
-    marginBottom: 7,
-  },
-
-  profileMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-
-  phone: {
-    fontSize: 13,
-    color: Colors.textSecondary,
-  },
-
-  verifiedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-
-  verifiedText: {
-    fontSize: 9,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    color: Colors.textGold,
-  },
-
-  profileCaption: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 7,
-  },
-
-  rewardsCard: {
-    backgroundColor: Colors.backgroundDark,
-    borderRadius: 20,
-    padding: 19,
-    marginBottom: 16,
-    overflow: 'hidden',
-  },
-
-  orbitalOne: {
-    position: 'absolute',
-    width: 230,
-    height: 230,
-    borderRadius: 115,
-    borderWidth: 1,
-    borderColor: 'rgba(229,184,117,0.10)',
-    top: -100,
-    right: -65,
-  },
-
-  orbitalTwo: {
-    position: 'absolute',
-    width: 310,
-    height: 310,
-    borderRadius: 155,
-    borderWidth: 1,
-    borderColor: 'rgba(229,184,117,0.06)',
-    top: -135,
-    right: -105,
-  },
-
-  rewardsHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 22,
-  },
-
-  rewardsHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-
-  rewardsTitle: {
-    color: Colors.accent,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-  },
-
-  rewardsMainText: {
-    fontSize: 25,
-    fontFamily: 'serif',
-    color: Colors.textLight,
-    marginBottom: 5,
-  },
-
-  rewardsDescription: {
-    fontSize: 12,
-    lineHeight: 19,
-    color: Colors.textMuted,
-    maxWidth: '85%',
-  },
-
-  rewardsBottom: {
-    marginTop: 19,
-    paddingTop: 13,
-    borderTopWidth: 1,
-    borderTopColor: Colors.borderDark,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-
-  rewardsBottomText: {
-    fontSize: 11,
-    color: Colors.accent,
-  },
-
-  aiCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FBF7F0',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 24,
-  },
-
-  aiIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-
-  aiContent: {
-    flex: 1,
-  },
-
-  aiTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    marginBottom: 4,
-  },
-
-  aiTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: Colors.primary,
-  },
-
-  betaTag: {
-    overflow: 'hidden',
-    backgroundColor: Colors.secondary,
-    color: Colors.white,
-    fontSize: 9,
-    fontWeight: '800',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: 5,
-  },
-
-  aiSubtitle: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-  },
-
-  chevronCircle: {
-    width: 29,
-    height: 29,
-    borderRadius: 15,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-
-  section: {
-    marginBottom: 21,
-  },
-
-  sectionTitle: {
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1,
-    color: Colors.textSecondary,
-    marginLeft: 4,
-    marginBottom: 9,
-  },
-
-  menuCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 16,
-    paddingHorizontal: 13,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-
-  menuRow: {
-    minHeight: 66,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-  },
-
-  menuIcon: {
-    width: 37,
-    height: 37,
-    borderRadius: 11,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-
-  menuContent: {
-    flex: 1,
-    marginRight: 8,
-  },
-
-  menuTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.primary,
-    marginBottom: 4,
-  },
-
-  menuSubtitle: {
-    fontSize: 10.5,
-    color: Colors.textSecondary,
-  },
-
-  rightText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: Colors.success,
-    marginRight: 8,
-  },
-
-  dangerText: {
-    color: Colors.error,
-  },
-
-  divider: {
-    height: 1,
-    backgroundColor: Colors.background,
-    marginLeft: 49,
-  },
-
-  footer: {
-    alignItems: 'center',
-    marginTop: 3,
-    marginBottom: 15,
-  },
-
-  footerBrand: {
-    fontFamily: 'serif',
-    fontStyle: 'italic',
-    fontSize: 14,
-    color: Colors.textGold,
-    marginBottom: 5,
-  },
-
-  footerCaption: {
-    fontSize: 10,
-    color: Colors.textMuted,
-  },
-
-  // Modal styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.48)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 25,
-  },
-
-  modalCard: {
-    width: '100%',
-    backgroundColor: Colors.surface,
-    borderRadius: 20,
-    padding: 24,
-    alignItems: 'center',
-  },
-
-  modalIcon: {
-    width: 55,
-    height: 55,
-    borderRadius: 18,
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-
-  modalTitle: {
-    fontSize: 21,
-    fontWeight: '700',
-    fontFamily: 'serif',
-    color: Colors.primary,
-    marginBottom: 10,
-    textAlign: 'center',
-  },
-
-  modalMessage: {
-    fontSize: 13,
-    lineHeight: 21,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    marginBottom: 22,
-  },
-
-  modalButton: {
-    width: '100%',
-    height: 48,
-    backgroundColor: Colors.primary,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  modalButtonText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-
-  cancelButton: {
-    paddingVertical: 13,
-  },
-
-  cancelButtonText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-});
+function makeStyles({ colors: c, typography: t, spacing: p, radius: r, minTouchSize, luxury: l }) {
+  const line = { flexDirection: 'row', alignItems: 'center', gap: p.sm };
+  const target = { minHeight: minTouchSize, alignItems: 'center', justifyContent: 'center' };
+  return {
+    page: { flex: 1, backgroundColor: l.canvas },
+    scroll: { paddingBottom: p.xl },
+    header: { ...l.glass, borderTopWidth: 0, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, overflow: 'hidden' },
+    top: { ...line, paddingStart: p.lg, paddingEnd: p.sm, gap: p.md },
+    brand: { ...t.heading, fontWeight: '800', color: c.onChrome },
+    title: { ...t.subheading, fontWeight: '500', color: c.onChrome, borderLeftWidth: 1,
+      borderLeftColor: c.onChromeMuted, paddingLeft: p.md, flex: 1 },
+    bell: { ...target, width: minTouchSize },
+    identity: { flexDirection: 'row', alignItems: 'flex-end' },
+    portrait: { width: '40%', aspectRatio: 1, alignItems: 'center', justifyContent: 'center' },
+    fade: { ...StyleSheet.absoluteFillObject, backgroundImage: l.fade },
+    shade: { ...StyleSheet.absoluteFillObject, backgroundImage: l.portrait },
+    initials: { ...t.title, color: c.onChrome },
+    bio: { flex: 1, alignSelf: 'center', padding: p.md, paddingStart: p.xs, gap: p.xs },
+    nameRow: { ...line, gap: p.xs },
+    name: { ...t.heading, flexShrink: 1, color: c.onChrome },
+    phone: { ...t.body, color: c.onChromeMuted },
+    verified: { color: c.success },
+    edit: { ...line, minHeight: minTouchSize, alignSelf: 'flex-start' },
+    editLabel: { ...t.label, color: c.onChrome, flexShrink: 1 },
+    body: { padding: p.lg, paddingTop: p.xl, gap: p.lg },
+    ticket: { ...l.raised, borderWidth: 1, borderColor: l.gold, backgroundColor: c.card, borderRadius: r.card },
+    pass: { ...line, padding: p.lg },
+    copy: { flex: 1, gap: p.xs },
+    art: { opacity: 0.7, transform: [{ rotate: '-35deg' }] },
+    gold: { ...t.caption, fontWeight: '800', letterSpacing: 1, color: c.goldOnCard },
+    amount: { ...t.title, color: c.onCard },
+    description: { ...t.body, color: c.onCardMuted },
+    tear: { borderTopWidth: 1, borderColor: l.gold, borderStyle: 'dashed' },
+    notch: { position: 'absolute', top: -10, width: 19, height: 19, borderRadius: 10, backgroundColor: l.canvas },
+    history: { ...line, paddingHorizontal: p.lg, minHeight: 54, paddingVertical: p.sm },
+    group: { ...l.panel, backgroundColor: l.paper, borderRadius: r.card, overflow: 'hidden' },
+    row: { ...line, gap: p.md, paddingHorizontal: p.lg, paddingVertical: p.md, minHeight: 56,
+      borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.cardDivider },
+    label: { ...t.label, flex: 1, color: c.onCard },
+    status: { ...t.caption, color: c.onCardMuted, maxWidth: '35%' },
+    danger: { color: c.onError },
+    section: { ...t.subheading, color: c.onCard },
+    pressed: l.pressed,
+    dim: { opacity: 0.68 },
+    down: { opacity: 0.88, transform: [{ scale: 0.98 }] },
+    modalOverlay: { flex: 1, padding: p.lg, justifyContent: 'center', backgroundColor: c.photoShade },
+    modalCard: { backgroundColor: c.card, padding: p.xl, gap: p.md, borderRadius: r.card },
+    modalIcon: { alignSelf: 'center' },
+    modalTitle: { ...t.heading, color: c.onCard, textAlign: 'center' },
+    modalMessage: { ...t.body, color: c.onCardMuted, textAlign: 'center' },
+    modalButton: { ...target, backgroundColor: c.action, borderRadius: r.pill },
+    modalButtonText: { ...t.label, color: c.onAction },
+    cancelButton: target,
+    cancelButtonText: { ...t.label, color: c.onCard },
+  };
+}
 
 export default CustomerProfileScreen;

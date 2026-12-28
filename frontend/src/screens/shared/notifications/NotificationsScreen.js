@@ -1,3 +1,4 @@
+import { ui } from '../../../theme/luxury';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, ScrollView, View, Text, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl, StyleSheet, StatusBar } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,7 +9,7 @@ import { accountId, closesForms, isFeedbackAlert, isLoyaltyNotice, isReviewReque
 import { askToLeave } from '../../../utils/unsavedEdits';
 import navigationRef from '../../../navigation/navigationRef';
 import { serverNow } from '../../../utils/serverClock';
-import { request } from '../../../services/apiRequest';
+import { readAppointment, readAppointmentCode } from '../../../services/bookingReads';
 import useAuthStore from '../../../store/useAuthStore';
 import Colors from '../../../constants/Colors';
 
@@ -224,9 +225,7 @@ const NotificationsScreen = ({ navigation, route }) => {
     };
     const open = async () => {
       if (!current()) return;
-      const path = 'bookings/' + target.bookingId;
-      const get = resource => request(useAuthStore.getState().token, 'GET', resource);
-      const row = await get(path);
+      const row = await readAppointment(useAuthStore.getState().token, target.bookingId);
       if (!current()) return;
       if ((row._id || row.bookingId) !== target.bookingId) throw new Error('Unexpected appointment');
       const status = row.statusId?.name || row.status?.name || row.status;
@@ -236,7 +235,7 @@ const NotificationsScreen = ({ navigation, route }) => {
         code = row.appointmentCode;
         if (!code) {
           try {
-            const reply = await get(path + '/appointment-code');
+            const reply = await readAppointmentCode(useAuthStore.getState().token, target.bookingId);
             if (reply.bookingId === target.bookingId && reply.status === 'CONFIRMED') {
               code = reply.appointmentCode;
             }
@@ -452,19 +451,26 @@ const NotificationsScreen = ({ navigation, route }) => {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.primary },
-  body: { flex: 1, backgroundColor: Colors.background },
+  body: { flex: 1, ...ui.canvas },
   flex: { flex: 1 },
 
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 16 },
-  back: { marginRight: 14 },
-  headerTitle: { flex: 1, color: Colors.white, fontSize: 21, fontWeight: '700', fontFamily: 'serif' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 16, ...ui.glass },
+  back: { marginRight: 14, ...ui.iconButton },
+  headerTitle: { ...ui.type.heading, flex: 1, color: ui.c.onChrome },
   readAll: { color: Colors.accent, fontSize: 13, fontWeight: '700' },
 
   list: { flexGrow: 1, padding: 16 },
-  action: { backgroundColor: Colors.primary, borderRadius: 10, padding: 12, marginTop: 8 },
-  actionText: { color: Colors.white, fontWeight: '700' },
-  card: { flexDirection: 'row', backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 14, padding: 14, marginBottom: 10 },
-  unreadCard: { backgroundColor: '#FBEBCB', borderColor: Colors.accent, borderWidth: 1.5 },
+  action: { padding: 12, marginTop: 8, ...ui.action },
+  actionText: ui.actionText,
+  card: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: 14,
+    marginBottom: 10,
+    ...ui.card,
+  },
+  unreadCard: ui.ticket,
   unreadIcon: { backgroundColor: Colors.accent },
   badge: { alignSelf: 'flex-start', backgroundColor: Colors.primary, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, marginTop: 8 },
   badgeText: { color: Colors.accent, fontSize: 11, fontWeight: '700' },
@@ -472,11 +478,11 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
   title: { flex: 1, color: Colors.text, fontSize: 14, fontWeight: '500' },
   unreadTitle: { fontWeight: '800' },
-  when: { color: Colors.textMuted, fontSize: 11 },
-  message: { color: Colors.textSecondary, fontSize: 13, lineHeight: 19, marginTop: 4 },
+  when: { ...ui.muted },
+  message: { fontSize: 13, lineHeight: 19, marginTop: 4, color: ui.c.onCardMuted },
 
   more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 14 },
-  link: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
+  link: { fontSize: 13, fontWeight: '700', color: ui.c.goldOnCard },
   footerLoader: { paddingVertical: 15 },
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },

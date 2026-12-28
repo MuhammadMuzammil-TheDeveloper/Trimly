@@ -529,9 +529,13 @@ test('saving a first schedule posts it and says it is in use', async () => {
   await next();
   let tree = show();
   // Switch Monday on, then save.
-  const toggle = tree.find(n => n.type === 'Pressable' && Array.isArray(n.props.style) && n.props.onPress && !nodes(n).some(t => typeof t.props.children === 'string'));
+  const monday = rows => rows.find(n => n.type === 'Pressable' &&
+    n.props.accessibilityRole === 'switch' && n.props.accessibilityLabel === 'MONDAY');
+  const toggle = monday(tree);
+  assert.equal(toggle.props.accessibilityState.checked, false);
   toggle.props.onPress();
   tree = show();
+  assert.equal(monday(tree).props.accessibilityState.checked, true);
   press(tree, 'Save Schedule').props.onPress();
   await next();
   assert.equal(sent.length, 1);

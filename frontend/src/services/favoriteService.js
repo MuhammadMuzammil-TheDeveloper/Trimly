@@ -1,11 +1,5 @@
-
+import getAuthConfig from './authConfig';
 import api from './api';
-
-const getAuthConfig = (token) => ({
-  headers: {
-    Authorization: `Bearer ${token}`,
-  },
-});
 
 const favoriteService = {
   // BARBERS

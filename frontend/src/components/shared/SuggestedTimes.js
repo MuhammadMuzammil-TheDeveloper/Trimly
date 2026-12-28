@@ -1,11 +1,12 @@
+import { ui, touch } from '../../theme/luxury';
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Colors from '../../constants/Colors';
 
 const TONES = {
-  low: { color: Colors.success, background: '#E5F2EA' },
-  medium: { color: '#9A6516', background: '#F8EDD8' },
-  high: { color: Colors.error, background: '#F9E3E3' },
+  low: { color: ui.c.onSuccess, background: ui.c.success },
+  medium: { color: ui.c.onWarning, background: ui.c.warning },
+  high: { color: ui.c.onError, background: ui.c.error },
 };
 
 // P4-37: a compact row above the time grid. Tapping a time uses the grid's own
@@ -21,7 +22,7 @@ export default function SuggestedTimes({ view, loading, error, onRetry, selected
   }
   if (error) {
     return (
-      <Pressable accessibilityRole="button" onPress={onRetry} style={styles.inline} hitSlop={6}>
+      <Pressable accessibilityRole="button" onPress={onRetry} style={touch(styles.inline)} hitSlop={6}>
         <Text style={styles.muted}>Suggested times are unavailable. Tap to retry.</Text>
       </Pressable>
     );
@@ -43,7 +44,7 @@ export default function SuggestedTimes({ view, loading, error, onRetry, selected
               accessibilityState={{ selected: active }}
               accessibilityLabel={`${item.startTime} to ${item.endTime}${item.level ? ', ' + item.level : ''}. ${item.why}`}
               onPress={() => onSelect(item.slot)}
-              style={[styles.card, active && styles.cardActive]}
+              style={touch([styles.card, active && styles.cardActive])}
             >
               <Text style={[styles.time, active && styles.timeActive]}>{item.startTime}</Text>
               <Text style={[styles.until, active && styles.untilActive]}>until {item.endTime}</Text>
@@ -68,16 +69,22 @@ const styles = StyleSheet.create({
   title: { fontSize: 15, fontWeight: '800', color: Colors.text },
   subtitle: { fontSize: 12, color: Colors.textSecondary, marginTop: 2, marginBottom: 10 },
   list: { gap: 10, paddingRight: 4 },
-  card: { width: 148, minHeight: 92, padding: 12, borderRadius: 14, borderWidth: 1,
-    borderColor: Colors.border, backgroundColor: Colors.surface },
+  card: { width: 148, minHeight: 92, padding: 12, borderWidth: 1, ...ui.card, borderColor: ui.c.cardDivider },
   cardActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  time: { fontSize: 17, fontWeight: '800', color: Colors.text },
-  timeActive: { color: Colors.accent },
+  time: { color: Colors.text, ...ui.type.subheading },
+  timeActive: { color: ui.c.onAction },
   until: { fontSize: 12, color: Colors.textSecondary, marginTop: 1 },
   untilActive: { color: Colors.textLight },
   badge: { alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  badgeText: { fontSize: 11, fontWeight: '800' },
-  why: { fontSize: 11, color: Colors.textSecondary, marginTop: 6, lineHeight: 15 },
-  inline: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12, minHeight: 32 },
+  badgeText: { ...ui.type.caption },
+  why: { marginTop: 6, ...ui.muted },
+  inline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+    paddingVertical: 4,
+    minHeight: ui.minTouchSize,
+  },
   muted: { fontSize: 12, color: Colors.textSecondary },
 });

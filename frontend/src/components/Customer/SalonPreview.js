@@ -1,52 +1,92 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Image, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Colors from '../../constants/Colors';
+import { useThemedStyles } from '../../theme/useTheme';
+import { ActionButton } from '../ui/Controls';
 import { ratingLabel } from '../../utils/recommendations';
-import { salonCoordinates, salonPlace } from '../../utils/salonMap';
+import { salonCoordinates, salonAddress, sizedPhoto } from '../../utils/salonMap';
 import SalonThumb from './SalonThumb';
-import { CLOSED, OPEN } from './SalonRow';
 
-// The salon chosen on the map. Its name and favourite control are in the sheet's heading.
-export default function SalonPreview({ salon, photos, distance, onOpen }) {
-  const place = salonPlace(salon);
-  const address = salon.address && salon.address !== place ? salon.address : '';
+export function PreviewPhotos({ photos, name, onOpen, height }) {
+  const s = useThemedStyles(makeStyles);
+  const [failed, setFailed] = useState([]);
+  const available = photos.map(url => [sizedPhoto(url, 760, 460), url]
+    .find(uri => !failed.includes(uri))).filter(Boolean);
+  if (!available.length) return <View style={s.fallback}><SalonThumb name={name} size={56} /></View>;
+  const tile = index => (
+    <View style={s.tile}>
+      <Image source={{ uri: available[index] }} resizeMode="cover" style={s.image}
+        onError={() => setFailed(old => [...old, available[index]])} accessible={false} />
+      {index === 2 && available.length > 3 && (
+        <Text style={s.more}>+{available.length - 3}</Text>
+      )}
+    </View>
+  );
   return (
-    <View style={styles.preview}>
-      <View style={styles.top}>
-        <SalonThumb name={salon.name} photos={photos} size={96} radius={18} />
-        <View style={styles.facts}>
-          <View style={styles.line}>
-            <Ionicons name="star" size={15} color={Colors.secondary} />
-            <Text style={styles.rating}>{ratingLabel(salon.avgRating, salon.ratingCount)}</Text>
+    <Pressable style={({ pressed }) => [s.gallery, { height }, pressed && s.pressed]} onPress={onOpen} accessibilityRole="button"
+      accessibilityLabel={`View photos of ${name || 'the salon'}`}>
+      {tile(0)}
+      {available.length > 1 && (
+        <View style={s.side}>
+          {tile(1)}
+          {available.length > 2 && tile(2)}
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+// The draggable heading owns the photos and controls. Compact mode keeps the name there too.
+export default function SalonPreview({ salon, photos = [], distance, onOpen, gallery }) {
+  const s = useThemedStyles(makeStyles);
+  const rating = ratingLabel(salon.avgRating, salon.ratingCount);
+  const address = [salonAddress(salon), distance].filter(Boolean).join('  ·  ');
+  return (
+    <View style={s.preview}>
+      <View style={s.line}>
+        {!gallery && <SalonThumb name={salon.name} photos={photos} size={56} />}
+        <View style={s.facts}>
+          <View style={s.line}>
+            {gallery && <Text accessibilityRole="header" style={s.name}>{salon.name || 'Salon'}</Text>}
+            <View style={s.ratingGroup}>
+              <Ionicons name="star" size={15} color={s.star.color} accessible={false} />
+              <Text style={s.rating}>{rating}</Text>
+            </View>
           </View>
-          <Text style={styles.place} numberOfLines={1}>{place}</Text>
-          {!!address && <Text style={styles.detail} numberOfLines={2}>{address}</Text>}
-          <View style={styles.line}>
-            <Text style={[styles.state, { color: salon.isOpen ? OPEN : CLOSED }]}>{salon.isOpen ? 'Open' : 'Closed'}</Text>
-            {!!distance && <Text style={styles.detail}>{distance}</Text>}
+          <View style={s.line}>
+            <Ionicons name="location-outline" size={16} color={s.detail.color} accessible={false} />
+            <Text style={[s.detail, s.location]} numberOfLines={2}>{address}</Text>
+            {typeof salon.isOpen === 'boolean' && (
+              <Text style={[s.badge, salon.isOpen ? s.open : s.closed]}>{salon.isOpen ? 'Open' : 'Closed'}</Text>
+            )}
           </View>
+          {!salonCoordinates(salon) && <Text style={s.detail}>This salon has no map position yet.</Text>}
         </View>
       </View>
-      {!salonCoordinates(salon) && <Text style={styles.detail}>This salon has no map position yet.</Text>}
-      <Pressable style={({ pressed }) => [styles.button, pressed && styles.pressed]} onPress={onOpen} accessibilityRole="button">
-        <Text style={styles.buttonText}>View salon details</Text>
-      </Pressable>
+      <ActionButton label="View salon details" icon="arrow-forward" onPress={onOpen} />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  preview: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 18, gap: 14 },
-  top: { flexDirection: 'row', gap: 15 },
-  facts: { flex: 1, gap: 4, justifyContent: 'center' },
-  line: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 8, rowGap: 2 },
-  rating: { fontSize: 14, fontWeight: '700', color: Colors.text },
-  place: { fontSize: 14, color: Colors.text },
-  detail: { fontSize: 13, lineHeight: 18, color: Colors.textSecondary },
-  state: { fontSize: 14, fontWeight: '700' },
-  button: { minHeight: 52, paddingHorizontal: 18, paddingVertical: 14, borderRadius: 16, alignItems: 'center',
-    justifyContent: 'center', backgroundColor: Colors.primary },
+const makeStyles = ({ colors: c, typography: t, spacing: p, radius }) => ({
+  preview: { paddingHorizontal: p.lg, paddingBottom: p.lg, gap: p.md },
+  fallback: { alignItems: 'center', justifyContent: 'center', minHeight: 68 },
   pressed: { opacity: 0.85 },
-  buttonText: { fontSize: 16, fontWeight: '700', color: Colors.accent },
+  name: { ...t.heading, color: c.onCard, flexGrow: 1, flexShrink: 1, flexBasis: 156 },
+  ratingGroup: { flexDirection: 'row', alignItems: 'center', gap: p.xs, flexShrink: 1 },
+  star: { color: c.goldOnCard },
+  location: { flex: 1 },
+  gallery: { flexDirection: 'row', gap: p.xs },
+  side: { flex: 0.5, gap: p.xs },
+  tile: { flex: 1, borderRadius: radius.md, overflow: 'hidden', backgroundColor: c.chrome },
+  image: { width: '100%', height: '100%' },
+  more: { ...t.label, color: c.onPhoto, backgroundColor: c.photoShade,
+    position: 'absolute', bottom: p.xs, right: p.xs, paddingHorizontal: p.sm, borderRadius: radius.sm },
+  facts: { flex: 1, gap: p.xs },
+  line: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: p.sm },
+  rating: { ...t.caption, fontWeight: '700', color: c.onCard, flexShrink: 1 },
+  detail: { ...t.caption, color: c.onCardMuted },
+  badge: { ...t.caption, paddingHorizontal: p.sm, paddingVertical: 2, borderRadius: radius.pill },
+  open: { backgroundColor: c.success, color: c.onSuccess },
+  closed: { backgroundColor: c.error, color: c.onError },
 });

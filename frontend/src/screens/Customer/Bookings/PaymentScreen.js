@@ -1,29 +1,20 @@
+import { ui } from '../../../theme/luxury';
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StatusBar } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StatusBar } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 
+import { rupees as money } from '../../../utils/formatMoney';
 import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
 import { customerAction, paymentOpen, actionError } from '../../../services/appointmentActions';
 import { accountId } from '../../../utils/noticeRoute';
 import { serverNow } from '../../../utils/serverClock';
 
-const ERROR = '#B33A3A';
-const money = (n) => `Rs ${Number(n || 0).toLocaleString('en-PK')}`;
+import usePaymentForm from '../../../hooks/usePaymentForm';
+import PaymentFields from '../../../components/Customer/PaymentFields';
 
-const Field = ({ label, error, style, ...props }) => (
-  <View style={style}>
-    <Text style={styles.label}>{label}</Text>
-    <TextInput
-      style={[styles.input, error && styles.inputError]}
-      placeholderTextColor={Colors.textMuted}
-      {...props}
-    />
-    {error ? <Text style={styles.error}>{error}</Text> : null}
-  </View>
-);
 
 const Row = ({ label, value, bold }) => (
   <View style={styles.row}>
@@ -58,11 +49,8 @@ const PaymentScreen = () => {
   const bookingId = booking?._id || booking?.bookingId;
   const holdExpiresAt = booking?.holdExpiresAt;
 
-  const [cardholder, setCardholder] = useState('');
-  const [cardNumber, setCardNumber] = useState('');
-  const [expiry, setExpiry] = useState('');
-  const [cvv, setCvv] = useState('');
-  const [errors, setErrors] = useState({});
+  const form = usePaymentForm();
+  const { cardholder, cardNumber, expiry } = form.values;
   const [paying, setPaying] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(null);
 
@@ -92,23 +80,6 @@ const PaymentScreen = () => {
   const brand = digits[0] === '4' ? 'VISA' : /^5[1-5]/.test(digits) ? 'MASTERCARD' : 'CARD';
   const previewNumber = digits.padEnd(16, '•').replace(/(.{4})/g, '$1 ').trim();
 
-  const validate = () => {
-    const next = {};
-    if (!/^[a-zA-Z ]+$/.test(cardholder.trim())) next.cardholder = 'Enter the name as shown on the card.';
-    if (digits.length !== 16) next.cardNumber = 'Enter a 16 digit card number.';
-
-    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(expiry)) next.expiry = 'Use MM/YY.';
-    else {
-      const [month, year] = expiry.split('/').map(Number);
-      const now = new Date();
-      if (new Date(2000 + year, month) <= new Date(now.getFullYear(), now.getMonth())) next.expiry = 'Card has expired.';
-    }
-
-    if (!/^\d{3,4}$/.test(cvv)) next.cvv = 'Enter 3 or 4 digits.';
-    setErrors(next);
-    return Object.keys(next).length === 0;
-  };
-
   const handlePayment = async () => {
     if (!bookingId || !token) {
       Alert.alert('Error', 'Booking or authentication information is missing.');
@@ -121,13 +92,10 @@ const PaymentScreen = () => {
       Alert.alert('Payment unavailable', 'Check the latest status in My Bookings.');
       return;
     }
-    if (!validate()) return;
+    if (!form.validate()) return;
     locked.current = true;
     setPaying(true);
-    setCardholder('');
-    setCardNumber('');
-    setExpiry('');
-    setCvv('');
+    form.clear();
     try {
       const result = await customerAction(booking, owner, 'PAY', current);
       if (current()) navigation.replace('BookingConfirmation', {
@@ -145,11 +113,6 @@ const PaymentScreen = () => {
     } finally {
       setPaying(false);
     }
-  };
-
-  const setField = (setter, key) => (value) => {
-    setter(value);
-    if (errors[key]) setErrors((prev) => ({ ...prev, [key]: undefined }));
   };
 
   if (!bookingId) {
@@ -243,43 +206,7 @@ const PaymentScreen = () => {
           </View>
 
           <View style={styles.card}>
-            <Field label="Cardholder name" placeholder="Name on card" value={cardholder} onChangeText={setField(setCardholder, 'cardholder')} autoCapitalize="words" error={errors.cardholder} />
-            <Field
-              style={styles.gap}
-              label="Card number"
-              placeholder="0000 0000 0000 0000"
-              value={cardNumber}
-              onChangeText={setField((v) => setCardNumber(v.replace(/\D/g, '').slice(0, 16).replace(/(.{4})/g, '$1 ').trim()), 'cardNumber')}
-              keyboardType="number-pad"
-              maxLength={19}
-              error={errors.cardNumber}
-            />
-            <View style={[styles.inputRow, styles.gap]}>
-              <Field
-                style={styles.flex}
-                label="Expiry"
-                placeholder="MM/YY"
-                value={expiry}
-                onChangeText={setField((v) => {
-                  const d = v.replace(/\D/g, '').slice(0, 4);
-                  setExpiry(d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d);
-                }, 'expiry')}
-                keyboardType="number-pad"
-                maxLength={5}
-                error={errors.expiry}
-              />
-              <Field
-                style={styles.flex}
-                label="CVV"
-                placeholder="123"
-                value={cvv}
-                onChangeText={setField((v) => setCvv(v.replace(/\D/g, '').slice(0, 4)), 'cvv')}
-                keyboardType="number-pad"
-                secureTextEntry
-                maxLength={4}
-                error={errors.cvv}
-              />
-            </View>
+            <PaymentFields form={form} />
           </View>
 
           <View style={styles.notice}>
@@ -314,16 +241,16 @@ const PaymentScreen = () => {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.primary },
   flex: { flex: 1 },
-  body: { flex: 1, backgroundColor: Colors.background },
+  body: { flex: 1, ...ui.canvas },
   content: { padding: 18, paddingBottom: 24 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 25, backgroundColor: Colors.background },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 25, ...ui.canvas },
 
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 16 },
   headerTitle: { color: Colors.white, fontSize: 19, fontWeight: '700', fontFamily: 'serif' },
   secure: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   secureText: { color: Colors.accent, fontSize: 12, fontWeight: '700' },
 
-  hero: { backgroundColor: Colors.primary, borderRadius: 18, padding: 20, alignItems: 'center' },
+  hero: { borderRadius: 18, padding: 20, alignItems: 'center', ...ui.hero },
   heroLabel: { color: Colors.white, opacity: 0.7, fontSize: 13 },
   heroAmount: { color: Colors.white, fontSize: 36, fontWeight: '800', marginVertical: 6 },
   timer: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6, marginTop: 4 },
@@ -331,32 +258,32 @@ const styles = StyleSheet.create({
   timerText: { color: Colors.accent, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
 
   section: { color: Colors.text, fontSize: 17, fontWeight: '700', marginTop: 24, marginBottom: 12 },
-  card: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.border, borderRadius: 16, padding: 16 },
+  card: { borderWidth: 1, borderColor: Colors.border, padding: 16, ...ui.card },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },
   muted: { color: Colors.textSecondary, fontSize: 12 },
   value: { color: Colors.text, fontSize: 14, fontWeight: '600' },
   valueBold: { fontSize: 16, fontWeight: '800', color: Colors.textGold },
   divider: { height: 1, backgroundColor: Colors.border, marginVertical: 10 },
 
-  preview: { backgroundColor: Colors.primary, borderRadius: 16, padding: 18, marginBottom: 14 },
+  preview: { borderRadius: 16, padding: 18, marginBottom: 14, ...ui.glass },
   previewTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   brand: { color: Colors.white, fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
   previewNumber: { color: Colors.white, fontSize: 20, fontWeight: '600', letterSpacing: 2, marginVertical: 22, fontVariant: ['tabular-nums'] },
   previewBottom: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
   previewText: { color: Colors.white, opacity: 0.8, fontSize: 12, fontWeight: '600', flexShrink: 1 },
 
-  label: { color: Colors.text, fontSize: 13, fontWeight: '600', marginBottom: 7 },
-  input: { height: 48, backgroundColor: Colors.background, borderWidth: 1, borderColor: Colors.border, borderRadius: 10, paddingHorizontal: 13, fontSize: 14, color: Colors.text },
-  inputError: { borderColor: ERROR },
-  error: { color: ERROR, fontSize: 11, marginTop: 5 },
-  gap: { marginTop: 14 },
-  inputRow: { flexDirection: 'row', gap: 12 },
 
   notice: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16 },
   noticeText: { flex: 1, color: Colors.textSecondary, fontSize: 11 },
 
-  footer: { backgroundColor: Colors.surface, borderTopWidth: 1, borderTopColor: Colors.border, paddingHorizontal: 18, paddingTop: 12 },
-  payButton: { height: 52, backgroundColor: Colors.primary, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9, alignSelf: 'stretch' },
+  footer: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    ...ui.sheet,
+  },
+  payButton: { height: 52, flexDirection: 'row', gap: 9, alignSelf: 'stretch', ...ui.action },
   payText: { color: Colors.accent, fontSize: 15, fontWeight: '800' },
   disabled: { opacity: 0.55 },
   returnButton: { alignItems: 'center', paddingTop: 12 },

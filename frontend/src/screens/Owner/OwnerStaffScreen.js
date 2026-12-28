@@ -1,3 +1,4 @@
+import { ui, touch } from '../../theme/luxury';
 
 import React, { useCallback } from 'react';
 import {
@@ -29,7 +30,7 @@ const OwnerStaffScreen = () => {
       <View style={styles.centerState}>
         {loading || (!loaded && !error) ? <ActivityIndicator color={Colors.secondary} /> : <>
           <Text style={styles.stateText}>{error || 'No approved salons yet.'}</Text>
-          <Pressable style={styles.retryButton} onPress={() => load()}>
+          <Pressable style={touch(styles.retryButton)} onPress={() => load()}>
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
         </>}
@@ -43,7 +44,7 @@ const OwnerStaffScreen = () => {
         const checked = idOf(salon) === scope?.branchId;
         return (
           <Pressable key={idOf(salon)} accessibilityRole="radio" accessibilityState={{ checked }}
-            style={[styles.salon, checked && styles.selectedSalon]} onPress={() => select(idOf(salon))}>
+            style={touch([styles.salon, checked && styles.selectedSalon])} onPress={() => select(idOf(salon))}>
             <Ionicons name={checked ? 'radio-button-on' : 'radio-button-off'} size={20} color={Colors.text} />
             <View style={styles.barberInfo}>
               <Text style={styles.barberName}>{salon.name}</Text>
@@ -65,7 +66,7 @@ const Team = ({ scope, picker }) => {
 
   const renderBarber = ({ item }) => (
     <Pressable
-      style={styles.barberCard}
+      style={touch(styles.barberCard)}
       onPress={() =>
         navigation.navigate('OwnerBarberDetails', {
           barberProfileId: item._id,
@@ -140,7 +141,7 @@ const Team = ({ scope, picker }) => {
         </View>
 
         <Pressable
-          style={styles.addButton}
+          style={touch(styles.addButton)}
           onPress={() => navigation.navigate('OwnerAddBarber', { scope })}
         >
           <Ionicons name="add" size={20} color={Colors.white} />
@@ -149,7 +150,7 @@ const Team = ({ scope, picker }) => {
       </View>
 
       {picker}
-      <Pressable style={styles.action} onPress={() => navigation.navigate('OwnerBarberBookings', { scope })}>
+      <Pressable style={touch(styles.action)} onPress={() => navigation.navigate('OwnerBarberBookings', { scope })}>
         <Ionicons name="swap-horizontal" size={20} color={Colors.primary} />
         <Text style={[styles.sectionTitle, styles.barberInfo]}>Bookings needing a substitute</Text>
       </Pressable>
@@ -209,7 +210,7 @@ const Team = ({ scope, picker }) => {
           ) : error ? (
             <View style={styles.emptyState}>
               <Text style={styles.errorText}>{error}</Text>
-              <Pressable style={styles.retryButton} onPress={refreshBarbers}>
+              <Pressable style={touch(styles.retryButton)} onPress={refreshBarbers}>
                 <Text style={styles.retryText}>Try again</Text>
               </Pressable>
             </View>
@@ -232,7 +233,7 @@ const Team = ({ scope, picker }) => {
                 <Pressable
                   disabled={page <= 1}
                   onPress={() => goToPage(page - 1)}
-                  style={[styles.pageButton, page <= 1 && styles.disabledButton]}
+                  style={touch([styles.pageButton, page <= 1 && styles.disabledButton])}
                 >
                   <Ionicons
                     name="chevron-back"
@@ -248,10 +249,10 @@ const Team = ({ scope, picker }) => {
                 <Pressable
                   disabled={page >= totalPages}
                   onPress={() => goToPage(page + 1)}
-                  style={[
+                  style={touch([
                     styles.pageButton,
                     page >= totalPages && styles.disabledButton,
-                  ]}
+                  ])}
                 >
                   <Ionicons
                     name="chevron-forward"
@@ -269,10 +270,18 @@ const Team = ({ scope, picker }) => {
 
 const styles = StyleSheet.create({
   picker: { gap: 8, marginBottom: 16 },
-  salon: { flexDirection: 'row', alignItems: 'center', backgroundColor: Colors.surface, gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: Colors.border },
+  salon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...ui.card,
+  },
   selectedSalon: { borderColor: Colors.secondary },
   action: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, marginBottom: 12 },
-  container: { flex: 1, backgroundColor: Colors.background },
+  container: { flex: 1, ...ui.canvas },
   listContent: { padding: 20, paddingBottom: 35 },
   header: {
     flexDirection: 'row',
@@ -282,27 +291,9 @@ const styles = StyleSheet.create({
   },
   heading: { fontSize: 25, fontWeight: '700', color: Colors.text },
   subheading: { fontSize: 13, color: Colors.textSecondary, marginTop: 5 },
-  addButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
-    borderRadius: 10,
-    gap: 5,
-  },
+  addButton: { flexDirection: 'row', paddingHorizontal: 13, paddingVertical: 11, gap: 5, ...ui.action },
   addButtonText: { color: Colors.white, fontSize: 12, fontWeight: '600' },
-  summaryCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
-    padding: 17,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: 27,
-  },
+  summaryCard: { padding: 17, flexDirection: 'row', alignItems: 'center', gap: 13, marginBottom: 27, ...ui.ticket },
   summaryIcon: {
     width: 44,
     height: 44,
@@ -324,24 +315,14 @@ const styles = StyleSheet.create({
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: Colors.border,
     paddingHorizontal: 13,
     marginBottom: 16,
     height: 48,
     gap: 9,
+    ...ui.field,
   },
   searchInput: { flex: 1, fontSize: 13, color: Colors.text },
-  barberCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: 14,
-    padding: 15,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: 12,
-  },
+  barberCard: { padding: 15, borderWidth: 1, borderColor: Colors.border, marginBottom: 12, ...ui.card },
   cardTop: { flexDirection: 'row', alignItems: 'center' },
   avatar: {
     width: 49,
@@ -379,13 +360,7 @@ const styles = StyleSheet.create({
   },
   stateText: { color: Colors.textSecondary, marginTop: 12, fontSize: 13 },
   errorText: { color: Colors.error, textAlign: 'center', marginTop: 12, fontSize: 13 },
-  retryButton: {
-    marginTop: 16,
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 9,
-  },
+  retryButton: { marginTop: 16, paddingHorizontal: 20, paddingVertical: 10, ...ui.action },
   retryText: { color: Colors.white, fontWeight: '600' },
   emptyState: { alignItems: 'center', paddingVertical: 45, paddingHorizontal: 20 },
   emptyTitle: { color: Colors.text, fontSize: 15, fontWeight: '700', marginTop: 12 },

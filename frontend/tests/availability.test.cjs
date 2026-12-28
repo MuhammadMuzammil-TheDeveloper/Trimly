@@ -93,7 +93,7 @@ function hookRuntime() {
 }
 
 // Expands the hook-free building blocks so their buttons and text are visible.
-const PURE = ['DepositSheet', 'Panel', 'State', 'Button', 'Field'];
+const PURE = ['PaymentFields', 'DepositSheet', 'Panel', 'State', 'Button', 'Field'];
 function expand(node) {
   if (Array.isArray(node)) return node.map(expand);
   if (!node || typeof node !== 'object') return node;
