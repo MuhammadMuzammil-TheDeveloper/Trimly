@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
 import useBarberStore from '../../store/useBarberStore';
 import { karachiTime, time12 } from '../../utils/bookingUtils';
+import { toast } from '../../utils/toast';
 
 const DURATIONS = [15, 20, 30, 45, 60];
 const REASONS = ['Prayer', 'Lunch', 'Rest'];
@@ -60,6 +61,7 @@ export default function BreakModal({ visible, onClose }) {
     if (result.success) {
       setReason('');
       setStart('');
+      toast.success('Your break has been saved.');
       onClose();
     } else {
       setError(result.error);

@@ -24,6 +24,7 @@ import useAuthStore from '../../../store/useAuthStore';
 import useNotificationStore from '../../../store/useNotificationStore';
 import { useThemedStyles } from '../../../theme/useTheme';
 import useMotionEnabled from '../../../hooks/useMotionEnabled';
+import { toast } from '../../../utils/toast';
 
 // Loyalty notices already opened. A remounted profile must not open one again.
 const openedNotices = new WeakSet();
@@ -184,6 +185,7 @@ const CustomerProfileScreen = ({ route } = {}) => {
   const confirmLogout = async () => {
     closeModal();
     await logout();
+    toast.success("You've been logged out successfully.");
   };
 
   const currentModal = modalContent[activeModal];

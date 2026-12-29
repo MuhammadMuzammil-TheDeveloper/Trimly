@@ -1,9 +1,8 @@
 import { ui, touch } from '../../../theme/luxury';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,6 +18,7 @@ import Colors from '../../../constants/Colors';
 import useSalonForm from '../../../hooks/useSalonForm';
 import staff from '../../../services/ownerStaffService';
 import { useStaffScope, useStaffWrite } from './useOwnerStaff';
+import { toast } from '../../../utils/toast';
 
 const AddBarberModal = ({ route }) => {
   const navigation = useNavigation();
@@ -26,12 +26,15 @@ const AddBarberModal = ({ route }) => {
   const [phoneNumber, setPhoneNumber] = useState('');
   const { busy, error, uncertain, prepare, clearError } = useStaffWrite(scope);
   const actionLoading = busy || !scope || uncertain;
+  useEffect(() => {
+    if (error) toast.error("Couldn't add barber. Please try again.");
+  }, [error]);
   useSalonForm({ open: !!phoneNumber.trim(), dirty: true, busy, close: () => navigation.goBack() });
   const handleAddBarber = () => prepare(
     () => staff.addBarber(scope, phoneNumber),
     () => {
       navigation.goBack();
-      Alert.alert('Barber added', 'The barber has joined your team.');
+      toast.success('Barber added successfully!');
     }
   )();
 

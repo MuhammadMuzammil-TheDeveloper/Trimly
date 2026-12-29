@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const { StackRouter, TabRouter } = require('@react-navigation/core');
 const ui = require('./support/ui.cjs');
 const fixtures = require('./support/m7Fixtures.cjs');
+const { toastOf } = require('./support/ui.cjs');
 
 const { loader, deferred, pressText, nodes, text, all, icon, labelled, native, hookRuntime, session, zustand, base, tick,
   deepView, landing } = ui;
@@ -293,7 +294,7 @@ test('an inbox tap opens the editor for the requested visit, and sending it show
   assert.deepEqual(highlighted(tree), [ids.booking]);
   assert.match(text(tree), /Your rating · 5 ?\/5 Great fade Edit review/);
   assert.match(text(tree), /You already reviewed this visit\. You can still change your review\./);
-  assert.deepEqual(h.alerts.map(alert => alert[0]), ['Review submitted']);
+  assert.equal(toastOf(h.load), 'Thanks for your review!');
 });
 
 test('a cold-start tap waits for the session and navigation, and is delivered once', async () => {
@@ -607,8 +608,9 @@ test('a refused review shows the saved state again without reopening the editor'
     const tree = await h.press(edit ? 'Save changes' : 'Submit review');
     assert.equal(editor(tree), null);
     assert.match(text(tree), message);
-    assert.equal(h.alerts.length, 1);
-    assert.doesNotMatch(JSON.stringify(h.alerts), /Role denied/);
+    assert.ok(toastOf(h.load));
+    assert.doesNotMatch(toastOf(h.load), /Role denied/);
+    h.load('utils/toast').resetToasts();
     assert.equal(h.writes().length, 1);
     if (/no longer available/.test(message.source)) assert.ok(!cards(tree).includes(ids.booking), 'the refused visit is no longer shown');
   }

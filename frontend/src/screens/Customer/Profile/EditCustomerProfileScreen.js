@@ -23,19 +23,18 @@ import useAuthStore from '../../../store/useAuthStore';
 import customerProfileService from '../../../services/customerProfileService';
 import Colors from '../../../constants/Colors';
 import { holdEdits } from '../../../utils/unsavedEdits';
+import { friendlyMessage, toast } from '../../../utils/toast';
 
 const EditCustomerProfileScreen = ({ navigation }) => {
   const { user, token, updateUser } = useAuthStore();
 
   const [name, setName] = useState(user?.name || '');
-  const [phone, setPhone] = useState(user?.phone || '');
 
   const [focused, setFocused] = useState(null);
   const [loading, setLoading] = useState(false);
   const [photoLoading, setPhotoLoading] = useState(false);
 
-  const unsaved = name.trim() !== (user?.name || '').trim() ||
-    phone.trim() !== (user?.phone || '').trim();
+  const unsaved = name.trim() !== (user?.name || '').trim();
   useEffect(() => {
     if (!unsaved) return undefined;
     return holdEdits(leave => Alert.alert(
@@ -69,10 +68,7 @@ const EditCustomerProfileScreen = ({ navigation }) => {
         await ImagePicker.requestMediaLibraryPermissionsAsync();
 
       if (!permission.granted) {
-        Alert.alert(
-          'Permission Required',
-          'Please allow gallery access to select a profile photo.'
-        );
+        toast.warning('Please allow gallery access to choose a photo.');
         return;
       }
 
@@ -99,14 +95,9 @@ const EditCustomerProfileScreen = ({ navigation }) => {
 
       updateUser(updatedProfile);
 
-      Alert.alert('Success', 'Your profile photo has been updated.');
+      toast.success('Your profile photo has been updated.');
     } catch (error) {
-      Alert.alert(
-        'Upload Failed',
-        error.response?.data?.error?.message ||
-          error.response?.data?.message ||
-          'Unable to upload your profile photo.'
-      );
+      toast.error(friendlyMessage(error, "We couldn't upload your photo. Please try again."));
     } finally {
       setPhotoLoading(false);
     }
@@ -139,32 +130,21 @@ const EditCustomerProfileScreen = ({ navigation }) => {
 
       updateUser(updatedProfile);
 
-      Alert.alert('Success', 'Your profile photo has been removed.');
+      toast.success('Your profile photo has been removed.');
     } catch (error) {
-      Alert.alert(
-        'Removal Failed',
-        error.response?.data?.error?.message ||
-          error.response?.data?.message ||
-          'Unable to remove your profile photo.'
-      );
+      toast.error(friendlyMessage(error, "We couldn't remove your photo. Please try again."));
     } finally {
       setPhotoLoading(false);
     }
   };
 
   const handleSave = async () => {
-    if (!name.trim() || !phone.trim()) {
-      Alert.alert(
-        'Invalid Details',
-        'Name and phone are required.'
-      );
+    if (!name.trim()) {
+      toast.warning('Please enter your name.');
       return;
     }
 
-    if (
-      name.trim() === user?.name &&
-      phone.trim() === user?.phone
-    ) {
+    if (name.trim() === user?.name) {
       navigation.goBack();
       return;
     }
@@ -174,24 +154,16 @@ const EditCustomerProfileScreen = ({ navigation }) => {
 
       const updatedProfile =
         await customerProfileService.updateMyProfile(
-          {
-            name: name.trim(),
-            phone: phone.trim(),
-          },
+          { name: name.trim() },
           token
         );
 
       updateUser(updatedProfile);
 
-      Alert.alert('Success', 'Your profile has been updated.');
+      toast.success('Your changes have been saved.');
       if (open.current) navigation.goBack();
     } catch (error) {
-      Alert.alert(
-        'Update Failed',
-        error.response?.data?.error?.message ||
-          error.response?.data?.message ||
-          'Unable to update your profile.'
-      );
+      toast.error(friendlyMessage(error, "We couldn't save your changes. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -307,48 +279,29 @@ const EditCustomerProfileScreen = ({ navigation }) => {
               </View>
             </View>
 
-            <View style={[styles.field, focused === 'phone' && styles.fieldFocused]}>
-              <Ionicons
-                name="call-outline"
-                size={19}
-                color={focused === 'phone' ? Colors.secondary : Colors.textMuted}
-              />
-              <View style={styles.fieldBody}>
-                <Text style={styles.label}>Phone number</Text>
-                <TextInput
-                  style={styles.input}
-                  value={phone}
-                  onChangeText={setPhone}
-                  onFocus={() => setFocused('phone')}
-                  onBlur={() => setFocused(null)}
-                  placeholder="Enter your phone number"
-                  placeholderTextColor={Colors.textMuted}
-                  keyboardType="phone-pad"
-                />
-              </View>
-            </View>
-
-            <View style={[styles.field, styles.fieldLocked]}>
-              <Ionicons
-                name="mail-outline"
-                size={19}
-                color={Colors.textMuted}
-              />
-              <View style={styles.fieldBody}>
-                <Text style={styles.label}>Email address</Text>
-                <Text style={styles.emailText} numberOfLines={1}>
-                  {user?.email || 'Email unavailable'}
-                </Text>
-              </View>
-              <Ionicons
-                name="lock-closed-outline"
-                size={16}
-                color={Colors.textMuted}
-              />
-            </View>
+            {[
+              ['phone', 'call-outline', 'Phone number', user?.phone || 'Phone unavailable'],
+              ['email', 'mail-outline', 'Email address', user?.email || 'Email unavailable'],
+            ].map(([type, icon, label, shown]) => (
+              <Pressable
+                key={type}
+                style={touch([styles.field, styles.fieldLocked])}
+                onPress={() => navigation.navigate('ChangeContact', { type })}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel={`Change ${label.toLowerCase()}. Now: ${shown}`}
+              >
+                <Ionicons name={icon} size={19} color={Colors.textMuted} />
+                <View style={styles.fieldBody}>
+                  <Text style={styles.label}>{label}</Text>
+                  <Text style={styles.emailText} numberOfLines={1}>{shown}</Text>
+                </View>
+                <Text style={styles.changeText}>Change</Text>
+              </Pressable>
+            ))}
 
             <Text style={styles.emailNote}>
-              Email address cannot be changed here.
+              Changing these needs a verification code. Each can be changed once every 15 days.
             </Text>
           </View>
         </ScrollView>
@@ -556,6 +509,8 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: Colors.textSecondary,
   },
+
+  changeText: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
 
   emailNote: {
     fontSize: 11,

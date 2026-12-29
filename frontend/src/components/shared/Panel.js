@@ -6,6 +6,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ui as theme, touch } from '../../theme/luxury';
 import { messageOf } from '../../utils/responseUtils';
+import ToastHost from '../../components/shared/ToastHost';
 
 export const ui = StyleSheet.create({
   fill: { flex: 1, ...theme.canvas },
@@ -42,6 +43,7 @@ export function Panel({ title, onClose, children, busy = false }) {
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
+      <ToastHost />
     </Modal>
   );
 }

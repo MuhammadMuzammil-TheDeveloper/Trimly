@@ -30,6 +30,7 @@ import useOwnerSalonInfo from '../../hooks/useOwnerSalonInfo';
 import { useReviewSalon } from '../../hooks/useReviewPage';
 import { supports } from '../../utils/featureFlags';
 import { initialsOf, salonAddress } from '../../utils/salonMap';
+import { toast } from '../../utils/toast';
 
 const TYPES = { MEN: 'Men', WOMEN: 'Women', UNISEX: 'Men and women' };
 const DAYS = [
@@ -78,7 +79,7 @@ const OwnerProfileScreen = () => {
   const confirmLogout = () => {
     Alert.alert('Sign out?', 'You will need to sign in again to see your salon.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => logout() },
+      { text: 'Sign out', style: 'destructive', onPress: async () => { await logout(); toast.success("You've been logged out successfully."); } },
     ]);
   };
 
@@ -481,6 +482,36 @@ const OwnerProfileScreen = () => {
         )}
 
         <BarberModeCard branchId={store.branchId} salonName={salonName} />
+
+        {/* The owner's own account. The salon's details are above. */}
+        <Text style={styles.sectionHeader}>
+          MY ACCOUNT
+        </Text>
+
+        {[
+          ['EditCustomerProfile', 'person-outline', 'Edit profile', 'Your name, phone number and photo'],
+          ['UpdatePassword', 'lock-closed-outline', 'Change password', 'You will sign in again afterwards'],
+        ].map(([screen, icon, title, subtitle]) => (
+          <TouchableOpacity
+            key={screen}
+            style={styles.galleryCard}
+            onPress={() => navigation.navigate(screen)}
+            accessibilityRole="button"
+            accessibilityLabel={`${title}. ${subtitle}`}
+            activeOpacity={0.8}
+          >
+            <View style={[styles.galleryHeader, styles.accountRow]}>
+              <View style={styles.galleryIconBox}>
+                <Ionicons name={icon} size={18} color={Colors.secondary} />
+              </View>
+              <View style={[styles.galleryTextBox, styles.accountText]}>
+                <Text style={styles.galleryTitle}>{title}</Text>
+                <Text style={styles.gallerySubtitle}>{subtitle}</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={Colors.textMuted} />
+            </View>
+          </TouchableOpacity>
+        ))}
 
         {/* Logout */}
         <TouchableOpacity
@@ -1045,6 +1076,14 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: Colors.textSecondary,
     marginTop: 3,
+  },
+
+  accountRow: {
+    marginBottom: 0,
+  },
+
+  accountText: {
+    flex: 1,
   },
 
   galleryThumbnailsRow: {

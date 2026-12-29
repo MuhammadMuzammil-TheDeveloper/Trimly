@@ -29,6 +29,9 @@ import OwnerScheduleRequestsScreen from '../screens/Owner/Hub/OwnerScheduleReque
 
 // Profile screens
 import OwnerServicesScreen from '../screens/Owner/Profile/OwnerServicesScreen';
+import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
+import UpdatePasswordScreen from '../screens/Auth/UpdatePasswordScreen';
+import ChangeContactScreen from '../screens/Auth/ChangeContactScreen';
 
 // Staff screens
 import OwnerBarberDetailsScreen from '../screens/Owner/Staff/OwnerBarberDetailsScreen';
@@ -39,7 +42,7 @@ import BarberScheduleModal from '../screens/Owner/Staff/BarberScheduleModal';
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
-const ICONS = { Hub: 'grid', Profile: 'person', Staff: 'people' };
+const ICONS = { Hub: 'grid', Staff: 'people', Profile: 'person' };
 
 const OwnerTabs = () => {
   const options = useGlassTabs(ICONS);
@@ -50,8 +53,8 @@ const OwnerTabs = () => {
       screenOptions={options}
     >
       <Tab.Screen name="Hub" component={OwnerHubScreen} />
-      <Tab.Screen name="Profile" component={OwnerProfileScreen} />
       <Tab.Screen name="Staff" component={OwnerStaffScreen} />
+      <Tab.Screen name="Profile" component={OwnerProfileScreen} />
     </Tab.Navigator>
   );
 };
@@ -74,6 +77,9 @@ const OwnerStack = () => (
 
     {/* Profile navigation */}
     <Stack.Screen name="OwnerServices" component={OwnerServicesScreen} />
+    <Stack.Screen name="EditCustomerProfile" component={EditCustomerProfileScreen} />
+    <Stack.Screen name="UpdatePassword" component={UpdatePasswordScreen} />
+    <Stack.Screen name="ChangeContact" component={ChangeContactScreen} />
 
     {/* Staff management navigation */}
     <Stack.Screen name="OwnerBarberDetails" component={OwnerBarberDetailsScreen} />

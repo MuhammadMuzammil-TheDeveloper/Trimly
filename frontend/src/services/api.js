@@ -2,6 +2,7 @@
 import axios from 'axios';
 import { API_CONFIG } from '../constants/config';
 import { noteServerDate } from '../utils/serverClock';
+import connection from './connection';
 
 const api = axios.create({
   baseURL: API_CONFIG.BASE_URL,
@@ -26,11 +27,16 @@ export const setAuthRefreshHandlers = ({ refresh, onFailure }) => {
 api.interceptors.response.use(
   (response) => {
     noteServerDate(response.headers?.date);
+    connection.reportSuccess();
     return response;
   },
 
   async (error) => {
     const originalRequest = error.config;
+
+    // Only watches the connection: the failed request is never sent again from here.
+    if (error.response) connection.reportSuccess();
+    else if (error.code !== 'ERR_CANCELED') connection.reportFailure();
 
     if (error.response?.status !== 401 || !originalRequest) {
       return Promise.reject(error);
@@ -66,7 +72,8 @@ api.interceptors.response.use(
           try {
             return await refreshHandler();
           } catch (refreshError) {
-            if (refreshFailureHandler) {
+            // No answer from the server is not a rejected session: stay signed in.
+            if (refreshFailureHandler && !refreshError.unreachable) {
               await refreshFailureHandler();
             }
 

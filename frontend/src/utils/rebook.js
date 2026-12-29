@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { friendlyMessage, toast } from './toast';
 import salonService from '../services/salonService';
 import navigationRef from '../navigation/navigationRef';
 import useAuthStore from '../store/useAuthStore';
@@ -14,7 +14,7 @@ const explore = (screen, params) => navigationRef.navigate('Customer', {
 export async function openRebook(rebook, token, current = () => true) {
   const salonId = rebook?.salonId?._id || rebook?.salonId;
   if (!salonId || !token || !current()) {
-    Alert.alert('Rebook', 'Choose a salon in Explore to book again.');
+    toast.info('Choose a salon in Explore to book again.');
     return false;
   }
   const who = () => {
@@ -36,7 +36,7 @@ export async function openRebook(rebook, token, current = () => true) {
       .filter(service => service.isActive !== false && wanted.includes(String(service._id || service.id)));
     if (!wanted.length || selectedServices.length !== wanted.length) {
       explore('SalonDetails', { branchId: salonId });
-      Alert.alert('Choose services again', 'Some of the earlier services are no longer offered.');
+      toast.warning('Some earlier services are no longer offered. Please choose again.');
       return true;
     }
     const sum = key => selectedServices.reduce((total, service) => total + Number(service[key] || 0), 0);
@@ -53,8 +53,7 @@ export async function openRebook(rebook, token, current = () => true) {
     return true;
   } catch (error) {
     if (who() !== account || !current()) return false;
-    Alert.alert('Rebook', error.response?.data?.error?.message || error.response?.data?.message ||
-      'Unable to load the salon. Please try again.');
+    toast.error(friendlyMessage(error, "Couldn't load the salon. Please try again."));
     return false;
   }
 }

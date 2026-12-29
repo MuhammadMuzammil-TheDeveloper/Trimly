@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
 import favoriteService from '../services/favoriteService';
 import useAuthStore from '../store/useAuthStore';
 import { accountOf } from '../utils/bookingUtils';
 import { messageOf } from '../utils/responseUtils';
+import { friendlyMessage, toast } from '../utils/toast';
 
 const KINDS = {
   salon: { list: 'getFavoriteSalons', add: 'addFavoriteSalon', remove: 'removeFavoriteSalon', title: 'Salon' },
@@ -58,7 +58,7 @@ export default function useFavorites(kind, active) {
       });
     } catch (error) {
       if (accountOf(useAuthStore.getState()) === account) {
-        Alert.alert(`${title} not ${saved ? 'removed' : 'saved'}`, messageOf(error, 'Check your connection and try again.'));
+        toast.error(friendlyMessage(error, `Couldn't ${saved ? 'remove' : 'save'} ${title}. Please try again.`));
       }
     } finally {
       sending.current.delete(id);

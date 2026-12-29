@@ -40,8 +40,8 @@ const makeStyles = ({ colors }) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingHorizontal: 20, paddingVertical: 11, minHeight: 84 },
   pressed: { backgroundColor: colors.cardDivider },
   text: { flex: 1, gap: 3 },
-  name: { fontSize: 16, fontWeight: '700', color: colors.onCard },
-  detail: { fontSize: 13, color: colors.onCardMuted, flexShrink: 1 },
+  name: { fontSize: 14, fontWeight: '700', color: colors.onCard },
+  detail: { fontSize: 12, color: colors.onCardMuted, flexShrink: 1 },
   facts: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 7, rowGap: 2 },
-  state: { fontSize: 13, fontWeight: '700' },
+  state: { fontSize: 12, fontWeight: '700' },
 });

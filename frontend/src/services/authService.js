@@ -43,17 +43,38 @@ const authService = {
     return response.data;
   },
 
-  // VERIFY RESET TOKEN
-  verifyResetToken: async (token) => {
-    const response = await api.get(
-      `/auth/verify-reset-token/${encodeURIComponent(token)}`
-    );
-    return response.data;
-  },
-
   // RESET PASSWORD
   resetPassword: async (resetData) => {
     const response = await api.post('/auth/reset-password', resetData);
+    return response.data;
+  },
+
+  // CHANGE EMAIL / PHONE: verified first, once every 15 days.
+  requestEmailChange: async (data, token) => {
+    const response = await api.post('/auth/change-email/request', data, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.data;
+  },
+
+  verifyEmailChange: async (data, token) => {
+    const response = await api.post('/auth/change-email/verify', data, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.data;
+  },
+
+  checkPhoneChange: async (data, token) => {
+    const response = await api.post('/auth/change-phone/check', data, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.data;
+  },
+
+  verifyPhoneChange: async (data, token) => {
+    const response = await api.post('/auth/change-phone/verify', data, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
     return response.data;
   },
 

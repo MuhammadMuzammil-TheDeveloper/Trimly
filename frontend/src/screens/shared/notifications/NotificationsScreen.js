@@ -18,6 +18,7 @@ import CancelBooking from '../../Customer/Bookings/CancelBooking';
 import { statusOf } from '../../../utils/responseUtils';
 import staff from '../../../services/ownerStaffService';
 import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonStore';
+import { toast } from '../../../utils/toast';
 
 // Push destinations already started. A remounted inbox must not replay one.
 const startedTargets = new WeakSet();
@@ -48,9 +49,9 @@ function AppointmentActions({ booking, account, navigation, refresh }) {
           setBusy(true);
           try {
             const result = await customerAction(booking, account, action, current);
-            if (current()) Alert.alert('Appointment updated', result.message);
+            if (current()) toast.success(accept ? 'New time accepted.' : 'Booking cancelled.');
           } catch (error) {
-            if (current()) Alert.alert('Check appointment', actionError(error));
+            if (current()) toast.error(actionError(error), 5000);
           } finally {
             if (current()) refresh();
           }

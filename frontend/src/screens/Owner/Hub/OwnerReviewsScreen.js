@@ -3,7 +3,6 @@ import { ui } from '../../../theme/luxury';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   ScrollView,
   KeyboardAvoidingView,
@@ -22,6 +21,7 @@ import Colors from '../../../constants/Colors';
 import useFeedbackAlert from '../../../hooks/useFeedbackAlert';
 import { ReviewPager } from '../../../components/shared/ReviewList';
 import { reviewDate } from '../../../services/reviewService';
+import { toast } from '../../../utils/toast';
 
 const FILTERS = ['All', 'Replied', 'Unreplied'];
 
@@ -108,10 +108,7 @@ const ReviewContent = ({
     if (!selectedReview || !replyText.trim() || replying) return;
 
     if (!onReply) {
-      Alert.alert(
-        'Not connected yet',
-        'The review reply service is not configured yet.'
-      );
+      toast.info('Review replies are coming soon.');
       return;
     }
 

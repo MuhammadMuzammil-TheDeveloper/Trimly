@@ -13,6 +13,7 @@ import {
   Switch,
   Text,
   View,
+  StatusBar,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,6 +22,8 @@ import { Ionicons } from '@expo/vector-icons';
 import Colors from '../../constants/Colors';
 import useBarberStore from '../../store/useBarberStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
+import { friendlyMessage, toast } from '../../utils/toast';
+import ToastHost from '../../components/shared/ToastHost';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -421,16 +424,9 @@ const BarberScheduleScreen = ({ navigation }) => {
             if (result.success) {
               setPendingChanges([]);
 
-              Alert.alert(
-                'Request Submitted',
-                result.message ||
-                  'Your schedule request has been sent to the salon owner.'
-              );
+              toast.success('Your schedule request has been sent to the salon owner.');
             } else {
-              Alert.alert(
-                'Submission Failed',
-                result.error || 'Unable to submit request.'
-              );
+              toast.error(friendlyMessage(result.error, "Couldn't send your request. Please try again."));
             }
           },
         },
@@ -731,9 +727,11 @@ const BarberScheduleScreen = ({ navigation }) => {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
       <BarberHeader navigation={navigation} />
 
       <ScrollView
+        style={styles.scroll}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
@@ -996,6 +994,7 @@ const BarberScheduleScreen = ({ navigation }) => {
             </ScrollView>
           </View>
         </View>
+        <ToastHost />
       </Modal>
     </SafeAreaView>
   );
@@ -1008,7 +1007,8 @@ export default BarberScheduleScreen;
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
-  container: { flex: 1, ...ui.canvas },
+  container: { flex: 1, backgroundColor: Colors.primary },
+  scroll: { flex: 1, ...ui.canvas },
 
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', ...ui.canvas },
 

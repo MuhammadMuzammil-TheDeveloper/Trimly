@@ -1,6 +1,6 @@
 import { ui } from '../../theme/luxury';
 import { authColors as COLORS } from '../../theme/auth';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -20,8 +20,10 @@ import { Ionicons } from '@expo/vector-icons';
 import authService from '../../services/authService';
 
 const ResetPasswordScreen = ({ navigation, route }) => {
-  const linkToken = route?.params?.token || '';
+  const linkToken = String(route?.params?.token || '');
+  const linkEmail = route?.params?.email || '';
 
+  const [email, setEmail] = useState(linkEmail);
   const [token, setToken] = useState(linkToken);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -30,11 +32,21 @@ const ResetPasswordScreen = ({ navigation, route }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [done, setDone] = useState(false);
 
+  // The emailed link can arrive while this screen is already open.
+  useEffect(() => {
+    if (linkToken) setToken(linkToken);
+    if (linkEmail) setEmail(linkEmail);
+  }, [linkToken, linkEmail]);
+
   const handleReset = async () => {
     setError('');
 
-    if (!token.trim()) {
-      setError('Enter the reset code from your email.');
+    if (!email.trim()) {
+      setError('Enter your email address.');
+      return;
+    }
+    if (!/^\d{6}$/.test(token)) {
+      setError('Enter the 6-digit code from your email.');
       return;
     }
     if (password.length < 6) {
@@ -49,7 +61,8 @@ const ResetPasswordScreen = ({ navigation, route }) => {
     try {
       setIsLoading(true);
       await authService.resetPassword({
-        token: token.trim(),
+        email: email.trim().toLowerCase(),
+        token,
         newPassword: password,
       });
       setDone(true);
@@ -57,7 +70,7 @@ const ResetPasswordScreen = ({ navigation, route }) => {
       setError(
         err.response?.data?.error?.message ||
           err.response?.data?.message ||
-          'Could not reset the password. Request a new link and try again.'
+          'Could not reset the password. Request a new code and try again.'
       );
     } finally {
       setIsLoading(false);
@@ -156,6 +169,28 @@ const ResetPasswordScreen = ({ navigation, route }) => {
               </TouchableOpacity>
             ) : (
               <>
+                {!linkEmail ? (
+                  <View style={styles.field}>
+                    <Text style={styles.label}>EMAIL ADDRESS</Text>
+                    <View style={styles.inputContainer}>
+                      <Ionicons name="mail-outline" size={19} color={COLORS.goldDark} />
+                      <TextInput
+                        style={styles.input}
+                        value={email}
+                        onChangeText={text => {
+                          setEmail(text);
+                          setError('');
+                        }}
+                        placeholder="Your account email"
+                        placeholderTextColor={COLORS.muted}
+                        keyboardType="email-address"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                      />
+                    </View>
+                  </View>
+                ) : null}
+
                 {!linkToken ? (
                   <View style={styles.field}>
                     <Text style={styles.label}>RESET CODE</Text>
@@ -165,13 +200,13 @@ const ResetPasswordScreen = ({ navigation, route }) => {
                         style={styles.input}
                         value={token}
                         onChangeText={text => {
-                          setToken(text);
+                          setToken(text.replace(/\D/g, ''));
                           setError('');
                         }}
-                        placeholder="Paste the code from your email"
+                        placeholder="6-digit code from your email"
                         placeholderTextColor={COLORS.muted}
-                        autoCapitalize="none"
-                        autoCorrect={false}
+                        keyboardType="number-pad"
+                        maxLength={6}
                       />
                     </View>
                   </View>

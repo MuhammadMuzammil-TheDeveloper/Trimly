@@ -20,6 +20,8 @@ const salonService = {
     const response = await api.get('/api/customer/me/recommendations', {
       params: { limit },
       headers: { Authorization: `Bearer ${token}` },
+      // Ranking every salon takes several seconds, longer than the usual limit allows.
+      timeout: 30000,
     });
     if (response.data?.success !== true || !response.data.data) throw new Error('Could not load recommendations.');
     return response.data.data;

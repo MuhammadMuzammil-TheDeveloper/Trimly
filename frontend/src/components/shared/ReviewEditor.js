@@ -11,6 +11,8 @@ import reviewService, { canEdit, reviewAction } from '../../services/reviewServi
 import { accountOf } from '../../utils/bookingUtils';
 import { STILL_SAVING, holdEdits } from '../../utils/unsavedEdits';
 import { messageOf } from '../../utils/responseUtils';
+import { friendlyMessage, toast } from '../../utils/toast';
+import ToastHost from '../../components/shared/ToastHost';
 
 export default function ReviewEditor({ account, booking, review, close, refresh, saved }) {
   const [rating, setRating] = useState(review?.rating ?? 0);
@@ -65,7 +67,7 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
     if (!allowed || (review && review.bookingId !== bookingId)) {
       close();
       refresh();
-      Alert.alert('Review unavailable', 'Check the latest review status before continuing.');
+      toast.warning('Please check the latest review status first.');
       return;
     }
     lock.current = true;
@@ -77,7 +79,7 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
       );
       if (!current()) return;
       saved(result.data);
-      Alert.alert(review ? 'Review updated' : 'Review submitted', 'Thank you for your feedback.');
+      toast.success(review ? 'Your review has been updated.' : 'Thanks for your review!');
     } catch (err) {
       if (!current()) return;
       const code = err.response?.data?.error?.code;
@@ -86,11 +88,11 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
         'EDIT_WINDOW_CLOSED', 'REVIEW_NOT_FOUND'].includes(code)) {
         close();
         refresh();
-        Alert.alert('Review', messageOf(err));
+        toast.error(friendlyMessage(err, "Couldn't save your review."));
       } else if (status === 403 || status === 404) {
         close();
         refresh();
-        Alert.alert('Review unavailable', 'This visit or its review is no longer available to you.');
+        toast.error('This review is no longer available.');
       } else if (!status || status === 408 || status === 409 || status >= 500) {
         setUncertain(true);
         setError('We could not confirm the save. Close and check your reviews before trying again.');
@@ -143,6 +145,7 @@ export default function ReviewEditor({ account, booking, review, close, refresh,
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+      <ToastHost />
     </Modal>
   );
 }

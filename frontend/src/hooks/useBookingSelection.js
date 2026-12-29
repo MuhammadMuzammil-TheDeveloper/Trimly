@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import bookingService, { slotOptions, rankBarbers } from '../services/bookingService';
 import useAuthStore from '../store/useAuthStore';
 import { getBarberSocket } from '../services/barberSocket';
 import { karachiDate } from '../utils/bookingUtils';
 import useSuggestedSlots from './useSuggestedSlots';
+import { friendlyMessage, toast } from '../utils/toast';
 
 export const canBook = barber => !!barber && barber.isAvailable === true && !barber.currentBreak;
 
@@ -90,11 +91,10 @@ export default function useBookingSelection({ navigation, route }) {
       const response = await bookingService.remindWhenBreakEnds(barberId, token);
       if (!current()) return;
       if (response?.success !== true) throw new Error('not saved');
-      Alert.alert('Reminder set', response.message || 'We will notify you when the barber is back.');
+      toast.success("We'll tell you when the barber is back.");
     } catch (error) {
       if (!current()) return;
-      Alert.alert('Reminder not set', error.response?.data?.error?.message ||
-        error.response?.data?.message || 'Please refresh and try again.');
+      toast.error(friendlyMessage(error, "Couldn't set the reminder. Please try again."));
       retry();
     } finally {
       remindingNow.current = false;

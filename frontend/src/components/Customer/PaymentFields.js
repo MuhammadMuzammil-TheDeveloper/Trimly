@@ -1,13 +1,12 @@
-import { ui } from '../../theme/luxury';
+import { bk } from '../../constants/bookingTheme';
 import React from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import Colors from '../../constants/Colors';
 
 function Field({ label, error, style, styles, ...props }) {
   return (
     <View style={style}>
       <Text style={styles.label}>{label}</Text>
-      <TextInput style={[styles.input, error && styles.inputError]} placeholderTextColor={Colors.textMuted}
+      <TextInput style={[styles.input, error && styles.inputError]} placeholderTextColor={bk.c.muted}
         accessibilityLabel={label} {...props} />
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
@@ -35,20 +34,15 @@ export default function PaymentFields({ form, compact = false }) {
 }
 
 const layout = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 12 },
+  row: { flexDirection: 'row', gap: bk.spacing.md },
   half: { flex: 1 },
 });
 const sheet = StyleSheet.create({
-  label: { marginBottom: 6, ...ui.type.caption, color: ui.c.onCardMuted },
-  input: { paddingHorizontal: 14, color: Colors.text, ...ui.field, fontSize: 16 },
-  inputError: { borderColor: Colors.error },
-  error: { color: Colors.error, fontSize: 12, marginTop: 4 },
-  gap: { marginTop: 12 },
+  label: { ...bk.muted, marginBottom: bk.spacing.xs },
+  input: { ...bk.field, backgroundColor: bk.c.raised, paddingHorizontal: bk.spacing.md, color: bk.c.text, fontSize: 16 },
+  inputError: { borderColor: bk.c.danger },
+  error: { ...bk.muted, color: bk.c.danger, marginTop: bk.spacing.xs },
+  gap: { marginTop: bk.spacing.md },
 });
-const screen = StyleSheet.create({
-  label: { marginBottom: 7, ...ui.type.caption, color: ui.c.onCardMuted },
-  input: { height: 48, paddingHorizontal: 13, color: Colors.text, ...ui.field, fontSize: 16 },
-  inputError: { borderColor: '#B33A3A' },
-  error: { color: '#B33A3A', fontSize: 11, marginTop: 5 },
-  gap: { marginTop: 14 },
-});
+// The checkout page and the deposit sheet share one look.
+const screen = sheet;

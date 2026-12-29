@@ -22,6 +22,7 @@ import { actionError, atSalon, barberDetail } from '../../services/appointmentAc
 import formatDuration from '../../utils/formatDuration';
 import { serverNow } from '../../utils/serverClock';
 import { t } from '../../utils/barberText';
+import { toast } from '../../utils/toast';
 
 export default function ServiceInProgressScreen({ route, navigation }) {
     const { booking } = route.params;
@@ -56,7 +57,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
         if (locked) return;
         run('START', customerPresent, result => {
             setDetail({ ...detail, ...result });
-            Alert.alert(t('Service started'), result.message);
+            toast.success(t('Service started'));
         });
     };
 
@@ -67,7 +68,7 @@ export default function ServiceInProgressScreen({ route, navigation }) {
             if (!current()) return;
             run('COMPLETE', { paid, amount }, result => {
                 setDetail(result);
-                Alert.alert(t('Service completed'), result.message);
+                toast.success(t('Service completed'));
                 navigation.goBack();
             });
         };

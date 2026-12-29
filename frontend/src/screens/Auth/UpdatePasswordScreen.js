@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 import useAuthStore from '../../store/useAuthStore';
+import { toast } from '../../utils/toast';
 
 const UpdatePasswordScreen = ({ navigation }) => {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -62,6 +63,7 @@ const UpdatePasswordScreen = ({ navigation }) => {
     }
 
     setSuccess('Password updated. Please login again with your new password.');
+    toast.success('Your password has been changed.');
 
     setCurrentPassword('');
     setNewPassword('');

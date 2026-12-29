@@ -18,6 +18,7 @@ import { accountOf, idOf } from '../../../utils/bookingUtils';
 import { ratingLabel } from '../../../utils/recommendations';
 import { messageOf } from '../../../utils/responseUtils';
 import { salonPlace } from '../../../utils/salonMap';
+import { friendlyMessage, toast } from '../../../utils/toast';
 
 const TABS = {
   salon: { title: 'Salons', read: 'getFavoriteSalons', remove: 'removeFavoriteSalon',
@@ -113,7 +114,7 @@ const FavoritesScreen = ({ navigation }) => {
         ...previous[kind], loading: false, rows: previous[kind].rows.filter(row => row[kind]._id !== id) } }));
     } catch (error) {
       if (accountOf(useAuthStore.getState()) === account) {
-        Alert.alert('Not removed', messageOf(error, 'Check your connection and try again.'));
+        toast.error(friendlyMessage(error, "Couldn't remove it. Please try again."));
       }
     } finally {
       sending.current.delete(id);
@@ -124,7 +125,7 @@ const FavoritesScreen = ({ navigation }) => {
   const openBarber = (barber) => {
     const branchId = idOf(barber.currentBranchId);
     if (branchId) navigation.navigate('SalonDetails', { branchId, preselectBarberId: barber._id });
-    else Alert.alert(barberName(barber), 'This barber is not working at a salon on Trimly right now.');
+    else toast.info('This barber is not working at a salon on Trimly right now.');
   };
 
   const shown = kind => (lists[kind].account === account ? lists[kind] : START);

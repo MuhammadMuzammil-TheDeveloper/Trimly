@@ -1,12 +1,11 @@
-import { ui, touch } from '../../theme/luxury';
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Colors from '../../constants/Colors';
+import { bk, press } from '../../constants/bookingTheme';
 
 const TONES = {
-  low: { color: ui.c.onSuccess, background: ui.c.success },
-  medium: { color: ui.c.onWarning, background: ui.c.warning },
-  high: { color: ui.c.onError, background: ui.c.error },
+  low: { color: bk.c.onSuccess, background: bk.c.success },
+  medium: { color: bk.c.onWarning, background: bk.c.warning },
+  high: { color: bk.c.onError, background: bk.c.error },
 };
 
 // P4-37: a compact row above the time grid. Tapping a time uses the grid's own
@@ -15,14 +14,14 @@ export default function SuggestedTimes({ view, loading, error, onRetry, selected
   if (loading) {
     return (
       <View style={styles.inline}>
-        <ActivityIndicator size="small" color={Colors.secondary} />
+        <ActivityIndicator size="small" color={bk.c.gold} />
         <Text style={styles.muted}>Finding quieter times…</Text>
       </View>
     );
   }
   if (error) {
     return (
-      <Pressable accessibilityRole="button" onPress={onRetry} style={touch(styles.inline)} hitSlop={6}>
+      <Pressable accessibilityRole="button" onPress={onRetry} style={press(styles.inline)} hitSlop={6}>
         <Text style={styles.muted}>Suggested times are unavailable. Tap to retry.</Text>
       </Pressable>
     );
@@ -44,7 +43,7 @@ export default function SuggestedTimes({ view, loading, error, onRetry, selected
               accessibilityState={{ selected: active }}
               accessibilityLabel={`${item.startTime} to ${item.endTime}${item.level ? ', ' + item.level : ''}. ${item.why}`}
               onPress={() => onSelect(item.slot)}
-              style={touch([styles.card, active && styles.cardActive])}
+              style={press([styles.card, active && styles.cardActive])}
             >
               <Text style={[styles.time, active && styles.timeActive]}>{item.startTime}</Text>
               <Text style={[styles.until, active && styles.untilActive]}>until {item.endTime}</Text>
@@ -64,27 +63,21 @@ export default function SuggestedTimes({ view, loading, error, onRetry, selected
   );
 }
 
+const { c, spacing: p, radius: r } = bk;
 const styles = StyleSheet.create({
-  wrap: { marginBottom: 14 },
-  title: { fontSize: 15, fontWeight: '800', color: Colors.text },
-  subtitle: { fontSize: 12, color: Colors.textSecondary, marginTop: 2, marginBottom: 10 },
-  list: { gap: 10, paddingRight: 4 },
-  card: { width: 148, minHeight: 92, padding: 12, borderWidth: 1, ...ui.card, borderColor: ui.c.cardDivider },
-  cardActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  time: { color: Colors.text, ...ui.type.subheading },
-  timeActive: { color: ui.c.onAction },
-  until: { fontSize: 12, color: Colors.textSecondary, marginTop: 1 },
-  untilActive: { color: Colors.textLight },
-  badge: { alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  badgeText: { ...ui.type.caption },
-  why: { marginTop: 6, ...ui.muted },
-  inline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-    paddingVertical: 4,
-    minHeight: ui.minTouchSize,
-  },
-  muted: { fontSize: 12, color: Colors.textSecondary },
+  wrap: { marginBottom: p.md },
+  title: bk.label,
+  subtitle: { ...bk.muted, marginBottom: p.sm },
+  list: { gap: p.sm, paddingRight: p.xs },
+  card: { ...bk.card, width: 148, minHeight: 92, padding: p.md },
+  cardActive: { backgroundColor: c.fill, borderColor: c.gold },
+  time: bk.heading,
+  timeActive: { color: c.onGold },
+  until: bk.muted,
+  untilActive: { color: c.onGold },
+  badge: { alignSelf: 'flex-start', marginTop: p.sm, paddingHorizontal: p.sm, paddingVertical: 3, borderRadius: r.pill },
+  badgeText: bk.type.caption,
+  why: { ...bk.muted, marginTop: p.xs },
+  inline: { flexDirection: 'row', alignItems: 'center', gap: p.sm, marginBottom: p.md, minHeight: bk.minTouchSize },
+  muted: bk.muted,
 });

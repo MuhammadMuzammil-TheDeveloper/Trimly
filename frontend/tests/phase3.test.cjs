@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const ui = require('./support/ui.cjs');
+const { toastOf } = require('./support/ui.cjs');
 
 const { loader, tick, deferred, expand, all, text, pressText, labelled, icon, native, hookRuntime, settle, session, zustand, base } = ui;
 
@@ -494,7 +495,7 @@ function registration() {
     'services/firebase': { firebaseAuth: {}, setConfirmation() {},
       signInWithPhoneNumber: (_, phone) => { sent.push(phone); const read = deferred(); sending.push(read); return read.promise; } } });
   const view = mount(load('screens/Auth/RegistrationScreen').default, { navigation: { navigate: (...args) => navigated.push(args), goBack() {} } });
-  return { view, sent, logged, navigated, sending, alerts, restore: () => { console.log = log; view.unmount(); } };
+  return { load, view, sent, logged, navigated, sending, alerts, restore: () => { console.log = log; view.unmount(); } };
 }
 const submit = tree => all(tree, 'Pressable').find(n => /Create Account|Sending code/.test(text(n)));
 
@@ -525,7 +526,7 @@ test('the button works again after the code could not be sent', async () => {
     h.sending[0].reject(new Error('Too many requests'));
     tree = await settle(h.view, 4);
     assert.equal(submit(tree).props.disabled, false);
-    assert.equal(h.alerts.at(-1)[1], 'Too many requests');
+    assert.equal(toastOf(h.load), 'Too many requests');
   } finally { h.restore(); }
 });
 

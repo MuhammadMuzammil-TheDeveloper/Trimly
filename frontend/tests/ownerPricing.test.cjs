@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const babel = require('@babel/core');
+const { toastOf } = require('./support/ui.cjs');
 
 const SRC = path.join(__dirname, '..', 'src');
 
@@ -166,7 +167,7 @@ function screen(overrides = {}, selectedId = A) {
   const input = placeholder => find('TextInput', p => p.placeholder === placeholder);
   const text = label => find('Text', p => p.children === label);
   render();
-  return { button, input, text, auth, salons, alerts, writes, render,
+  return { load: app, button, input, text, auth, salons, alerts, writes, render,
     refresh: () => find('ScrollView', p => p.refreshControl)?.refreshControl.props.onRefresh(),
   };
 }
@@ -221,7 +222,7 @@ test('unchanged and invalid prices send nothing, a rapid double save makes one r
   const save = ui.button('Save price').onPress;
   await Promise.all([save(), save()]);
   assert.deepEqual(ui.writes, [{ price: 900, branchId: A }]);
-  assert.equal(ui.alerts[0][0], 'Price updated');
+  assert.equal(toastOf(ui.load), 'Changes saved successfully.');
 });
 
 test('a switched salon or account invalidates old price callbacks', async () => {
@@ -278,7 +279,7 @@ test('create uses the category returned by the salon, trims the name and ignores
   const add = submit();
   await Promise.all([add(), add()]);
   assert.deepEqual(ui.writes, [{ ...body, branchId: A }]);
-  assert.equal(ui.alerts[0][0], 'Service added');
+  assert.equal(toastOf(ui.load), 'Service added successfully.');
 });
 
 test('a delayed first page cannot replace a newer refresh or start more requests', async () => {

@@ -25,7 +25,7 @@ function setup(definitions) {
     'navigation/ChatStackNavigator': {}, 'navigation/ExploreTabNavigator': {},
     'screens/Customer/Profile/CustomerProfileScreen': {},
     'screens/Customer/Profile/EditCustomerProfileScreen': {},
-    'screens/Customer/Bookings/BookingScreen': {}, 'screens/Auth/UpdatePasswordScreen': {},
+    'screens/Customer/Bookings/BookingScreen': {}, 'screens/Auth/UpdatePasswordScreen': {}, 'screens/Auth/ChangeContactScreen': {},
     'screens/shared/notifications/NotificationsScreen': {},
     'hooks/useUnreadChats': { __esModule: true, default: () => 7,
       inboxOptions: unread => ({ tabBarBadge: unread }) },

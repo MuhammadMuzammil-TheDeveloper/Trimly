@@ -7,6 +7,7 @@ import {
 import authService from '../services/authService';
 import customerProfileService from '../services/customerProfileService';
 import { setAuthRefreshHandlers } from '../services/api';
+import { isUnreachable, untilReachable } from '../services/connection';
 
 const getResponseData = (response) => {
   return response?.data?.data ?? response?.data ?? response;
@@ -207,6 +208,7 @@ const useAuthStore = create((set, get) => ({
   },
   // RESTORE SESSION
   restoreSession: async () => {
+    let retrying = false;
     try {
       let token = await SecureStore.getItemAsync('authToken');
 
@@ -225,7 +227,7 @@ const useAuthStore = create((set, get) => ({
         const refreshResult = await get().refreshSession();
 
         if (!refreshResult.success) {
-          throw error;
+          throw refreshResult.unreachable ? { unreachable: true } : error;
         }
 
         token = refreshResult.token;
@@ -244,6 +246,13 @@ const useAuthStore = create((set, get) => ({
       registerDevicePushToken();
 
     } catch (error) {
+      // Offline or server down: keep the saved login and try again.
+      if (isUnreachable(error)) {
+        retrying = true;
+        await untilReachable();
+        return get().restoreSession();
+      }
+
       console.log('Session restoration failed:', error);
 
       await SecureStore.deleteItemAsync('authToken');
@@ -257,7 +266,8 @@ const useAuthStore = create((set, get) => ({
         isAuthenticated: false,
       });
     } finally {
-      set({ isInitializing: false });
+      // While waiting to retry, the app stays on its loading screen.
+      if (!retrying) set({ isInitializing: false });
     }
   },
 
@@ -416,6 +426,7 @@ const useAuthStore = create((set, get) => ({
     } catch (error) {
       return {
         success: false,
+        unreachable: isUnreachable(error),
         error:
           error.response?.data?.message ||
           error.message ||
@@ -431,7 +442,9 @@ setAuthRefreshHandlers({
     const result = await useAuthStore.getState().refreshSession();
 
     if (!result.success) {
-      throw new Error(result.error || 'Session refresh failed.');
+      const error = new Error(result.error || 'Session refresh failed.');
+      error.unreachable = result.unreachable;
+      throw error;
     }
 
     return result.token;

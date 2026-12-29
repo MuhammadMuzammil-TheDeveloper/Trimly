@@ -6,6 +6,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as MapLibreGL from '@maplibre/maplibre-react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { ScreenHeader } from '../../../components/ui/Surfaces';
+import SalonCard from '../../../components/Customer/SalonCard';
+import { bk } from '../../../constants/bookingTheme';
 import { SearchField } from '../../../components/ui/Controls';
 import useMapStyle from '../../../hooks/useMapStyle';
 import useExploreLayout from '../../../hooks/useExploreLayout';
@@ -22,6 +24,7 @@ import SalonMarker from '../../../components/Customer/SalonMarker';
 import SalonPreview, { PreviewPhotos } from '../../../components/Customer/SalonPreview';
 import SalonRow from '../../../components/Customer/SalonRow';
 import { boundsOf, clampZoom, distanceLabel, groupSalons, isOnePlace, salonCoordinates } from '../../../utils/salonMap';
+import { toast } from '../../../utils/toast';
 
 const KARACHI = [67.0011, 24.8607];
 const START_ZOOM = 12;
@@ -47,6 +50,9 @@ function RoundButton({ icon, label, onPress, color, busy = false, style }) {
 
 const ExploreScreen = ({ navigation }) => {
   const focused = useIsFocused();
+  // The list comes first. The map is opened by its button and then stays ready underneath.
+  const [showMap, setShowMap] = useState(false);
+  const [mapOpened, setMapOpened] = useState(false);
   const { colors, map, motion, minTouchSize } = useTheme();
   const animate = useMotionEnabled();
   // A location request may finish after the user changes their motion preference.
@@ -130,7 +136,7 @@ const ExploreScreen = ({ navigation }) => {
         { text: 'Open settings', onPress: () => Linking.openSettings().catch(() => {}) },
       ]);
     } else {
-      Alert.alert('Location not found', 'Check that location is switched on, then try again.');
+      toast.warning('Please switch on location and try again.');
     }
   };
 
@@ -218,13 +224,28 @@ const ExploreScreen = ({ navigation }) => {
     }
   }, [results, loading, mapReady, size.screen]);
 
-  // Android's Back button closes what is open before it leaves Explore.
+  // Android's Back button closes what is open on the map, then returns to the list.
   const open = !!selected || !!choices || (stop !== 'collapsed' && !mapFailed);
   useEffect(() => {
-    if (!focused || !open) return undefined;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => { stepBack(); return true; });
+    if (!focused || !showMap) return undefined;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (open) stepBack();
+      else setShowMap(false);
+      return true;
+    });
     return () => subscription.remove();
-  }, [focused, open, stepBack]);
+  }, [focused, showMap, open, stepBack]);
+
+  const openMap = () => {
+    Keyboard.dismiss();
+    setMapOpened(true);
+    setShowMap(true);
+  };
+  const openList = () => {
+    cancelLocation();
+    dismiss();
+    setShowMap(false);
+  };
 
   // ---------- searching ----------
   const find = (nextMode, words = '') => {
@@ -277,9 +298,12 @@ const ExploreScreen = ({ navigation }) => {
     setVisiblePhotos(viewableItems.map(row => row.item?._id).filter(Boolean));
   }).current;
   const photosOf = useSalonPhotos([
+    // Pictures for the recommended salons and services, while that screen is open.
+    ...(recommendationsOpen ? [...(recommendations.view?.salons || []), ...(recommendations.view?.services || [])]
+      .map(item => item.salonId) : []),
     selectedId,
     ...visiblePhotos,
-    ...(currentStop === 'collapsed' ? [] : rows.slice(0, 5).map(row => row._id)),
+    ...(showMap && currentStop === 'collapsed' ? [] : rows.slice(0, 5).map(row => row._id)),
     ...groups.map(group => group.salons[0]._id),
   ]);
 
@@ -353,16 +377,22 @@ const ExploreScreen = ({ navigation }) => {
   const listTop = choices ? null : (
     <View>
       {!!notice && <Text style={styles.notice}>{notice}</Text>}
-      {!!recommendations.view && (
-        <Pressable style={styles.forYou} accessibilityRole="button" onPress={() => setRecommendationsOpen(true)}>
-          <Ionicons name="star-outline" size={19} color={colors.goldOnCard} />
-          <View style={styles.flex}>
-            <Text style={styles.forYouTitle} numberOfLines={1}>{recommendations.view.title}</Text>
-            <Text style={styles.forYouText} numberOfLines={2}>Based on ratings and bookings</Text>
+      {/* Always offered, so a slow or failed load never makes it vanish. The panel can retry. */}
+      <Pressable style={({ pressed }) => [styles.forYou, pressed && styles.pressed]} accessibilityRole="button"
+          onPress={() => setRecommendationsOpen(true)}>
+          <View style={styles.forYouIcon}>
+            <Ionicons name="sparkles" size={16} color={bk.c.onGold} />
           </View>
-          <Ionicons name="chevron-forward" size={17} color={colors.onCardMuted} />
-        </Pressable>
-      )}
+          <View style={styles.flex}>
+            <Text style={styles.forYouTitle} numberOfLines={1}>{recommendations.view?.title || 'Recommended for you'}</Text>
+            <Text style={styles.forYouText} numberOfLines={1}>
+              {recommendations.view ? 'Based on ratings and bookings'
+                : recommendations.loading ? 'Finding your matches…'
+                  : recommendations.error ? 'Could not load. Tap to retry' : 'Based on ratings and bookings'}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={bk.c.goldSoft} />
+      </Pressable>
     </View>
   );
 
@@ -379,6 +409,9 @@ const ExploreScreen = ({ navigation }) => {
   return (
     <View style={styles.screen} testID="explore" onLayout={measure('screen', () => typing.current)}>
       {focused && <StatusBar barStyle="light-content" backgroundColor={colors.chrome} />}
+      {mapOpened && (
+      <View style={styles.map} accessibilityElementsHidden={!showMap}
+        importantForAccessibility={showMap ? 'auto' : 'no-hide-descendants'}>
       {!!tiles && !mapFailed && (
         <MapLibreGL.Map key={mapTry} style={styles.map} mapStyle={tiles} logo={false} attribution
           attributionPosition={{ top: size.top + 8, left: 8 }} compass={false} touchRotate={false} touchPitch={false}
@@ -416,9 +449,9 @@ const ExploreScreen = ({ navigation }) => {
       {!mapFailed && mapSpace >= minTouchSize + 8 && (
         <View style={[styles.controls, mapSpace < minTouchSize * 3 + 8 && styles.compactControls,
           { bottom: controlBottom }]}>
-          <RoundButton style={styles.headerAction} color={colors.onChrome} icon="add" label="Zoom in" onPress={() => zoomBy(1)} />
-          <RoundButton style={styles.headerAction} color={colors.onChrome} icon="remove" label="Zoom out" onPress={() => zoomBy(-1)} />
-          <RoundButton style={styles.headerAction} color={colors.onChrome} icon="locate-outline" label="Show my location" onPress={locate} busy={locating} />
+          <RoundButton style={styles.mapControl} color={colors.onChrome} icon="add" label="Zoom in" onPress={() => zoomBy(1)} />
+          <RoundButton style={styles.mapControl} color={colors.onChrome} icon="remove" label="Zoom out" onPress={() => zoomBy(-1)} />
+          <RoundButton style={styles.mapControl} color={colors.onChrome} icon="locate-outline" label="Show my location" onPress={locate} busy={locating} />
         </View>
       )}
 
@@ -442,6 +475,49 @@ const ExploreScreen = ({ navigation }) => {
         )}
       </MapSheet>
 
+      {/* Back to the list, where the Map button sits on the list. It stays just above the sheet. */}
+      {showMap && (
+        <Pressable style={({ pressed }) => [styles.mapButton, styles.listButton, pressed && styles.pressed,
+          { bottom: Math.max(bk.spacing.lg, Math.min(controlBottom, screenHeight - size.top - 52)) },
+          mapSpace < minTouchSize * 3 + 8 && styles.listButtonAside]}
+          onPress={openList} accessibilityRole="button" accessibilityLabel="Back to the list">
+          <Ionicons name="list-outline" size={17} color={bk.c.onGold} />
+          <Text style={styles.mapButtonText}>List</Text>
+        </Pressable>
+      )}
+
+      </View>
+      )}
+
+      {!showMap && (
+        <View style={[styles.listView, { paddingTop: size.top }]}>
+          <FlatList data={loading ? [] : salons} keyExtractor={row => String(row._id)} keyboardShouldPersistTaps="handled"
+            onViewableItemsChanged={onVisiblePhotos} showsVerticalScrollIndicator={false}
+            renderItem={({ item }) => (
+              <SalonCard salon={item} photos={photosOf(item._id)} distance={distanceLabel(userLocation, item)}
+                onPress={() => openDetails(item)} saved={favourites.has(String(item._id))}
+                saving={favourites.isBusy(String(item._id))} onSave={() => favourites.toggle(String(item._id))} />
+            )}
+            ListHeaderComponent={(
+              <View>
+                <View style={styles.listHeading}>
+                  <Text style={styles.listTitle} accessibilityRole="header">{filterTitle[mode]}</Text>
+                  <Text style={styles.listSummary} accessibilityLiveRegion="polite">
+                    {loading ? 'Finding salons…' : error ? 'Could not load salons' : summary}
+                  </Text>
+                </View>
+                {listTop}
+              </View>
+            )}
+            ListEmptyComponent={empty} contentContainerStyle={styles.listContent} />
+          <Pressable style={({ pressed }) => [styles.mapButton, pressed && styles.pressed]} onPress={openMap}
+            accessibilityRole="button">
+            <Ionicons name="map-outline" size={17} color={bk.c.onGold} />
+            <Text style={styles.mapButtonText}>Map</Text>
+          </Pressable>
+        </View>
+      )}
+
       <View style={styles.top} pointerEvents="box-none" onLayout={measure('top')}>
         <ScreenHeader title="Explore" actions={
           <View style={styles.actions}>
@@ -463,8 +539,8 @@ const ExploreScreen = ({ navigation }) => {
               const on = filter.mode === (entering === 'area' ? 'area' : mode);
               return (
                 <Pressable key={filter.mode} style={({ pressed }) => [styles.filter, on && styles.filterOn, pressed && styles.pressed]} onPress={() => onFilter(filter.mode)}
-                  accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 3, bottom: 3 }}>
-                  <Ionicons name={filter.icon} size={15} color={on ? colors.onSelected : colors.onChrome} />
+                  accessibilityRole="button" accessibilityState={{ selected: on }} hitSlop={{ top: 6, bottom: 6 }}>
+                  <Ionicons name={filter.icon} size={14} color={on ? colors.onSelected : colors.onChrome} />
                   <Text style={[styles.filterText, on && styles.filterTextOn]} maxFontSizeMultiplier={1.3}>{filter.label}</Text>
                 </Pressable>
               );
@@ -474,7 +550,7 @@ const ExploreScreen = ({ navigation }) => {
       </View>
 
       <RecommendationsPanel visible={recommendationsOpen} result={recommendations}
-        onClose={() => setRecommendationsOpen(false)} onOpenSalon={openRecommended} />
+        onClose={() => setRecommendationsOpen(false)} onOpenSalon={openRecommended} photosOf={photosOf} />
     </View>
   );
 };
@@ -485,13 +561,26 @@ function makeStyles({ colors, typography, shadows, radius, minTouchSize }) {
     flex: { flex: 1 },
     map: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
     top: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, elevation: 20 },
-    actions: { flexDirection: 'row' },
+    listView: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: bk.c.background },
+    listContent: { paddingBottom: 96 },
+    listHeading: { paddingHorizontal: bk.spacing.lg, paddingTop: bk.spacing.md, paddingBottom: bk.spacing.sm, gap: 2 },
+    listTitle: { ...bk.label, fontSize: 16 },
+    listSummary: { ...bk.muted, fontSize: 12 },
+    mapButton: { position: 'absolute', bottom: bk.spacing.lg, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
+      gap: bk.spacing.sm, minHeight: 44, paddingHorizontal: bk.spacing.xl, borderRadius: bk.radius.pill,
+      backgroundColor: bk.c.fill, ...shadows.card },
+    mapButtonText: { ...bk.label, fontSize: 13, color: bk.c.onGold },
+    listButton: { zIndex: 15, elevation: 15 },
+    // With little map left the zoom buttons lie in a row on the right, so this moves left.
+    listButtonAside: { alignSelf: 'flex-start', left: 12 },
+    actions: { flexDirection: 'row', alignItems: 'center' },
     headerAction: { backgroundColor: 'transparent' },
+    mapControl: { backgroundColor: 'transparent' },
     filters: { gap: 8 },
-    filter: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 42, paddingHorizontal: 12,
+    filter: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12,
       borderRadius: radius.pill, backgroundColor: colors.chrome, borderWidth: 1, borderColor: colors.outline },
     filterOn: { backgroundColor: colors.selected, borderColor: colors.selected },
-    filterText: { ...typography.caption, fontWeight: '600', color: colors.onChrome },
+    filterText: { ...typography.caption, fontSize: 12, fontWeight: '600', color: colors.onChrome },
     filterTextOn: { color: colors.onSelected },
     gallery: { marginHorizontal: 12, marginBottom: 8 },
     photoActions: { position: 'absolute', top: 6, left: 6, right: 6, flexDirection: 'row', justifyContent: 'space-between' },
@@ -505,19 +594,23 @@ function makeStyles({ colors, typography, shadows, radius, minTouchSize }) {
     mapState: { position: 'absolute', left: 16, right: 16, padding: 12, alignItems: 'center', gap: 8 },
     mapError: { marginTop: 8, backgroundColor: colors.card, borderRadius: radius.md },
     heading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 20, paddingRight: 14, paddingBottom: 10 },
-    title: { ...typography.heading, color: colors.onCard },
+    title: { ...typography.subheading, fontSize: 17, color: colors.onCard },
     summary: { marginTop: 1, ...typography.caption, color: colors.onCardMuted },
 
-    forYou: { borderWidth: 1, borderColor: colors.cardDivider, flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 20, marginTop: 2, marginBottom: 6, padding: 14,
-      borderRadius: 16, backgroundColor: colors.card },
-    forYouTitle: { fontSize: 15, fontWeight: '700', color: colors.onCard },
-    forYouText: { marginTop: 1, fontSize: 13, lineHeight: 18, color: colors.onCardMuted },
+    forYou: { flexDirection: 'row', alignItems: 'center', gap: bk.spacing.md, marginHorizontal: bk.spacing.lg,
+      marginBottom: bk.spacing.md, minHeight: 52, paddingVertical: bk.spacing.sm, paddingLeft: bk.spacing.sm,
+      paddingRight: bk.spacing.md, borderRadius: radius.pill, backgroundColor: bk.c.raised, borderWidth: 1,
+      borderColor: bk.c.gold },
+    forYouIcon: { width: 36, height: 36, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center',
+      backgroundColor: bk.c.fill },
+    forYouTitle: { fontSize: 13, fontWeight: '700', color: bk.c.text },
+    forYouText: { fontSize: 11, lineHeight: 16, color: bk.c.muted },
     notice: { marginHorizontal: 20, marginBottom: 8, fontSize: 13, lineHeight: 19, color: colors.onCardMuted },
 
     message: { paddingHorizontal: 28, paddingVertical: 22, alignItems: 'center', gap: 12 },
     messageText: { fontSize: 14, lineHeight: 21, textAlign: 'center', color: colors.onCard },
-    messageButton: { minHeight: 46, paddingHorizontal: 20, justifyContent: 'center', borderRadius: 14, backgroundColor: colors.action },
-    messageButtonText: { fontSize: 14, fontWeight: '700', color: colors.onAction },
+    messageButton: { minHeight: 46, paddingHorizontal: 20, justifyContent: 'center', borderRadius: 14, backgroundColor: bk.c.fill },
+    messageButtonText: { fontSize: 14, fontWeight: '700', color: bk.c.onGold },
   };
 }
 

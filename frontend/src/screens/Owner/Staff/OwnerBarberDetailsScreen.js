@@ -23,6 +23,7 @@ import useSalonForm from '../../../hooks/useSalonForm';
 import { useStaffRead, useStaffScope, useStaffWrite } from './useOwnerStaff';
 import ownerStaffService from '../../../services/ownerStaffService';
 import { karachiDate } from '../../../utils/bookingUtils';
+import { toast } from '../../../utils/toast';
 
 const formatDay = (day) => {
   if (!day) return 'Day';
@@ -73,7 +74,7 @@ const OwnerBarberDetailsScreen = () => {
   });
   const setAvailable = value => toggle.prepare(
     () => ownerStaffService.setAvailability(scope, barberProfileId, value),
-    () => reload(),
+    () => { toast.success('Changes saved successfully.'); reload(); },
   )();
   // prepare() binds to the screen as it is when the button is pressed, so it is called then.
   const saveLeave = () => away.prepare(
@@ -99,7 +100,7 @@ const OwnerBarberDetailsScreen = () => {
   const remove = () => {
     const send = removal.prepare(
       () => ownerStaffService.removeBarber(scope, barberProfileId, reason),
-      () => { navigation.goBack(); Alert.alert('Barber removed', name + ' has left this salon.'); },
+      () => { navigation.goBack(); toast.success(name + ' has been removed from your salon.'); },
       count => {
         setRemoving(false);
         Alert.alert('Upcoming bookings', name + ' has ' + (count || 'some') +

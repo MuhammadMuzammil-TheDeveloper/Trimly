@@ -11,7 +11,6 @@ import {
   StatusBar,
   KeyboardAvoidingView,
   Platform,
-  Alert,
 } from 'react-native';
 
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -21,6 +20,7 @@ import validateRegistration from '../../utils/validation';
 import useAuthStore from '../../store/useAuthStore';
 //import auth, { setConfirmation } from '../../services/firebase';
 import {firebaseAuth,signInWithPhoneNumber,setConfirmation,} from '../../services/firebase';
+import { friendlyMessage, toast } from '../../utils/toast';
 
 const roles = [
   {
@@ -153,10 +153,7 @@ const RegistrationScreen = ({ navigation }) => {
       });
     } catch (error) {
       if (request !== attempt.current || navigation.isFocused?.() === false) return;
-      Alert.alert(
-        'OTP Error',
-        error.message || 'Unable to send verification code. Please try again.'
-      );
+      toast.error(friendlyMessage(error.message, "We couldn't send the code. Please try again."));
     } finally {
       if (request === attempt.current) {
         sendingNow.current = false;
@@ -589,11 +586,6 @@ const RegistrationScreen = ({ navigation }) => {
             </TouchableOpacity>
           </View>
 
-          {/* FOOTER */}
-          <Text style={styles.footer}>
-            TRIMLY CONCIERGE EDITION • CRAFTED FOR REFINED GROOMING
-          </Text>
-
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -955,17 +947,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     color: '#9B783C',
-  },
-
-  // FOOTER
-  footer: {
-    textAlign: 'center',
-    fontSize: 9,
-    fontWeight: '600',
-    letterSpacing: 0.7,
-    color: '#A69D91',
-    marginTop: 17,
-    paddingHorizontal: 10,
   },
 
   // ERRORS

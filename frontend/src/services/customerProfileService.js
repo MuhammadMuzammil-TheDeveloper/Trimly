@@ -12,7 +12,7 @@ const customerProfileService = {
     return response.data.data;
   },
 
-  // Update name and phone
+  // Update name
   updateMyProfile: async (profileData, token) => {
     const response = await api.patch(
       '/api/customer/me',

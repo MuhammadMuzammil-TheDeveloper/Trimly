@@ -14,6 +14,7 @@ import { accountOf } from '../../utils/bookingUtils';
 import {
   BIO_MAX, SPECIALTY_MAX, addSpecialty, profileBody, sameProfile,
 } from '../../utils/barberProfileForm';
+import { toast } from '../../utils/toast';
 
 // Bio and specialties of the signed-in barber (PUT /api/barber/profile).
 export default function BarberEditAboutScreen({ navigation }) {
@@ -62,7 +63,7 @@ export default function BarberEditAboutScreen({ navigation }) {
       const result = await updateMyProfile(form.body);
       if (accountOf(useAuthStore.getState()) !== account) return;
       if (result.success) {
-        Alert.alert('Profile saved', 'Your bio and specialties are updated.');
+        toast.success('Your changes have been saved.');
         navigation.goBack();
       } else if (result.uncertain) {
         // Never send it again until the barber has looked at the profile.

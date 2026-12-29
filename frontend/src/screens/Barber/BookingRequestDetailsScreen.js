@@ -20,6 +20,7 @@ import formatDuration from '../../utils/formatDuration';
 import { serverNow } from '../../utils/serverClock';
 import { respondByText } from '../../utils/respondBy';
 import { t } from '../../utils/barberText';
+import { toast } from '../../utils/toast';
 
 // What a booking that is no longer waiting for an answer means for the barber.
 const OVER = {
@@ -180,7 +181,7 @@ const BookingRequestDetailsScreen = () => {
     if (!canAnswer || !current()) return;
     const reject = action === 'REJECT';
     if (reject && reason.trim().length < 3) {
-      Alert.alert('Reason required', 'Enter at least three characters for the customer.');
+      toast.warning('Please write a short reason for the customer.');
       return;
     }
     const prompt = offPeak ? 'The deposit has already been taken.'
@@ -189,7 +190,7 @@ const BookingRequestDetailsScreen = () => {
       { text: 'Back', style: 'cancel' },
       { text: reject ? 'Reject' : 'Accept', onPress: () =>
         run(action, { status: booking.status, reason }, result => {
-          Alert.alert('Booking updated', result.message || result.status.replace(/_/g, ' '));
+          toast.success(reject ? 'Booking declined.' : 'Booking accepted successfully!');
           navigation.goBack();
         }) },
     ]);

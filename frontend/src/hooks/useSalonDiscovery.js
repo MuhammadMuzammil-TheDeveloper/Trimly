@@ -28,7 +28,6 @@ export async function readPosition() {
 
 const NOTICES = {
   denied: 'Location is off, so all salons are shown.',
-  unavailable: 'Your location could not be found, so all salons are shown.',
 };
 
 const EMPTY = { account: '', mode: 'nearby', query: '', salons: [], loading: true, error: '', notice: '', results: 0 };
@@ -69,7 +68,8 @@ export default function useSalonDiscovery() {
             { longitude: position[0], latitude: position[1], radius: NEARBY_KM }, useAuthStore.getState().token);
         } else {
           shown = 'all';
-          notice = NOTICES[reason];
+          // Only a refused permission is explained; a position that was not found just lists every salon.
+          notice = NOTICES[reason] || '';
           rows = await salonService.getSalons(useAuthStore.getState().token);
         }
       } else if (mode === 'all') rows = await salonService.getSalons(token);

@@ -10,6 +10,7 @@ import CustomerProfileScreen from '../screens/Customer/Profile/CustomerProfileSc
 import EditCustomerProfileScreen from '../screens/Customer/Profile/EditCustomerProfileScreen';
 import BookingScreen from '../screens/Customer/Bookings/BookingScreen';
 import UpdatePasswordScreen from '../screens/Auth/UpdatePasswordScreen';
+import ChangeContactScreen from '../screens/Auth/ChangeContactScreen';
 import NotificationsScreen from '../screens/shared/notifications/NotificationsScreen';
 
 import useUnreadChats, { inboxOptions } from '../hooks/useUnreadChats';
@@ -31,6 +32,7 @@ const ProfileStackNavigator = () => (
     <ProfileStack.Screen name="CustomerProfile" component={CustomerProfileScreen} />
     <ProfileStack.Screen name="EditCustomerProfile" component={EditCustomerProfileScreen} />
     <ProfileStack.Screen name="UpdatePassword" component={UpdatePasswordScreen} />
+    <ProfileStack.Screen name="ChangeContact" component={ChangeContactScreen} />
   </ProfileStack.Navigator>
 );
 

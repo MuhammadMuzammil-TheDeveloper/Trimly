@@ -8,12 +8,12 @@ import {
   ScrollView,
   Pressable,
   StyleSheet,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../../../constants/Colors';
+import { toast } from '../../../utils/toast';
 
 const OwnerWalkInScreen = ({ navigation }) => {
   const [customerName, setCustomerName] = useState('');
@@ -26,17 +26,11 @@ const OwnerWalkInScreen = ({ navigation }) => {
 
   const handleSubmit = () => {
     if (!customerName.trim() || !phone.trim() || !service.trim()) {
-      Alert.alert(
-        'Missing information',
-        'Please enter the customer name, phone number, and service.'
-      );
+      toast.warning('Please enter the name, phone number and service.');
       return;
     }
 
-    Alert.alert(
-      'Not connected yet',
-      'Walk-in creation will be enabled when the backend endpoint is available.'
-    );
+    toast.info('Walk-in bookings are coming soon.');
   };
 
   const renderInput = (

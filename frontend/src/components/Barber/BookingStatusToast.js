@@ -1,13 +1,9 @@
-import { ui, touch } from '../../theme/luxury';
-import React, { useEffect, useRef, useState } from 'react';
-import { Text, Pressable, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useRef } from 'react';
 
-import Colors from '../../constants/Colors';
 import { getBarberSocket } from '../../services/barberSocket';
 import useBarberAppointmentsStore from '../../store/useBarberAppointmentsStore';
 import useBarberStore from '../../store/useBarberStore';
+import { toast } from '../../utils/toast';
 
 const TOAST_DURATION = 6000;
 
@@ -15,16 +11,8 @@ const PAID_TYPES = ['BOOKING_CONFIRMED', 'BOOKING_PAID'];
 const EXPIRED_TYPES = ['BOOKING_EXPIRED'];
 
 const MESSAGES = {
-  paid: {
-    icon: 'checkmark-circle',
-    color: Colors.success,
-    text: 'Payment received. The booking is now confirmed.',
-  },
-  expired: {
-    icon: 'close-circle',
-    color: Colors.error,
-    text: 'Payment time ran out. The booking has expired.',
-  },
+  paid: ['success', 'Payment received. The booking is now confirmed.'],
+  expired: ['warning', 'Payment time ran out. The booking has expired.'],
 };
 
 // Tells the barber when a customer pays (or fails to pay in time) and
@@ -34,10 +22,7 @@ const MESSAGES = {
 //   - "booking:status-changed"  (sent next to most notices, so one change can arrive twice)
 //   - "new_notification"        (BOOKING_CONFIRMED / BOOKING_PAID / BOOKING_EXPIRED)
 export default function BookingStatusToast() {
-  const insets = useSafeAreaInsets();
-  const [toast, setToast] = useState(null);
   const lastShown = useRef({ key: null, at: 0 });
-  const hideTimer = useRef(null);
 
   useEffect(() => {
     let socket = null;
@@ -66,10 +51,8 @@ export default function BookingStatusToast() {
       }
 
       lastShown.current = { key, at: now };
-      setToast(MESSAGES[kind]);
-
-      clearTimeout(hideTimer.current);
-      hideTimer.current = setTimeout(() => setToast(null), TOAST_DURATION);
+      const [type, message] = MESSAGES[kind];
+      toast[type](message, TOAST_DURATION);
     };
 
     const handleStatusChanged = (payload) => {
@@ -134,45 +117,9 @@ export default function BookingStatusToast() {
     return () => {
       clearInterval(timer);
       clearTimeout(refreshTimer);
-      clearTimeout(hideTimer.current);
       detach();
     };
   }, []);
 
-  if (!toast) return null;
-
-  return (
-    <Pressable
-      style={touch([styles.toast, { bottom: insets.bottom + 84 }])}
-      onPress={() => setToast(null)}
-    >
-      <Ionicons name={toast.icon} size={22} color={toast.color} />
-      <Text style={styles.text}>{toast.text}</Text>
-    </Pressable>
-  );
+  return null;
 }
-
-const styles = StyleSheet.create({
-  toast: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderRadius: 14,
-    borderColor: Colors.borderDark,
-    paddingVertical: 13,
-    paddingHorizontal: 14,
-    zIndex: 1000,
-    elevation: 1000,
-    ...ui.glass,
-  },
-
-  text: {
-    flex: 1,
-    color: Colors.textLight,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-});

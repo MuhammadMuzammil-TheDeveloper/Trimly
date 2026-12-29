@@ -7,7 +7,9 @@ const babel = require('@babel/core');
 const SRC = path.join(__dirname, '..', '..', 'src');
 
 // Mocks are keyed by a bare package name, or by a path under src without ".js".
-function loader(mocks = {}) {
+function loader(given = {}) {
+  // The toast host is drawn inside some Modals; screen tests read utils/toast instead.
+  const mocks = { 'components/shared/ToastHost': { __esModule: true, default: () => null }, ...given };
   const cache = new Map();
   const load = file => {
     if (cache.has(file)) return cache.get(file).exports;
@@ -187,5 +189,8 @@ const base = {
   'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
 };
 
-module.exports = { SRC, loader, tick, deferred, expand, nodes, words, text, all, pressables, pressText, labelled, icon, native,
+// The message of the toast a loaded screen is showing.
+const toastOf = load => load('utils/toast').currentToast()?.message;
+
+module.exports = { toastOf, SRC, loader, tick, deferred, expand, nodes, words, text, all, pressables, pressText, labelled, icon, native,
   hookRuntime, settle, session, zustand, base, deepView, landing };

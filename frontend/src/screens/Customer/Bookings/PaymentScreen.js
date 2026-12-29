@@ -1,12 +1,16 @@
-import { ui } from '../../../theme/luxury';
+import { bk, press } from '../../../constants/bookingTheme';
+import BookingHeader from '../../../components/Customer/booking/BookingHeader';
+import StatusSteps from '../../../components/Customer/booking/StatusSteps';
+import SummaryRow from '../../../components/Customer/booking/SummaryRow';
+import { bookingCard } from '../../../utils/bookingCard';
+import formatDuration from '../../../utils/formatDuration';
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, ActivityIndicator, Alert, KeyboardAvoidingView, StatusBar } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, Pressable, ActivityIndicator, Alert, KeyboardAvoidingView, StatusBar } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 
 import { rupees as money } from '../../../utils/formatMoney';
-import Colors from '../../../constants/Colors';
 import useAuthStore from '../../../store/useAuthStore';
 import { customerAction, paymentOpen, actionError } from '../../../services/appointmentActions';
 import { accountId } from '../../../utils/noticeRoute';
@@ -14,6 +18,7 @@ import { serverNow } from '../../../utils/serverClock';
 
 import usePaymentForm from '../../../hooks/usePaymentForm';
 import PaymentFields from '../../../components/Customer/PaymentFields';
+import { toast } from '../../../utils/toast';
 
 
 const Row = ({ label, value, bold }) => (
@@ -50,13 +55,14 @@ const PaymentScreen = () => {
   const holdExpiresAt = booking?.holdExpiresAt;
 
   const form = usePaymentForm();
-  const { cardholder, cardNumber, expiry } = form.values;
   const [paying, setPaying] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState(null);
 
   const totalAmount = Number(booking?.totalAmount || 0);
   const depositAmount = Number(booking?.depositAmount || 0);
   const services = booking?.services || [];
+  const { salon, barberName } = bookingCard(booking || {});
+  const minutes = services.reduce((sum, service) => sum + (Number(service.durationMinutes) || 0), 0);
 
   useEffect(() => {
     if (!holdExpiresAt) {
@@ -76,20 +82,16 @@ const PaymentScreen = () => {
       ? '--:--'
       : `${String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:${String(remainingSeconds % 60).padStart(2, '0')}`;
 
-  const digits = cardNumber.replace(/\s/g, '');
-  const brand = digits[0] === '4' ? 'VISA' : /^5[1-5]/.test(digits) ? 'MASTERCARD' : 'CARD';
-  const previewNumber = digits.padEnd(16, '•').replace(/(.{4})/g, '$1 ').trim();
-
   const handlePayment = async () => {
     if (!bookingId || !token) {
-      Alert.alert('Error', 'Booking or authentication information is missing.');
+      toast.error('Something went wrong. Please open the booking again.');
       return;
     }
 
     const current = () => navigation.isFocused() && accountId(useAuthStore.getState().user) === owner;
     if (locked.current || !current()) return;
     if (!paymentOpen(booking)) {
-      Alert.alert('Payment unavailable', 'Check the latest status in My Bookings.');
+      toast.warning('This payment is no longer open. Check My Bookings.');
       return;
     }
     if (!form.validate()) return;
@@ -98,8 +100,9 @@ const PaymentScreen = () => {
     form.clear();
     try {
       const result = await customerAction(booking, owner, 'PAY', current);
+      toast.success('Payment completed successfully!');
       if (current()) navigation.replace('BookingConfirmation', {
-        bookingId, appointmentCode: result.appointmentCode,
+        bookingId, appointmentCode: result.appointmentCode, booking,
       });
     } catch (error) {
       if (current()) {
@@ -117,62 +120,52 @@ const PaymentScreen = () => {
 
   if (!bookingId) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.center}>
-          <Text style={styles.title}>Booking unavailable</Text>
-          <Text style={[styles.muted, { marginVertical: 10 }]}>Please return and select your booking again.</Text>
-          <TouchableOpacity style={styles.payButton} onPress={() => navigation.goBack()}>
-            <Text style={styles.payText}>Go back</Text>
-          </TouchableOpacity>
-        </View>
+      <SafeAreaView style={styles.center}>
+        <Text style={styles.title}>Booking unavailable</Text>
+        <Text style={styles.body}>Please return and select your booking again.</Text>
+        <Pressable accessibilityRole="button" style={press(styles.payButton)} onPress={() => navigation.goBack()}>
+          <Text style={styles.payText}>Go back</Text>
+        </Pressable>
       </SafeAreaView>
     );
   }
 
-  return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
+  const off = paying || uncertain || paymentExpired;
 
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={10}>
-          <Ionicons name="arrow-back" size={23} color={Colors.white} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Checkout</Text>
-        <View style={styles.secure}>
-          <Ionicons name="lock-closed" size={12} color={Colors.accent} />
-          <Text style={styles.secureText}>Secure</Text>
-        </View>
-      </View>
+  return (
+    <View style={styles.screen}>
+      <StatusBar barStyle="dark-content" backgroundColor={bk.c.background} />
+      <BookingHeader title="Pay the deposit" onBack={() => navigation.goBack()} />
 
       <KeyboardAvoidingView style={styles.flex} behavior="padding">
-        <ScrollView style={styles.body} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          {/* Amount due */}
-          <View style={styles.hero}>
-            <Text style={styles.heroLabel}>Deposit due now</Text>
-            <Text style={styles.heroAmount}>{money(depositAmount)}</Text>
-            <View style={[styles.timer, paymentExpired && styles.timerExpired]}>
-              <Ionicons name="time-outline" size={14} color={paymentExpired ? '#FFB4B4' : Colors.accent} />
-              <Text style={[styles.timerText, paymentExpired && { color: '#FFB4B4' }]}>
+        <ScrollView style={styles.flex} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <View style={[styles.due, paymentExpired && styles.dueExpired]}>
+            <Text style={styles.muted}>Deposit due now</Text>
+            <Text style={styles.amount}>{money(depositAmount)}</Text>
+            <View style={styles.timer}>
+              <Ionicons name="time-outline" size={18} color={paymentExpired ? bk.c.danger : bk.c.goldSoft} />
+              <Text style={[styles.timerText, paymentExpired && styles.expiredText]}>
                 {paymentExpired ? 'Payment time expired' : `Slot reserved for ${countdown}`}
               </Text>
             </View>
           </View>
 
-          {/* Order summary */}
-          <Text style={styles.section}>Order summary</Text>
+          <View style={styles.card}>
+            <StatusSteps steps={['Request sent', 'Barber accepted', 'Pay the deposit', 'Booking confirmed']} current={2} />
+          </View>
+
+          <View style={styles.card}>
+            <SummaryRow icon="storefront-outline" label="Salon" value={salon?.name} />
+            <SummaryRow icon="person-outline" label="Barber" value={barberName} />
+            <SummaryRow icon="calendar-outline" label="Date" value={formatDate(booking.date || booking.bookingDate)} />
+            <SummaryRow icon="time-outline" label="Time" value={formatTime(booking.startTime) || '-'} />
+            <SummaryRow icon="hourglass-outline" label="Duration" value={minutes ? formatDuration(minutes) : ''} />
+          </View>
+
           <View style={styles.card}>
             {services.map((service, index) => (
-              <View key={service.serviceId || index} style={styles.row}>
-                <View style={styles.flex}>
-                  <Text style={styles.value}>{service.name || 'Service'}</Text>
-                  <Text style={styles.muted}>{service.durationMinutes || 0} min</Text>
-                </View>
-                <Text style={styles.value}>{money(service.price)}</Text>
-              </View>
+              <Row key={service.serviceId || index} label={service.name || 'Service'} value={money(service.price)} />
             ))}
-            <View style={styles.divider} />
-            <Row label="Date" value={formatDate(booking.date || booking.bookingDate)} />
-            <Row label="Time" value={formatTime(booking.startTime) || '-'} />
             <View style={styles.divider} />
             {(Number(booking?.discountAmount) > 0 || Number(booking?.serviceDiscountAmount) > 0) && Number.isFinite(Number(booking?.subtotal)) && (
               <>
@@ -188,107 +181,69 @@ const PaymentScreen = () => {
             )}
             <Row label="Total" value={money(totalAmount)} />
             <Row label="Remaining at the salon" value={money(totalAmount - depositAmount)} />
-            <Row label="Deposit" value={money(depositAmount)} bold />
+            <Row label="Deposit now" value={money(depositAmount)} bold />
           </View>
 
-          {/* Card details */}
-          <Text style={styles.section}>Payment method</Text>
-          <View style={styles.preview}>
-            <View style={styles.previewTop}>
-              <Ionicons name="card" size={26} color={Colors.accent} />
-              <Text style={styles.brand}>{brand}</Text>
-            </View>
-            <Text style={styles.previewNumber}>{previewNumber}</Text>
-            <View style={styles.previewBottom}>
-              <Text style={styles.previewText} numberOfLines={1}>{cardholder.trim().toUpperCase() || 'CARDHOLDER NAME'}</Text>
-              <Text style={styles.previewText}>{expiry || 'MM/YY'}</Text>
-            </View>
-          </View>
-
-          <View style={styles.card}>
-            <PaymentFields form={form} />
-          </View>
+          <Text style={styles.title}>Card details</Text>
+          <PaymentFields form={form} />
 
           <View style={styles.notice}>
-            <Ionicons name="information-circle-outline" size={16} color={Colors.textSecondary} />
+            <Ionicons name="information-circle-outline" size={16} color={bk.c.muted} />
             <Text style={styles.noticeText}>Demo payment only. No real card transaction will occur.</Text>
           </View>
         </ScrollView>
 
-        {/* Pay bar */}
-        <View style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}>
-          <TouchableOpacity style={[styles.payButton, (paying || uncertain || paymentExpired) && styles.disabled]} onPress={handlePayment} disabled={paying || uncertain || paymentExpired} activeOpacity={0.85}>
+        <View style={[styles.footer, { paddingBottom: insets.bottom + bk.spacing.md }]}>
+          <Pressable accessibilityRole="button" style={press([styles.payButton, off && styles.disabled])}
+            onPress={handlePayment} disabled={off}>
             {paying ? (
-              <ActivityIndicator color={Colors.accent} />
+              <ActivityIndicator color={bk.c.onGold} />
             ) : (
               <>
-                <Ionicons name="lock-closed" size={16} color={Colors.accent} />
+                <Ionicons name="lock-closed" size={16} color={bk.c.onGold} />
                 <Text style={styles.payText}>{uncertain ? 'Check My Bookings' : paymentExpired ? 'Payment expired' : `Pay ${money(depositAmount)}`}</Text>
               </>
             )}
-          </TouchableOpacity>
+          </Pressable>
           {paymentExpired && (
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.returnButton}>
+            <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={press(styles.returnButton)}>
               <Text style={styles.link}>Return to bookings</Text>
-            </TouchableOpacity>
+            </Pressable>
           )}
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
   );
 };
 
+const { c, spacing: p } = bk;
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: Colors.primary },
+  screen: bk.screen,
   flex: { flex: 1 },
-  body: { flex: 1, ...ui.canvas },
-  content: { padding: 18, paddingBottom: 24 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 25, ...ui.canvas },
-
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 16 },
-  headerTitle: { color: Colors.white, fontSize: 19, fontWeight: '700', fontFamily: 'serif' },
-  secure: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  secureText: { color: Colors.accent, fontSize: 12, fontWeight: '700' },
-
-  hero: { borderRadius: 18, padding: 20, alignItems: 'center', ...ui.hero },
-  heroLabel: { color: Colors.white, opacity: 0.7, fontSize: 13 },
-  heroAmount: { color: Colors.white, fontSize: 36, fontWeight: '800', marginVertical: 6 },
-  timer: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.08)', borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6, marginTop: 4 },
-  timerExpired: { backgroundColor: 'rgba(179,58,58,0.3)' },
-  timerText: { color: Colors.accent, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
-
-  section: { color: Colors.text, fontSize: 17, fontWeight: '700', marginTop: 24, marginBottom: 12 },
-  card: { borderWidth: 1, borderColor: Colors.border, padding: 16, ...ui.card },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 5 },
-  muted: { color: Colors.textSecondary, fontSize: 12 },
-  value: { color: Colors.text, fontSize: 14, fontWeight: '600' },
-  valueBold: { fontSize: 16, fontWeight: '800', color: Colors.textGold },
-  divider: { height: 1, backgroundColor: Colors.border, marginVertical: 10 },
-
-  preview: { borderRadius: 16, padding: 18, marginBottom: 14, ...ui.glass },
-  previewTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  brand: { color: Colors.white, fontSize: 12, fontWeight: '800', letterSpacing: 1.2 },
-  previewNumber: { color: Colors.white, fontSize: 20, fontWeight: '600', letterSpacing: 2, marginVertical: 22, fontVariant: ['tabular-nums'] },
-  previewBottom: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  previewText: { color: Colors.white, opacity: 0.8, fontSize: 12, fontWeight: '600', flexShrink: 1 },
-
-
-  notice: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16 },
-  noticeText: { flex: 1, color: Colors.textSecondary, fontSize: 11 },
-
-  footer: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    ...ui.sheet,
-  },
-  payButton: { height: 52, flexDirection: 'row', gap: 9, alignSelf: 'stretch', ...ui.action },
-  payText: { color: Colors.accent, fontSize: 15, fontWeight: '800' },
-  disabled: { opacity: 0.55 },
-  returnButton: { alignItems: 'center', paddingTop: 12 },
-  link: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
-  title: { color: Colors.text, fontSize: 20, fontWeight: '700' },
+  content: bk.content,
+  center: { ...bk.screen, alignItems: 'center', justifyContent: 'center', gap: p.md, padding: p.xl },
+  title: bk.heading,
+  body: { ...bk.body, textAlign: 'center' },
+  due: { ...bk.card, borderColor: c.gold, alignItems: 'center', padding: p.xl, gap: p.xs },
+  dueExpired: { borderColor: c.danger },
+  amount: { ...bk.type.title, fontSize: 36, lineHeight: 44, color: c.goldSoft },
+  timer: { flexDirection: 'row', alignItems: 'center', gap: p.sm },
+  timerText: { ...bk.label, fontVariant: ['tabular-nums'] },
+  expiredText: { color: c.danger },
+  card: { ...bk.card, padding: p.lg },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: p.md, paddingVertical: p.xs },
+  muted: { ...bk.muted, flexShrink: 1 },
+  value: bk.label,
+  valueBold: { ...bk.heading, color: c.goldSoft },
+  divider: { height: 1, backgroundColor: c.border, marginVertical: p.sm },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: p.sm },
+  noticeText: { ...bk.muted, flex: 1 },
+  footer: bk.footer,
+  payButton: { ...bk.primary, alignSelf: 'stretch' },
+  payText: bk.primaryText,
+  disabled: bk.off,
+  returnButton: { minHeight: bk.minTouchSize, alignItems: 'center', justifyContent: 'center' },
+  link: bk.link,
 });
 
 export default PaymentScreen;

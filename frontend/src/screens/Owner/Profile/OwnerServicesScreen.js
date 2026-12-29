@@ -15,6 +15,7 @@ import useOwnerSalonStore, { activeSalonId } from '../../../store/useOwnerSalonS
 import { accountOf } from '../../../utils/bookingUtils';
 import { getCategoryName } from '../../../utils/ownerServiceForm';
 import useOwnerServices from '../../../hooks/useOwnerServices';
+import ToastHost from '../../../components/shared/ToastHost';
 
 function SalonPicker({ salonId }) {
   const { salons, loaded, loading, error, load, select } = useOwnerSalonStore();
@@ -564,6 +565,7 @@ function ServiceMenu({ account, salonId, navigation }) {
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
+        <ToastHost />
       </Modal>
 
       {/* Edit Price Modal */}
@@ -665,6 +667,7 @@ function ServiceMenu({ account, salonId, navigation }) {
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
+        <ToastHost />
       </Modal>
     </SafeAreaView>
   );

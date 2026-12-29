@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const babel = require('@babel/core');
+const { toastOf } = require('./support/ui.cjs');
 
 const SRC = path.join(__dirname, '..', 'src');
 
@@ -274,7 +275,7 @@ for (const code of ['ALREADY_REVIEWED', 'REVIEW_WINDOW_CLOSED', 'EDIT_WINDOW_CLO
     ui.input().onChangeText('revised');
     await ui.submit().onPress();
     assert.deepEqual(ui.events, ['close', 'refresh']);
-    assert.deepEqual(ui.alerts, [['Review', 'Server message']]);
+    assert.equal(toastOf(ui.load), 'Server message');
   });
 }
 test('switching owner of the session before submit sends nothing', async () => {

@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
-import { Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { actionError, barberAction } from '../services/appointmentActions';
 import useAuthStore from '../store/useAuthStore';
 import useBarberStore from '../store/useBarberStore';
 import useBarberAppointmentsStore from '../store/useBarberAppointmentsStore';
 import { accountId } from '../utils/noticeRoute';
+import { toast } from '../utils/toast';
 
 export default function useBarberAction(id) {
   const navigation = useNavigation();
@@ -25,7 +25,7 @@ export default function useBarberAction(id) {
       const result = await barberAction(id, owner, action, input, current);
       if (current()) onSaved(result);
     } catch (error) {
-      if (current()) Alert.alert('Check appointment', actionError(error));
+      if (current()) toast.error(actionError(error), 5000);
     } finally {
       busy.current = false;
       if (accountId(useAuthStore.getState().user) === owner) {

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const babel = require('@babel/core');
+const { toastOf } = require('./support/ui.cjs');
 
 const SRC = path.join(__dirname, '..', 'src');
 
@@ -240,12 +241,17 @@ function panel(data) {
   const opened = [];
   const result = { view: view(data), loading: false, error: '', reload() {} };
   const v = h.mount(Panel, { visible: true, result, onClose() {}, onOpenSalon: p => opened.push(p) });
-  return { h, v, opened };
+  // The screen shows one kind of pick at a time; this picks the tab.
+  const tab = async key => {
+    nodes(await settle(v)).find(n => n.props?.options && n.props?.onChange).props.onChange(key);
+    return settle(v);
+  };
+  return { h, v, opened, tab };
 }
 
 test('a bookable barber opens the salon with that barber; an unbookable one only opens the salon', async () => {
   const p = panel(payload());
-  const tree = await settle(p.v);
+  const tree = await p.tab('barbers');
   const card = name => pressables(tree).find(n => (n.props.accessibilityLabel || '').startsWith(name + ','));
   card('Barber 1').props.onPress();
   card('Barber 3').props.onPress();
@@ -256,7 +262,7 @@ test('a bookable barber opens the salon with that barber; an unbookable one only
 
 test('a recommended service opens its salon with the service to preselect', async () => {
   const p = panel(payload());
-  const tree = await settle(p.v);
+  const tree = await p.tab('services');
   pressables(tree).find(n => (n.props.accessibilityLabel || '').startsWith('Skin fade')).props.onPress();
   assert.deepEqual(p.opened, [{ branchId: SAL, preselectServiceId: SV }]);
   assert.doesNotMatch(words(tree), /960/);
@@ -264,14 +270,14 @@ test('a recommended service opens its salon with the service to preselect', asyn
 
 test('a barber on break offers the existing reminder once', async () => {
   const p = panel(payload());
-  let tree = await settle(p.v);
+  let tree = await p.tab('barbers');
   const remind = pressables(tree).find(n => words(n) === 'Remind me when back');
   remind.props.onPress(); remind.props.onPress();
   tree = await settle(p.v);
   const posts = p.h.calls.filter(c => typeof c[0] === 'string' && c[0].includes('break-reminder'));
   assert.equal(posts.length, 1);
   assert.equal(posts[0][0], `/api/customer/barbers/${B3}/break-reminder`);
-  assert.equal(p.h.alerts[0][0], 'Reminder set');
+  assert.match(toastOf(p.h.load), /when Barber 3 is back/);
 });
 
 test('the salon screen preselects a recommended service only if the salon offers it', () => {

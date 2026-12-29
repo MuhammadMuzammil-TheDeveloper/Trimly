@@ -16,6 +16,8 @@ import {
   REASON_MAX, cancelVerified, cleanReason, failureKind, previewText, readPreview, reasonOk, refundLine, resultText,
   sameTerms,
 } from '../../../utils/cancellation';
+import { toast } from '../../../utils/toast';
+import ToastHost from '../../../components/shared/ToastHost';
 
 // What happened to the deposit of a cancelled booking, read from the saved refund record.
 export function RefundNote({ bookingId, account }) {
@@ -181,6 +183,7 @@ export default function CancelBooking({ bookingId, account, onChanged }) {
       over = true;
       stale.current = true;
       setResult(reply.data);
+      toast.success('Booking cancelled successfully.');
     } catch (err) {
       const kind = sent ? failureKind(err) : 'RETRY';
       if (kind === 'RETRY') { if (current()) setError(actionError(err)); }
@@ -286,6 +289,7 @@ export default function CancelBooking({ bookingId, account, onChanged }) {
             )}
           </View>
         </View>
+        <ToastHost />
       </Modal>
     </>
   );

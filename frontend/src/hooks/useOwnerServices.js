@@ -9,6 +9,7 @@ import useOwnerSalonStore, { activeSalonId } from '../store/useOwnerSalonStore';
 import { accountOf } from '../utils/bookingUtils';
 import { messageOf } from '../utils/responseUtils';
 import { getCategoryName, validAmount, serviceErrors } from '../utils/ownerServiceForm';
+import { friendlyMessage, toast } from '../utils/toast';
 
 export default function useOwnerServices({ account, salonId }) {
   const [services, setServices] = useState([]);
@@ -134,10 +135,10 @@ export default function useOwnerServices({ account, salonId }) {
           await ownerService.updateServiceDiscount(service._id, 0, useAuthStore.getState().token, salonId);
           if (!current()) return;
           const reloaded = await fetchServices();
-          if (current() && !reloaded) Alert.alert('Discount removed', 'Refresh the list to see your change.');
+          if (current()) toast.success(reloaded ? 'Discount removed.' : 'Discount removed. Refresh the list to see it.');
         } catch (error) {
           if (!current()) return;
-          Alert.alert('Discount not removed', messageOf(error, 'Please refresh and try again.'));
+          toast.error(friendlyMessage(error, "Couldn't remove the discount. Please try again."));
           fetchServices();
         } finally {
           writing.current = false;
@@ -159,10 +160,10 @@ export default function useOwnerServices({ account, salonId }) {
           await ownerService.deleteService(service._id, useAuthStore.getState().token, salonId);
           if (!current()) return;
           const reloaded = await fetchServices();
-          if (current() && !reloaded) Alert.alert('Service deleted', 'Refresh the list to see your change.');
+          if (current()) toast.success(reloaded ? 'Service deleted.' : 'Service deleted. Refresh the list to see it.');
         } catch (error) {
           if (!current()) return;
-          Alert.alert('Service not deleted', messageOf(error, 'Please refresh and try again.'));
+          toast.error(friendlyMessage(error, "Couldn't delete the service. Please try again."));
           fetchServices();
         } finally {
           writing.current = false;
@@ -200,9 +201,9 @@ export default function useOwnerServices({ account, salonId }) {
       if (!reloaded) {
         Alert.alert('Change saved', 'Refresh the list to see your change. Do not submit it again.');
       } else if (isEdit) {
-        Alert.alert('Price updated', 'The new price applies to future bookings.');
+        toast.success('Changes saved successfully.');
       } else {
-        Alert.alert('Service added', 'Your service has been added to the menu.');
+        toast.success('Service added successfully.');
       }
     } catch (error) {
       if (!current()) return;
@@ -216,7 +217,7 @@ export default function useOwnerServices({ account, salonId }) {
       } else if (isEdit) {
         setEditPriceError(messageOf(error, 'Unable to update the service price.'));
       } else {
-        Alert.alert('Unable to add service', messageOf(error, 'Check the service details.'));
+        toast.error(friendlyMessage(error, "Couldn't add the service. Check the details."));
       }
     } finally {
       writing.current = false;

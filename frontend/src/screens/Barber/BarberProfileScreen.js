@@ -20,8 +20,7 @@ import useAuthStore from '../../store/useAuthStore';
 import BarberHeader from '../../components/Barber/BarberHeader';
 import { switchMode } from '../../services/roleMode';
 import { accountOf } from '../../utils/bookingUtils';
-import { getLanguage } from '../../utils/barberText';
-import { chooseLanguage } from '../../services/language';
+import { toast } from '../../utils/toast';
 
 // ---------------------------------------------------------------------------
 // Small building blocks
@@ -123,6 +122,9 @@ export default function BarberProfileScreen({ navigation }) {
   // Barber profile information from API
   const salonName =
     barberProfile?.currentBranchId?.name || 'No salon assigned';
+  // Where that salon is: its area, or the street address when no area was saved.
+  const salonArea =
+    barberProfile?.currentBranchId?.area || barberProfile?.currentBranchId?.address || '';
 
   const bio = barberProfile?.bio || '';
 
@@ -151,7 +153,10 @@ export default function BarberProfileScreen({ navigation }) {
       {
         text: 'Log Out',
         style: 'destructive',
-        onPress: logout,
+        onPress: async () => {
+          await logout();
+          toast.success("You've been logged out successfully.");
+        },
       },
     ]);
   };
@@ -184,9 +189,16 @@ export default function BarberProfileScreen({ navigation }) {
                 size={13}
                 color={Colors.accent}
               />
-              <Text style={styles.salonName} numberOfLines={1}>
-                {salonName}
-              </Text>
+              <View style={styles.salonText}>
+                <Text style={styles.salonName} numberOfLines={1}>
+                  {salonName}
+                </Text>
+                {!!salonArea && (
+                  <Text style={styles.salonArea} numberOfLines={1}>
+                    {salonArea}
+                  </Text>
+                )}
+              </View>
             </View>
           </View>
 
@@ -328,7 +340,7 @@ export default function BarberProfileScreen({ navigation }) {
 
             <View style={styles.divider} />
 
-            <ContactRow label="SALON AFFILIATION" value={salonName}>
+            <ContactRow label="SALON AFFILIATION" value={[salonName, salonArea].filter(Boolean).join(', ')}>
               <MaterialCommunityIcons
                 name="store-outline"
                 size={18}
@@ -336,22 +348,6 @@ export default function BarberProfileScreen({ navigation }) {
               />
             </ContactRow>
           </InfoCard>
-
-          {/* Language of the barber's daily screens */}
-          <View style={[styles.card, styles.languageRow]}>
-            <Text style={[styles.cardTitle, { flex: 1 }]}>Language / زبان</Text>
-            {[['en', 'English'], ['ur', 'اردو']].map(([code, name]) => (
-              <TouchableOpacity
-                key={code}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: getLanguage() === code }}
-                onPress={() => chooseLanguage(code)}
-                style={[styles.languageChoice, getLanguage() === code && styles.languageChosen]}
-              >
-                <Text style={[styles.languageText, getLanguage() === code && styles.languageChosenText]}>{name}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
 
           {/* Barber Management */}
           <SectionHeading title="CLIENT & PERFORMANCE" />
@@ -531,6 +527,15 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     marginLeft: 10,
     flexShrink: 1,
+  },
+
+  salonText: {
+    flexShrink: 1,
+  },
+
+  salonArea: {
+    color: Colors.textMuted,
+    fontSize: 11,
   },
 
   salonName: {
@@ -729,11 +734,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  languageRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16 },
-  languageChoice: { minHeight: 40, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 20, borderWidth: 1, borderColor: Colors.border },
-  languageChosen: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  languageText: { color: Colors.text, fontSize: 14, fontWeight: '700' },
-  languageChosenText: { color: Colors.accent },
 
   aboutEdit: {
     flexDirection: 'row',

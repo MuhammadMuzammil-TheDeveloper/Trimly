@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import useAuthStore from '../../store/useAuthStore';
 import { getConfirmation,clearConfirmation,} from '../../services/firebase';
+import { friendlyMessage, toast } from '../../utils/toast';
 
 const VerificationScreen = ({ route, navigation }) => {
 const { registrationData } = route.params;
@@ -25,7 +26,7 @@ const confirmation = getConfirmation();
 
   const handleVerify = async () => {
     if (otp.length !== 6) {
-      Alert.alert('Invalid OTP', 'Please enter the 6-digit verification code.');
+      toast.warning('Please enter the 6-digit code.');
       return;
     }
 
@@ -54,19 +55,13 @@ const confirmation = getConfirmation();
       if (response.success) {
   clearConfirmation();
 
-  Alert.alert(
-    'Registration Successful',
-    'Your account has been created successfully.'
-  );
+  toast.success('Your account has been created successfully!');
 }else {
-        Alert.alert('Registration Failed', response.error);
+        toast.error(friendlyMessage(response.error, "We couldn't create your account. Please try again."));
       }
 
     } catch (error) {
-      Alert.alert(
-        'Verification Failed',
-        error.message || 'Invalid or expired verification code.'
-      );
+      toast.error(friendlyMessage(error.message, 'That code is wrong or has expired.'));
     } finally {
       setIsVerifying(false);
     }

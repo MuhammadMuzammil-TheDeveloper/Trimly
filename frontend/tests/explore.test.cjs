@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const babel = require('@babel/core');
+const { toastOf } = require('./support/ui.cjs');
 
 const SRC = path.join(__dirname, '..', 'src');
 
@@ -93,7 +94,7 @@ function hookRuntime() {
 
 // Render presentational children with their own hook slots. Stateful flows stay mounted in the host.
 const screenRuntime = hookRuntime();
-const PURE = ['Feedback', 'SegmentedTabs', 'ScreenHeader', 'SearchField', 'ActionButton', 'SalonRow', 'SalonPreview', 'PhotoHero', 'BarberCard', 'ServiceRow', 'FavoriteCard', 'Notice', 'RoundButton'];
+const PURE = ['Feedback', 'SegmentedTabs', 'ScreenHeader', 'SearchField', 'ActionButton', 'SalonRow', 'SalonCard', 'SalonPreview', 'PhotoHero', 'BarberCard', 'ServiceRow', 'FavoriteCard', 'Notice', 'RoundButton'];
 function expand(node) {
   if (Array.isArray(node)) return node.map(expand);
   if (!node || typeof node !== 'object') return node;
@@ -201,6 +202,8 @@ async function explore(over = {}) {
     return tree;
   };
   let tree = await h.tree();
+  // Explore starts on the list. The map tests open the map first.
+  if (!over.list) { pressText(tree, 'Map').props.onPress(); tree = await h.tree(); }
   // The sizes a real device reports.
   for (const node of nodes(tree)) node.props?.onLayout?.({ nativeEvent: { layout: { width: 360, height: node.props.testID === 'explore' ? 640 : 70 } } });
   all(tree, 'Map')[0]?.props.onDidFinishLoadingMap?.({ nativeEvent: null });
@@ -217,6 +220,21 @@ const press = () => { const event = { stopped: false, nativeEvent: {}, stopPropa
 const markerFor = (tree, name) => all(tree, 'Marker').find(n => JSON.stringify(n.props.children?.[0]?.props?.group ?? n.props.children?.props?.group ?? '').includes(name));
 
 // ---------- searching ----------
+test('Explore opens as a list, and the Map button shows the map', using({ list: true }, async h => {
+  let tree = await h.tree();
+  assert.equal(all(tree, 'Map').length, 0);
+  assert.equal(all(tree, 'MapSheet').length, 0);
+  labelled(tree, /^Save to favourites: Salon 1/).props.onPress();
+  labelled(await h.tree(), /^Salon 2,/).props.onPress();
+  assert.deepEqual(h.routes.at(-1), ['SalonDetails', { branchId: B._id }]);
+  assert.ok(h.calls.some(c => c[0] === 'addSalon'));
+  pressText(await h.tree(), 'Map').props.onPress();
+  tree = await h.tree();
+  assert.equal(all(tree, 'Map').length, 1);
+  pressText(tree, 'List').props.onPress();
+  assert.ok(pressText(await h.tree(), 'Map'));
+}));
+
 test('a failed search shows an error and can be retried with the same words', async () => {
   let fail = true;
   const asked = [];
@@ -307,6 +325,7 @@ test('when the position cannot be found salons are still shown', using({
   const tree = await h.tree();
   assert.ok(h.calls.some(c => c[0] === 'all'));
   assert.match(words(tree), /Salon 1/);
+  assert.doesNotMatch(words(tree), /could not be found/);
 }));
 
 // ---------- map controls ----------
@@ -371,11 +390,15 @@ test('another marker replaces the selection, an empty map tap and Back dismiss i
   all(tree, 'Map')[0].props.onPress(press());
   tree = await h.tree();
   assert.equal(pressText(tree, 'View salon details'), undefined);
-  assert.equal(h.backs.at(-1)?.() ?? false, false, 'Back leaves the screen when nothing is open');
   markerFor(tree, 'Salon 1').props.onPress(press());
   await h.tree();
   assert.equal(h.backs.at(-1)(), true);
   assert.equal(pressText(await h.tree(), 'View salon details'), undefined);
+  // With nothing open, Back returns from the map to the list, and after that leaves the screen.
+  assert.equal(h.backs.at(-1)(), true);
+  tree = await h.tree();
+  assert.ok(pressText(tree, 'Map'));
+  assert.equal(h.backs.length, 0);
 }));
 
 test('overlapping salons give a list to choose from', async () => {
@@ -561,6 +584,7 @@ test('a photo that fails is skipped and initials remain when none is left', asyn
 
 test('a token refresh keeps the chosen services', async () => {
   const h = await details();
+  pressText(await h.tree(), 'Book services').props.onPress();
   const row = all(await h.tree(), 'Pressable').find(n => /Service 1/.test(words(n)));
   row.props.onPress();
   h.session.token = 'fresh';
@@ -577,18 +601,21 @@ test('barbers are grouped and a break offers a reminder instead of a booking', a
     booking: { getRecommendedBarbers: async () => ({ groups: { available: [rec(b1, { isBookable: true })],
       onBreak: [rec(b2, { backAt: '15:30', isBookable: false })], onLeave: [rec(b3, { backOn: '2026-12-25', isBookable: false })] } }),
     remindWhenBreakEnds: async barberId => { reminders.push(barberId); return { success: true, message: 'Done' }; } } });
+  pressText(await h.tree(), 'Barbers').props.onPress();
   const text = words(await h.tree());
   assert.match(text, /Available.*Barber 1.*On break.*Barber 2.*back at 15:30.*On leave.*Barber 3.*Back 2026-12-25/);
   labelled(await h.tree(), /^Remind me when Barber 2/).props.onPress();
   await h.tree();
   assert.deepEqual(reminders, [b2._id]);
-  assert.equal(all(await h.tree(), 'Pressable').find(n => /^Barber 2,/.test(n.props.accessibilityLabel)).props.disabled, true);
+  // The salon page only shows the team; a barber is chosen on the booking screen.
+  assert.equal(all(await h.tree(), 'Pressable').some(n => /^Barber \d,/.test(n.props.accessibilityLabel)), false);
   h.close();
 });
 
 test('a team that fails to load is not shown as an empty team', async () => {
   let fail = true;
   const h = await details({}, { salons: { getSalonBarbers: async () => { if (fail) throw new Error('Team is down'); return { barbers: [person(1)] }; } } });
+  pressText(await h.tree(), 'Barbers').props.onPress();
   let tree = await h.tree();
   assert.match(words(tree), /Team is down/);
   fail = false;
@@ -653,7 +680,7 @@ test('a saved salon and a saved barber open the right salon', async () => {
   const before = h.routes.length;
   labelled(tree, /^Barber 2/).props.onPress();
   assert.equal(h.routes.length, before);
-  assert.equal(h.alerts.length, 1);
+  assert.match(toastOf(h.load), /not working at a salon/);
   h.close();
 });
 
@@ -771,6 +798,7 @@ test('a preview combines the address once and leaves unknown opening hours unspe
 test('service press feedback leaves selection unchanged until a tap, then enables Continue', async () => {
   const h = await details({});
   try {
+    pressText(await h.tree(), 'Book services').props.onPress();
     const first = await h.tree();
     const row = all(first, 'Pressable').find(n => n.props.accessibilityRole === 'checkbox');
     assert.equal(row.props.accessibilityState.checked, false);

@@ -60,7 +60,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
       setError(
         err.response?.data?.error?.message ||
           err.response?.data?.message ||
-          'Could not send the reset link. Please try again.'
+          'Could not send the reset code. Please try again.'
       );
     } finally {
       setIsLoading(false);
@@ -112,8 +112,8 @@ const ForgotPasswordScreen = ({ navigation }) => {
             </Text>
             <Text style={styles.subheading}>
               {sent
-                ? 'We have sent a password reset link if the email is registered.'
-                : "No worries. Enter your email and we'll send you a link to reset it."}
+                ? 'We have sent a reset code if the email is registered.'
+                : "No worries. Enter your email and we'll send you a code to reset it."}
             </Text>
           </View>
 
@@ -171,7 +171,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
                   ) : (
                     <>
                       <Text style={styles.primaryButtonText}>
-                        Send Reset Link
+                        Send Reset Code
                       </Text>
                       <Ionicons
                         name="paper-plane-outline"
@@ -195,7 +195,7 @@ const ForgotPasswordScreen = ({ navigation }) => {
                     <Text style={styles.successEmail}>
                       {email.trim().toLowerCase()}
                     </Text>
-                    , a reset link is on its way. The link expires in 15
+                    , a 6-digit code is on its way. It expires in 15
                     minutes.
                   </Text>
                 </View>
@@ -233,14 +233,14 @@ const ForgotPasswordScreen = ({ navigation }) => {
                     <Text style={styles.primaryButtonText}>
                       {cooldown > 0
                         ? `Resend in ${cooldown}s`
-                        : 'Resend Link'}
+                        : 'Resend Code'}
                     </Text>
                   )}
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   style={styles.changeEmail}
-                  onPress={() => navigation.navigate('ResetPassword')}
+                  onPress={() => navigation.navigate('ResetPassword', { email: email.trim().toLowerCase() })}
                   activeOpacity={0.7}
                 >
                   <Text style={styles.linkText}>I have a reset code</Text>

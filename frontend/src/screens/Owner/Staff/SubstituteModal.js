@@ -7,6 +7,8 @@ import Colors from '../../../constants/Colors';
 import staff, { staffDate } from '../../../services/ownerStaffService';
 import useSalonForm from '../../../hooks/useSalonForm';
 import { useStaffRead, useStaffWrite } from './useOwnerStaff';
+import { toast } from '../../../utils/toast';
+import ToastHost from '../../../components/shared/ToastHost';
 
 export default function SubstituteModal({ scope, booking, close, refresh }) {
   const load = useCallback(() => staff.options(scope, booking), [scope, booking]);
@@ -28,8 +30,8 @@ export default function SubstituteModal({ scope, booking, close, refresh }) {
       'The salon will cancel this visit and record a full deposit refund of Rs ' + booking.depositAmount + '.';
     const send = action.prepare(current => staff.resolve(scope, booking, choice, reason, current), result => {
       refresh();
-      if (choice) Alert.alert('Barber assigned', choice.name + ' will take this booking.');
-      else Alert.alert('Booking cancelled', 'Deposit refund recorded · Rs ' + result.refundedAmount);
+      if (choice) toast.success(choice.name + ' will take this booking.');
+      else toast.success('Booking cancelled. Refund recorded: Rs ' + result.refundedAmount, 4000);
     });
     Alert.alert(label + '?', (booking.customerName || 'Customer') + ' · ' + staffDate(booking.bookingDate) +
       ' at ' + booking.startTime + '\n' + terms, [
@@ -93,6 +95,7 @@ export default function SubstituteModal({ scope, booking, close, refresh }) {
           </ScrollView>
         </View>
       </KeyboardAvoidingView>
+      <ToastHost />
     </Modal>
   );
 }

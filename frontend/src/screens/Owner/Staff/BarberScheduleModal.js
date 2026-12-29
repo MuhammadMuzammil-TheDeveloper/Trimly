@@ -3,7 +3,6 @@ import { ui, touch } from '../../../theme/luxury';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +17,7 @@ import Colors from '../../../constants/Colors';
 import useSalonForm from '../../../hooks/useSalonForm';
 import { useStaffScope, useStaffRead, useStaffWrite } from './useOwnerStaff';
 import staff, { scheduleEditing, staffDate } from '../../../services/ownerStaffService';
+import { toast } from '../../../utils/toast';
 
 const DAYS = [
   'MONDAY',
@@ -110,7 +110,7 @@ const BarberScheduleModal = ({ navigation }) => {
     const validationError = validateSchedule();
 
     if (validationError) {
-      Alert.alert('Invalid schedule', validationError);
+      toast.warning(validationError);
       return;
     }
 
@@ -120,9 +120,9 @@ const BarberScheduleModal = ({ navigation }) => {
     action.prepare(() => staff.saveSchedule(scope, barberProfileId, rows, data.length > 0), result => {
       navigation.goBack();
       // A change to a saved schedule starts later; only a first schedule is in use at once.
-      if (Array.isArray(result)) Alert.alert('Schedule saved', 'The schedule is now in use.');
-      else Alert.alert('Schedule change saved', 'The new schedule starts on ' + staffDate(result.effectiveDate) +
-        '. Until then the current schedule stays in use.');
+      if (Array.isArray(result)) toast.success('Schedule saved.');
+      else toast.success('Saved. The new schedule starts on ' + staffDate(result.effectiveDate) +
+        '.', 4000);
     })();
   };
 

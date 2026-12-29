@@ -4,6 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import { atSalon, barberDetail, proposalBody, actionError, canReschedule, newTimeAllowed } from '../../services/appointmentActions';
 import useBarberAction from '../../hooks/useBarberAction';
 import Colors from '../../constants/Colors';
+import { toast } from '../../utils/toast';
 
 const field = { borderWidth: 1, borderColor: Colors.textMuted, padding: 12, borderRadius: 10, backgroundColor: Colors.white, color: Colors.text };
 
@@ -34,7 +35,7 @@ export default function AppointmentOptions({ id }) {
   if (booking?.status !== 'CONFIRMED') return null;
   const start = atSalon(booking.date, booking.startTime);
   const done = row => {
-    Alert.alert('Appointment updated', row.message);
+    toast.success('Appointment updated.');
     navigation.goBack();
   };
   if (now >= start + 600000) {

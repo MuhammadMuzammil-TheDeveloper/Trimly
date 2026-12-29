@@ -10,6 +10,12 @@ const Colors = {
   surface: '#FFFFFF',
   surfaceSecondary: '#E8E0D5',
 
+  // Customer booking and Explore: warm white, soft gold lines and gold actions
+  cream: '#FAF7F2',
+  goldTint: '#FBF1E0',
+  goldLine: '#EDE3D3',
+  goldDeep: '#81591F',
+
   // Dark Theme
   backgroundDark: '#11100F',
   surfaceDark: '#211E1A',

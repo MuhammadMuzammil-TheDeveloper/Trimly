@@ -15,6 +15,7 @@ import {
   fieldsOfStep, firstIncompleteStep, chooseVersion, persistForm, reconcileRecovery, photoProblem,
   stepOfError, stepOfMissing, validate, valuesFromApplication,
 } from '../utils/salonApplication';
+import { toast } from '../utils/toast';
 
 export default function useSalonApplicationForm() {
   const navigation = useNavigation();
@@ -193,7 +194,7 @@ export default function useSalonApplicationForm() {
 
   const saveAndExit = async () => {
     if (!app && !dirty) return goBackNow();
-    if (await persist()) goBackNow();
+    if (await persist()) { toast.success('Changes saved successfully.'); goBackNow(); }
     else Alert.alert('Not saved', 'Your changes could not be saved. Stay here and retry, or leave without saving.', [
       { text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: goBackNow },
     ]);
@@ -260,6 +261,7 @@ export default function useSalonApplicationForm() {
       if (!stillHere(at)) return;
       leaving.current = true;
       useSalonApplicationStore.getState().load();
+      toast.success('Your salon has been sent for review.');
       navigation.replace('OwnerApplications', { submitted: true });
     } catch (error) {
       if (!stillHere(at) || error?.stale) return;

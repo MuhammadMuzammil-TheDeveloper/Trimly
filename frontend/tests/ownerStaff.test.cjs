@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const babel = require('@babel/core');
+const { toastOf } = require('./support/ui.cjs');
 
 const SRC = path.join(__dirname, '..', 'src');
 
@@ -543,7 +544,7 @@ test('saving a first schedule posts it and says it is in use', async () => {
   assert.equal(sent[0][1].branchId, B);
   assert.equal(sent[0][1].schedule.filter(day => day.isWorkingDay).length, 1);
   assert.equal(navigation.went, 1);
-  assert.equal(h.alerts[0][0], 'Schedule saved');
+  assert.equal(toastOf(h.load), 'Schedule saved.');
   h.unmount();
 });
 test('saving a change to a saved schedule shows the day it starts', async () => {
@@ -561,9 +562,7 @@ test('saving a change to a saved schedule shows the day it starts', async () => 
   await next();
   assert.deepEqual(sent, ['put']);
   assert.equal(navigation.went, 1);
-  assert.equal(h.alerts[0][0], 'Schedule change saved');
-  assert.match(h.alerts[0][1], /starts on 26 Dec 2026/);
-  assert.match(h.alerts[0][1], /current schedule stays in use/);
+  assert.match(toastOf(h.load), /new schedule starts on 26 Dec 2026/);
   h.unmount();
 });
 test('a refused schedule shows the server message and stays on the screen', async () => {

@@ -20,6 +20,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import Colors from '../../constants/Colors';
 import useBarberStore from '../../store/useBarberStore';
+import { friendlyMessage, toast } from '../../utils/toast';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -198,11 +199,11 @@ const LeaveModal = ({ navigation }) => {
     });
 
     if (!result.success) {
-      Alert.alert('Error', result.error);
+      toast.error(friendlyMessage(result.error));
       return;
     }
 
-    Alert.alert('Success', 'Leave added successfully.');
+    toast.success('Leave added.');
     resetForm();
   };
 
@@ -216,11 +217,11 @@ const LeaveModal = ({ navigation }) => {
           const result = await deleteLeave(leaveId);
 
           if (!result.success) {
-            Alert.alert('Error', result.error);
+            toast.error(friendlyMessage(result.error));
             return;
           }
 
-          Alert.alert('Success', 'Leave removed successfully.');
+          toast.success('Leave removed.');
         },
       },
     ]);

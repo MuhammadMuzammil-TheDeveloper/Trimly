@@ -2,6 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useThemedStyles } from '../../theme/useTheme';
+import { bk } from '../../constants/bookingTheme';
 import { barberStatus, ratingLabel } from '../../utils/recommendations';
 import { initialsOf } from '../../utils/salonMap';
 
@@ -28,7 +29,7 @@ export function BarberAvatar({ name, photo, size = 58 }) {
   );
 }
 
-// One member of the team. A bookable barber can be chosen here for the booking screen.
+// One member of the team. Without onChoose the card is for reading only.
 export default function BarberCard({ barber, chosen, onChoose, saved, saving, onSave, onReviews, reminding, onRemind }) {
   const styles = useThemedStyles(makeStyles);
   const name = barberName(barber);
@@ -38,23 +39,34 @@ export default function BarberCard({ barber, chosen, onChoose, saved, saving, on
   // The service already combined the group, the break and the server's answer.
   const bookable = barber.isAvailable === true;
   const label = barber.group === 'available' && !bookable ? 'Unavailable' : status.label;
+  const person = (
+    <>
+      <BarberAvatar name={name} photo={barberPhoto(barber)} />
+      <View style={styles.text}>
+        <Text style={styles.name} numberOfLines={2}>{name}</Text>
+        <Text style={[styles.status, bookable && styles.statusBookable]}>{label}</Text>
+        {!!skills && <Text style={styles.detail} numberOfLines={2}>{skills}</Text>}
+      </View>
+    </>
+  );
   return (
     <View style={[styles.card, chosen && styles.cardChosen]}>
       <View style={styles.top}>
-        <Pressable style={({ pressed }) => [styles.person, pressed && styles.pressed]} onPress={onChoose} disabled={!bookable} accessibilityRole="radio"
-          accessibilityState={{ checked: !!chosen, disabled: !bookable }}
-          accessibilityLabel={[name, label, skills].filter(Boolean).join(', ')}>
-          <BarberAvatar name={name} photo={barberPhoto(barber)} />
-          <View style={styles.text}>
-            <Text style={styles.name} numberOfLines={2}>{name}</Text>
-            <Text style={[styles.status, bookable && styles.statusBookable]}>{label}</Text>
-            {!!skills && <Text style={styles.detail} numberOfLines={2}>{skills}</Text>}
+        {onChoose ? (
+          <Pressable style={({ pressed }) => [styles.person, pressed && styles.pressed]} onPress={onChoose} disabled={!bookable} accessibilityRole="radio"
+            accessibilityState={{ checked: !!chosen, disabled: !bookable }}
+            accessibilityLabel={[name, label, skills].filter(Boolean).join(', ')}>
+            {person}
+            {bookable && (
+              <Ionicons name={chosen ? 'checkmark-circle' : 'ellipse-outline'} size={25}
+                color={chosen ? styles.ink.color : styles.detail.color} />
+            )}
+          </Pressable>
+        ) : (
+          <View style={styles.person} accessible accessibilityLabel={[name, label, skills].filter(Boolean).join(', ')}>
+            {person}
           </View>
-          {bookable && (
-            <Ionicons name={chosen ? 'checkmark-circle' : 'ellipse-outline'} size={25}
-              color={chosen ? styles.ink.color : styles.detail.color} />
-          )}
-        </Pressable>
+        )}
       </View>
       <View style={styles.actions}>
         <Pressable style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={onReviews} accessibilityRole="button" accessibilityLabel={`Reviews of ${name}`}>
@@ -79,27 +91,28 @@ export default function BarberCard({ barber, chosen, onChoose, saved, saving, on
   );
 }
 
-const makeStyles = ({ colors: c, typography: t, luxury, radius: r, spacing: p, minTouchSize }) => ({
+// The card sits on the dark booking screens; the avatar also appears in Favourites.
+const makeStyles = ({ colors: c, typography: t, radius: r, spacing: p, minTouchSize }) => ({
   avatar: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: c.chrome },
   initials: { ...t.subheading, color: c.onChrome },
   photo: { position: 'absolute', top: 0, left: 0 },
-  card: { ...luxury.panel, borderRadius: r.card, borderWidth: 1.5, borderColor: luxury.paper, backgroundColor: luxury.paper },
-  cardChosen: { borderColor: luxury.gold, backgroundColor: c.card },
+  card: bk.card,
+  cardChosen: bk.chosen,
   top: { flexDirection: 'row' },
   person: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: p.md, padding: p.md },
   text: { flex: 1, gap: p.xs },
-  name: { ...t.subheading, color: c.onCard },
-  status: { ...t.caption, color: c.onCardMuted },
+  name: { ...bk.label, fontSize: 15, lineHeight: 20 },
+  status: bk.muted,
   statusBookable: { color: c.onSuccess, backgroundColor: c.success, alignSelf: 'flex-start',
     paddingHorizontal: p.sm, paddingVertical: 2, borderRadius: r.sm, overflow: 'hidden' },
-  detail: { ...t.caption, color: c.onCardMuted },
-  saved: { color: c.favourite },
-  ink: { color: c.onCard },
-  gold: { color: c.goldOnCard },
-  pressed: { opacity: 0.62 },
+  detail: bk.muted,
+  saved: { color: bk.c.danger },
+  ink: { color: bk.c.text },
+  gold: { color: bk.c.gold },
+  pressed: bk.pressed,
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: p.md,
-    borderTopWidth: 1, borderColor: c.cardDivider, marginLeft: p.lg, marginRight: p.xs },
+    borderTopWidth: 1, borderColor: bk.c.border, marginLeft: p.lg, marginRight: p.xs },
   action: { flexDirection: 'row', alignItems: 'center', gap: p.xs, minHeight: minTouchSize, maxWidth: '100%' },
-  actionText: { ...t.caption, color: c.onCard, flexShrink: 1 },
+  actionText: { ...t.caption, color: bk.c.text, flexShrink: 1 },
   heart: { width: minTouchSize, height: minTouchSize, marginLeft: 'auto', alignItems: 'center', justifyContent: 'center' },
 });

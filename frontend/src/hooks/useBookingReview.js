@@ -12,6 +12,7 @@ import { confirmsQuote } from '../utils/redemption';
 import usePriceQuote from './usePriceQuote';
 import { PRICE_CHANGED, changedTotal } from '../utils/pricing';
 import { formatAmount } from '../utils/formatMoney';
+import { toast } from '../utils/toast';
 
 // Server refusals the customer can act on, each with its own heading.
 const REFUSALS = {
@@ -293,6 +294,7 @@ export default function useBookingReview({ navigation, route }) {
         stopSubmission();
         clearUnconfirmed(accountId);
         setQueue(booking);
+        toast.success("You've joined the queue.");
         return;
       }
       const id = booking.bookingId || booking._id;
@@ -315,6 +317,7 @@ export default function useBookingReview({ navigation, route }) {
       });
 
       setSuccessModalVisible(true);
+      toast.success('Your booking request has been sent!');
     } catch (error) {
       if (!sameAccount()) {
         if (posted) stopSubmission();

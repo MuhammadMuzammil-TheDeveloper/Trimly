@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 import useAuthStore from '../../store/useAuthStore';
+import { friendlyMessage, toast } from '../../utils/toast';
 
 const LoginScreen = ({ navigation }) => {
   const [identifier, setIdentifier] = useState('');
@@ -37,9 +38,10 @@ const LoginScreen = ({ navigation }) => {
     const result = await login(identifier.trim(), password);
 
     if (!result.success) {
-      setError(result.error);
+      setError(friendlyMessage(result.error, "We couldn't log you in. Please try again."));
       return;
     }
+    toast.success('Welcome back!');
 
     // RootNavigator handles role-based navigation automatically.
   };

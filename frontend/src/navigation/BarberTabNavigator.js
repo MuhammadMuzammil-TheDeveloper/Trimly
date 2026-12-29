@@ -13,6 +13,7 @@ import AppointmentDetailsScreen from '../screens/Barber/AppointmentDetailsScreen
 import BookingRequestDetailsScreen from '../screens/Barber/BookingRequestDetailsScreen';
 import BarberScheduleScreen from '../screens/Barber/BarberScheduleScreen';
 import UpdatePasswordScreen from '../screens/Auth/UpdatePasswordScreen';
+import ChangeContactScreen from '../screens/Auth/ChangeContactScreen';
 import BarberReviewsScreen from '../screens/Barber/BarberReviewsScreen';
 import StatisticsScreen from '../screens/shared/statistics/StatisticsScreen';
 import NotificationsScreen from '../screens/shared/notifications/NotificationsScreen';
@@ -30,8 +31,7 @@ import ServiceInProgressScreen from '../screens/Barber/ServiceInProgressScreen';
 import NoSalonScreen from '../screens/Barber/NoSalonScreen';
 import { SalonGateContext, withSalonGate } from '../components/Barber/SalonGate';
 import useBarberStore from '../store/useBarberStore';
-import { getLanguage, onLanguageChange, t } from '../utils/barberText';
-import { loadLanguage } from '../services/language';
+import { t } from '../utils/barberText';
 
 // Screens that need a salon show a "waiting for salon" message instead.
 const GatedDashboard = withSalonGate(BarberDashboardScreen, NoSalonScreen);
@@ -48,8 +48,8 @@ const TABS = {
   Dashboard: { label: 'Home', icon: 'grid' },
   Appointments: { label: 'Bookings', icon: 'calendar' },
   Schedule: { label: 'Schedule', icon: 'time' },
-  Profile: { label: 'Profile', icon: 'person' },
   Inbox: { label: 'Inbox', icon: 'chatbubble' },
+  Profile: { label: 'Profile', icon: 'person' },
 };
 
 const GatedAppointments = withSalonGate(BarberAppointmentsScreen, NoSalonScreen);
@@ -61,6 +61,7 @@ const BarberProfileStackNavigator = () => (
     <ProfileStack.Screen name="EditCustomerProfile" component={EditCustomerProfileScreen} />
     <ProfileStack.Screen name="BarberEditAbout" component={BarberEditAboutScreen} />
     <ProfileStack.Screen name="UpdatePassword" component={UpdatePasswordScreen} />
+    <ProfileStack.Screen name="ChangeContact" component={ChangeContactScreen} />
   </ProfileStack.Navigator>
 );
 
@@ -97,8 +98,8 @@ const BarberTabNavigator = () => {
       />
       <Tab.Screen name="Appointments" component={BarberAppointmentsStackNavigator} />
       <Tab.Screen name="Schedule" component={GatedSchedule} />
-      <Tab.Screen name="Profile" component={BarberProfileStackNavigator} />
       <Tab.Screen name="Inbox" component={ChatStackNavigator} options={inboxOptions(unread)} />
+      <Tab.Screen name="Profile" component={BarberProfileStackNavigator} />
     </Tab.Navigator>
   );
 };
@@ -133,18 +134,9 @@ const BarberNavigator = () => {
     checkSalon();
   }, [checkSalon]);
 
-  // Screens are rebuilt when the language changes, so every text is read again.
-  const [language, setShownLanguage] = useState(getLanguage());
-  useEffect(() => {
-    const stop = onLanguageChange(setShownLanguage);
-    loadLanguage();
-    return stop;
-  }, []);
-
-
   return (
     <SalonGateContext.Provider value={{ gate, checking, recheck: checkSalon }}>
-    <View style={{ flex: 1 }} key={language}>
+    <View style={{ flex: 1 }}>
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
         <RootStack.Screen name="BarberTabs" component={BarberTabNavigator} />
         <RootStack.Screen name="Notifications" component={NotificationsScreen} />
