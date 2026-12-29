@@ -147,6 +147,15 @@ const ownerService = {
     return saved;
   },
 
+  // The server keeps the record (soft delete) and takes it off the salon's menu.
+  async deleteService(serviceId, token, branchId) {
+    const config = pricingConfig(token, branchId, { serviceId });
+    const response = await api.delete(OWNER_ENDPOINTS.updateService(serviceId), { ...config, params: { branchId } });
+    if (response.data?.success !== true || response.data?.data?.serviceId !== serviceId) {
+      throw new Error('Could not confirm the deletion.');
+    }
+  },
+
   // P4-39: quieter upcoming days for one salon, with the server's suggested discount.
   async getDiscountSuggestions(token, branchId, days = 7) {
     const response = await api.get('/api/owner/discount-suggestions', {

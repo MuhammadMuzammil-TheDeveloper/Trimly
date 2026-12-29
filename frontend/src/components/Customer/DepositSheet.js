@@ -1,7 +1,7 @@
 import { ui, touch } from '../../theme/luxury';
 import React from 'react';
 import {
-  KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View,
+  KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { localRupees as money } from '../../utils/formatMoney';
@@ -26,7 +26,8 @@ export default function DepositSheet({ visible, amount, busy = false, onClose, o
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={close}>
       <Pressable style={touch(styles.backdrop)} onPress={close} accessibilityLabel="Close payment">
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.wrap}>
+        {/* Android is edge-to-edge, so the window does not resize for the keyboard by itself. */}
+        <KeyboardAvoidingView behavior="padding" style={styles.wrap}>
           <Pressable style={touch(styles.sheet)} onPress={() => {}}>
             <View style={styles.handle} />
             <Text style={styles.title}>Pay the deposit</Text>
@@ -58,8 +59,8 @@ export default function DepositSheet({ visible, amount, busy = false, onClose, o
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
-  wrap: { width: '100%' },
-  sheet: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, maxHeight: '92%', ...ui.sheet },
+  wrap: { flex: 1, width: '100%', justifyContent: 'flex-end' },
+  sheet: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 24, maxHeight: '92%', flexShrink: 1, ...ui.sheet },
   handle: {
     alignSelf: 'center',
     width: 40,
@@ -71,7 +72,7 @@ const styles = StyleSheet.create({
   title: { color: Colors.text, fontSize: 20, fontWeight: '700', fontFamily: 'serif' },
   amount: { color: Colors.textGold, fontSize: 30, fontWeight: '800', marginVertical: 6 },
   muted: { color: Colors.textSecondary, fontSize: 12, lineHeight: 18 },
-  form: { marginTop: 14 },
+  form: { marginTop: 14, flexShrink: 1 },
   notice: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14 },
   noticeText: { color: Colors.textSecondary, fontSize: 12, flex: 1 },
   pay: { flexDirection: 'row', gap: 8, marginTop: 16, ...ui.action },

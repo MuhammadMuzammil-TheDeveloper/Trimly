@@ -80,7 +80,7 @@ function ServiceMenu({ account, salonId, navigation }) {
     serviceDuration, setServiceDuration, serviceCategory, setServiceCategory, serviceCategories,
     categoryError, history, setHistory, categories, formErrors, setFormErrors, editingService,
     editPrice, setEditPrice, editPriceError, setEditPriceError, editPriceVisible, updatingPrice,
-    current, fetchServices, closeModal, removingDiscount, removeDiscount, handleAddService,
+    current, fetchServices, closeModal, removingDiscount, removeDiscount, deletingService, deleteService, handleAddService,
     openPriceEditor, closePriceEditor, handleUpdatePrice, saveDisabled, addDisabled,
     filteredServices, activeCount,
   } = useOwnerServices({ account, salonId });
@@ -182,10 +182,16 @@ function ServiceMenu({ account, salonId, navigation }) {
             </TouchableOpacity>
           </View>
         )}
-        <TouchableOpacity onPress={() => setHistory(service)} disabled={refreshing} accessibilityRole="button"
-          style={{ paddingVertical: 12, alignSelf: 'flex-end' }}>
-          <Text style={styles.editPriceButtonText}>View price history</Text>
-        </TouchableOpacity>
+        <View style={styles.linkRow}>
+          <TouchableOpacity onPress={() => deleteService(service)} disabled={refreshing || !!deletingService}
+            accessibilityRole="button" style={styles.linkButton}>
+            <Text style={styles.deleteText}>{deletingService === service._id ? 'Deleting…' : 'Delete service'}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setHistory(service)} disabled={refreshing} accessibilityRole="button"
+            style={styles.linkButton}>
+            <Text style={styles.editPriceButtonText}>View price history</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   };
@@ -665,6 +671,9 @@ function ServiceMenu({ account, salonId, navigation }) {
 }
 
 const styles = StyleSheet.create({
+  linkRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  linkButton: { paddingVertical: 12 },
+  deleteText: { color: Colors.error, fontSize: 12, fontWeight: '700' },
   discountRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
   discountText: { color: Colors.textSecondary, fontSize: 13, fontWeight: '600' },
   safeArea: {

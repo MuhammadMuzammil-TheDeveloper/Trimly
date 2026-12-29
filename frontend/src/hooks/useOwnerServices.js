@@ -147,6 +147,31 @@ export default function useOwnerServices({ account, salonId }) {
     ]);
   };
 
+  const [deletingService, setDeletingService] = useState('');
+  const deleteService = (service) => {
+    Alert.alert('Delete service?', `${service.name} will be removed from your menu. Customers cannot book it again.`, [
+      { text: 'Keep', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => {
+        if (writing.current || !current() || !salonId || loading || refreshing || loadError) return;
+        writing.current = true;
+        setDeletingService(service._id);
+        try {
+          await ownerService.deleteService(service._id, useAuthStore.getState().token, salonId);
+          if (!current()) return;
+          const reloaded = await fetchServices();
+          if (current() && !reloaded) Alert.alert('Service deleted', 'Refresh the list to see your change.');
+        } catch (error) {
+          if (!current()) return;
+          Alert.alert('Service not deleted', messageOf(error, 'Please refresh and try again.'));
+          fetchServices();
+        } finally {
+          writing.current = false;
+          if (current()) setDeletingService('');
+        }
+      } },
+    ]);
+  };
+
   const saveChange = async (isEdit) => {
     if (writing.current || !current() || !salonId || loading || refreshing || loadError) return;
     writing.current = true;
@@ -244,7 +269,7 @@ export default function useOwnerServices({ account, salonId }) {
     dirty: (modalVisible && (!!(serviceName || servicePrice || serviceDuration) ||
       serviceCategory !== (serviceCategories[0]?._id || ''))) ||
       (editPriceVisible && editPrice !== String(editingService?.price ?? editingService?.basePrice ?? '')),
-    busy: submitting || updatingPrice || !!removingDiscount,
+    busy: submitting || updatingPrice || !!removingDiscount || !!deletingService,
     close: () => { closeModal(); closePriceEditor(); setHistory(null); },
   });
 
@@ -266,7 +291,7 @@ export default function useOwnerServices({ account, salonId }) {
     serviceDuration, setServiceDuration, serviceCategory, setServiceCategory, serviceCategories,
     categoryError, history, setHistory, categories, formErrors, setFormErrors, editingService,
     editPrice, setEditPrice, editPriceError, setEditPriceError, editPriceVisible, updatingPrice,
-    current, fetchServices, closeModal, removingDiscount, removeDiscount, handleAddService,
+    current, fetchServices, closeModal, removingDiscount, removeDiscount, deletingService, deleteService, handleAddService,
     openPriceEditor, closePriceEditor, handleUpdatePrice, saveDisabled, addDisabled,
     filteredServices, activeCount,
   };
