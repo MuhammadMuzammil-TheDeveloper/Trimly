@@ -37,8 +37,56 @@ export const findByEmailNotDeleted = async (email) => {
   return await User.findOne({ email, deletedAt: null });
 };
 
-export const findByResetToken = async (token) => {
-  return await User.findOne({ resetToken: token, deletedAt: null });
+// Counts one guess of a live reset code. Returns null when there is no live code
+// or its guesses are used up. One atomic update, so parallel guesses all count.
+export const claimResetAttempt = async (email, maxAttempts) => {
+  return await User.findOneAndUpdate(
+    {
+      email,
+      deletedAt: null,
+      resetToken: { $ne: null },
+      resetTokenExpiry: { $gt: new Date() },
+      resetAttempts: { $not: { $gte: maxAttempts } },
+    },
+    { $inc: { resetAttempts: 1 } },
+    { returnDocument: "after" },
+  );
+};
+
+// Sets the new password only while the code is still unused.
+export const consumeResetToken = async (userId, resetToken, password) => {
+  return await User.findOneAndUpdate(
+    { _id: userId, resetToken },
+    { password, resetToken: null, resetTokenExpiry: null, resetAttempts: 0 },
+    { returnDocument: "after" },
+  );
+};
+
+// Counts one guess of the code for a new email, like claimResetAttempt.
+export const claimEmailChangeAttempt = async (userId, maxAttempts) => {
+  return await User.findOneAndUpdate(
+    {
+      _id: userId,
+      deletedAt: null,
+      pendingEmailExpiry: { $gt: new Date() },
+      pendingEmailAttempts: { $not: { $gte: maxAttempts } },
+    },
+    { $inc: { pendingEmailAttempts: 1 } },
+    { returnDocument: "after" },
+  ).select("+pendingEmail +pendingEmailCode");
+};
+
+// Moves the verified address into place while its code is still unused. A reset
+// code sent to the old address dies with it.
+export const applyEmailChange = async (userId, codeHash, email) => {
+  return await User.findOneAndUpdate(
+    { _id: userId, pendingEmailCode: codeHash },
+    {
+      $set: { email, emailChangedAt: new Date(), resetToken: null, resetTokenExpiry: null },
+      $unset: { pendingEmail: 1, pendingEmailCode: 1, pendingEmailExpiry: 1, pendingEmailAttempts: 1 },
+    },
+    { returnDocument: "after" },
+  );
 };
 
 // Adds one role and leaves the others (and the rest of the user) untouched.

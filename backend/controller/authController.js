@@ -183,27 +183,10 @@ export const ForgotPassword = async (req, res) => {
   }
 };
 
-export const verifyResetToken = async (req, res) => {
-  try {
-    const { token } = req.params;
-    const result = await passwordService.verifyResetTokenService(token);
-
-    return res.status(200).json({
-      success: true,
-      data: result,
-    });
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      error: { code: "SERVER_ERROR", message: "Internal server error" },
-    });
-  }
-};
-
 export const ResetPassword = async (req, res) => {
   try {
-    const { token, newPassword } = req.body;
-    await passwordService.resetPasswordWithToken(token, newPassword);
+    const { email, token, newPassword } = req.body;
+    await passwordService.resetPasswordWithToken(email, token, newPassword);
 
     return res.status(200).json({
       success: true,
@@ -216,7 +199,7 @@ export const ResetPassword = async (req, res) => {
         success: false,
         error: {
           code: "INVALID_TOKEN",
-          message: "Invalid or expired reset token",
+          message: "Invalid or expired reset code. Request a new one.",
         },
       });
     }

@@ -49,7 +49,9 @@ export const updateCustomerProfile = async (userId, body = {}) => {
     throw error;
   }
 
-  const allowedFields = ["name", "phone"];
+  // Email and phone change through /auth/change-email and /auth/change-phone,
+  // which verify the new value first.
+  const allowedFields = ["name"];
   const requestedFields = Object.keys(body);
 
   if (requestedFields.length === 0) {
@@ -85,19 +87,6 @@ export const updateCustomerProfile = async (userId, body = {}) => {
     updateData.name = body.name.trim();
   }
 
-  if (Object.hasOwn(body, "phone")) {
-    if (
-      typeof body.phone !== "string" ||
-      !body.phone.trim()
-    ) {
-      const error = new Error("Valid phone number is required");
-      error.statusCode = 400;
-      throw error;
-    }
-
-    updateData.phone = body.phone.trim();
-  }
-
   try {
     const customer =
       await userRepository.updateCustomerProfileById(
@@ -113,14 +102,6 @@ export const updateCustomerProfile = async (userId, body = {}) => {
 
     return customer;
   } catch (error) {
-    if (error.code === 11000) {
-      const duplicateError = new Error(
-        "Phone number is already registered"
-      );
-      duplicateError.statusCode = 409;
-      throw duplicateError;
-    }
-
     if (error.name === "ValidationError") {
       error.statusCode = 400;
     }

@@ -71,6 +71,19 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    // Wrong or right guesses of the current reset code; a new code resets it.
+    resetAttempts: {
+      type: Number,
+      default: 0,
+    },
+    // When the email / phone last changed: each can change once every 15 days.
+    emailChangedAt: { type: Date, default: null },
+    phoneChangedAt: { type: Date, default: null },
+    // A new email waiting for its code. It replaces `email` only once verified.
+    pendingEmail: { type: String, lowercase: true, trim: true, select: false },
+    pendingEmailCode: { type: String, select: false },
+    pendingEmailExpiry: { type: Date, select: false },
+    pendingEmailAttempts: { type: Number, select: false },
     favorites: {
       branches: [
         {

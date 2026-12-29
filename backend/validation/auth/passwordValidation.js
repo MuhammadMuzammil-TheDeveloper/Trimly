@@ -13,8 +13,13 @@ export const forgotPasswordSchema = Joi.object({
 });
 
 export const resetPasswordSchema = Joi.object({
-  token: Joi.string().required().messages({
-    "any.required": "Reset token is required",
+  email: Joi.string().email().required().messages({
+    "string.email": "Please enter a valid email address",
+    "any.required": "Email is required",
+  }),
+  token: Joi.string().pattern(/^\d{6}$/).required().messages({
+    "string.pattern.base": "The reset code is 6 digits",
+    "any.required": "Reset code is required",
   }),
   newPassword: newPasswordRule,
 });

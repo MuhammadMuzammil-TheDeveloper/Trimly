@@ -14,14 +14,15 @@ export const requestPasswordReset = async (email) => {
     return { success: true };
   }
 
-  const resetToken = crypto.randomBytes(32).toString("hex");
+  const resetToken = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
   const expiryMinutes = Number(process.env.RESET_TOKEN_EXPIRY_MINUTES) || 15;
   const resetTokenExpiry = new Date(Date.now() + expiryMinutes * 60 * 1000);
 
-  // Only the hash is stored; the raw token travels in the email link.
+  // Only the hash is stored; the code itself travels in the email.
   await userRepository.updateUserById(user._id, {
     resetToken: hashResetToken(resetToken),
     resetTokenExpiry,
+    resetAttempts: 0,
   });
 
   const emailResult = await sendResetPasswordLink(user.email, resetToken);
@@ -32,38 +33,27 @@ export const requestPasswordReset = async (email) => {
   return { success: true }; 
 };
 
-export const verifyResetTokenService = async (token) => {
-  const user = await userRepository.findByResetToken(hashResetToken(token));
+// A 6-digit code is short, so it only works together with the email and dies
+// after a few guesses.
+export const MAX_RESET_ATTEMPTS = 5;
 
-  if (!user) {
-    return { valid: false, message: "Invalid or expired reset token" };
-  }
+export const resetPasswordWithToken = async (email, token, newPassword) => {
+  const user = await userRepository.claimResetAttempt(email, MAX_RESET_ATTEMPTS);
+  const tokenHash = hashResetToken(token);
 
-  if (!user.resetTokenExpiry || new Date(user.resetTokenExpiry) < new Date()) {
-    return { valid: false, message: "Reset token has expired" };
-  }
-
-  return { valid: true };
-};
-
-export const resetPasswordWithToken = async (token, newPassword) => {
-  const user = await userRepository.findByResetToken(hashResetToken(token));
-
-  if (
-    !user ||
-    !user.resetTokenExpiry ||
-    new Date(user.resetTokenExpiry) < new Date()
-  ) {
+  // One answer for every failure, so it does not reveal which emails exist.
+  if (!user || user.resetToken !== tokenHash) {
     throw new Error("INVALID_OR_EXPIRED_TOKEN");
   }
 
   const hashedPassword = await bcrypt.hash(newPassword, 10);
 
-  await userRepository.updateUserById(user._id, {
-    password: hashedPassword,
-    resetToken: null,
-    resetTokenExpiry: null,
-  });
+  const updated = await userRepository.consumeResetToken(
+    user._id,
+    tokenHash,
+    hashedPassword,
+  );
+  if (!updated) throw new Error("INVALID_OR_EXPIRED_TOKEN");
 
   // A reset means the old password may be compromised: end all sessions.
   await authTokenRepository.revokeAllByUserId(user._id);
