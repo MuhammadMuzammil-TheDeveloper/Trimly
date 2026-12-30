@@ -32,6 +32,8 @@ export default function useBarberAction(id) {
         setWorking(false);
         useBarberAppointmentsStore.getState().fetchAppointments();
         useBarberStore.getState().fetchDashboard();
+        // An answered request leaves the alert and its queue.
+        useBarberStore.getState().fetchPendingRequests?.();
         // The server sends the barber no event for their own reject, completion or no-show.
         useBarberStore.getState().fetchDailyTimeline();
       }

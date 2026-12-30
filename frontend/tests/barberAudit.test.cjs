@@ -55,7 +55,7 @@ const row = type => ({ _id: 'c'.repeat(24), userId: 'me', type, bookingId: id, s
 const { routeOrInbox } = loader(mocks)('utils/noticeRoute');
 
 test('a barber opens the appointment for a cancel, a new assignment or a salon cancel', () => {
-  for (const type of ['BOOKING_REQUEST', 'OFF_PEAK_REQUEST', 'BOOKING_CANCELLED', 'BOOKING_ASSIGNED', 'BOOKING_CANCELLED_BY_SALON']) {
+  for (const type of ['BOOKING_REQUEST', 'OFF_PEAK_REQUEST', 'BOOKING_CANCELLED', 'BOOKING_ASSIGNED', 'BOOKING_CANCELLED_BY_SALON', 'BOOKING_CONFIRMED']) {
     const route = routeOrInbox(row(type), ['BARBER'], 'me');
     assert.equal(route[1].screen, 'BookingRequestDetails', type);
     assert.equal(route[1].params.bookingId, id);

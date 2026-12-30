@@ -9,6 +9,8 @@ import { serverNow } from '../utils/serverClock';
 // shows "Expired"); it is simply reported as inactive here.
 export default function useActiveIncomingRequest() {
   const request = useBarberStore((state) => state.incomingBookingRequest);
+  const next = useBarberStore((state) => state.waitingRequests?.length);
+  const clear = useBarberStore((state) => state.clearIncomingBookingRequest);
   const [now, setNow] = useState(serverNow());
 
   const expiresAt = request?.holdExpiresAt
@@ -32,6 +34,12 @@ export default function useActiveIncomingRequest() {
 
     return () => clearInterval(timer);
   }, [expiresAt]);
+
+  // When the shown request runs out and another is waiting, that one takes its place.
+  const expired = !!expiresAt && expiresAt <= now;
+  useEffect(() => {
+    if (expired && next) clear();
+  }, [expired, next, clear]);
 
   if (!request) {
     return { request: null, secondsLeft: 0 };

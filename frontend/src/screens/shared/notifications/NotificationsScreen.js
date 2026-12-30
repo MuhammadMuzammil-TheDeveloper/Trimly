@@ -112,7 +112,29 @@ const iconOf = (item) => {
   if (isLoyaltyNotice(item)) return 'gift-outline';
   if (isReviewRequest(item)) return 'star-outline';
   if (isFeedbackAlert(item)) return 'chatbubble-ellipses-outline';
+  if (CANCELLED_TYPES.includes(item.type)) return 'close-circle-outline';
+  if (String(item.type).startsWith('RESCHEDULE')) return 'calendar-outline';
+  if (REQUEST_TYPES.includes(item.type)) return 'time-outline';
   return 'notifications-outline';
+};
+
+const CANCELLED_TYPES = ['BOOKING_CANCELLED', 'BOOKING_CANCELLED_BY_SALON', 'BOOKING_REJECTED', 'BOOKING_TIMEOUT',
+  'OFF_PEAK_REJECTED', 'OFF_PEAK_CANCELLED', 'BOOKING_EXPIRED', 'BOOKING_NO_SHOW'];
+const REQUEST_TYPES = ['BOOKING_REQUEST', 'OFF_PEAK_REQUEST', 'NEW_BOOKING_REQUEST', 'BOOKING_PENDING'];
+
+// The colour says what kind of news it is before the title is read.
+const toneOf = (type) => {
+  if (type === 'BOOKING_CONFIRMED' || type === 'BOOKING_COMPLETED') return 'good';
+  return CANCELLED_TYPES.includes(type) ? 'bad' : 'plain';
+};
+
+// The day a notice arrived, for the heading above the first one of that day group.
+const dayGroup = (item) => {
+  const date = new Date(item?.sentAt || item?.createdAt);
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) return 'Today';
+  today.setDate(today.getDate() - 1);
+  return date.toDateString() === today.toDateString() ? 'Yesterday' : 'Earlier';
 };
 
 const NotificationsScreen = ({ navigation, route }) => {
@@ -310,34 +332,46 @@ const NotificationsScreen = ({ navigation, route }) => {
     if (!item.isRead && !isLoyaltyNotice(item) && !isReviewRequest(item) && !isFeedbackAlert(item)) markAsRead(item._id);
   };
 
-  const renderNotification = ({ item }) => (
-    <TouchableOpacity
-      style={[styles.card, !item.isRead && styles.unreadCard]}
-      activeOpacity={0.8}
-      onPress={() => openItem(item)}
-    >
-      <View style={[styles.icon, !item.isRead && styles.unreadIcon]}>
-        <Ionicons
-          name={iconOf(item)}
-          size={21}
-          color={item.isRead ? Colors.textMuted : Colors.primary}
-        />
-      </View>
-
-      <View style={styles.flex}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.title, !item.isRead && styles.unreadTitle]}>{item.title}</Text>
-          <Text style={styles.when}>{formatWhen(item.sentAt || item.createdAt)}</Text>
+  const renderRow = (item) => {
+    const tone = toneOf(item.type);
+    return (
+      <TouchableOpacity
+        style={[styles.row, !item.isRead && styles.unreadRow]}
+        activeOpacity={0.8}
+        onPress={() => openItem(item)}
+      >
+        <View style={[styles.icon, tone === 'good' && styles.iconGood, tone === 'bad' && styles.iconBad]}>
+          <Ionicons
+            name={iconOf(item)}
+            size={20}
+            color={tone === 'good' ? ui.c.onSuccess : tone === 'bad' ? ui.c.onError : Colors.accent}
+          />
         </View>
-        <Text style={styles.message}>{item.message}</Text>
-        {!item.isRead && (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>New</Text>
+
+        <View style={styles.flex}>
+          <View style={styles.titleRow}>
+            <Text style={[styles.title, !item.isRead && styles.unreadTitle]}>{item.title}</Text>
+            <Text style={styles.when}>{formatWhen(item.sentAt || item.createdAt)}</Text>
           </View>
-        )}
+          <View style={styles.titleRow}>
+            <Text style={[styles.message, styles.flex]}>{item.message}</Text>
+            {!item.isRead && <View style={styles.dot} accessible accessibilityLabel="Unread" />}
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  const renderNotification = ({ item, index }) => {
+    const group = index === undefined ? null : dayGroup(item);
+    if (!group || (index > 0 && dayGroup(notifications[index - 1]) === group)) return renderRow(item);
+    return (
+      <View>
+        <Text style={styles.group} accessibilityRole="header">{group}</Text>
+        {renderRow(item)}
       </View>
-    </TouchableOpacity>
-  );
+    );
+  };
 
   const renderFooter = () => (
     <View>
@@ -403,7 +437,10 @@ const NotificationsScreen = ({ navigation, route }) => {
         <TouchableOpacity style={styles.back} onPress={() => navigation.goBack()} hitSlop={10}>
           <Ionicons name="arrow-back" size={23} color={Colors.white} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Notifications</Text>
+        <View style={styles.flex}>
+          <Text style={styles.headerTitle}>Notifications</Text>
+          {unreadCount > 0 && <Text style={styles.headerNote}>{unreadCount} unread</Text>}
+        </View>
         {unreadCount > 0 && (
           <TouchableOpacity onPress={() => markAllAsRead()} hitSlop={10}>
             <Text style={styles.readAll}>Read all</Text>
@@ -455,32 +492,36 @@ const styles = StyleSheet.create({
   body: { flex: 1, ...ui.canvas },
   flex: { flex: 1 },
 
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 16, ...ui.glass },
-  back: { marginRight: 14, ...ui.iconButton },
-  headerTitle: { ...ui.type.heading, flex: 1, color: ui.c.onChrome },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12, ...ui.hero },
+  back: { marginRight: 8, ...ui.iconButton },
+  headerTitle: { fontSize: 18, fontWeight: '700', color: ui.c.onChrome },
+  headerNote: { fontSize: 12, color: ui.c.onChromeMuted },
   readAll: { color: Colors.accent, fontSize: 13, fontWeight: '700' },
 
-  list: { flexGrow: 1, padding: 16 },
+  list: { flexGrow: 1, paddingBottom: 24 },
+  group: { fontSize: 13, fontWeight: '800', color: Colors.textSecondary, paddingHorizontal: 16, paddingTop: 16,
+    paddingBottom: 2 },
+  // Each notice is its own card; an unread one carries a gold edge as well as the tint.
+  row: { flexDirection: 'row', gap: 12, marginHorizontal: 12, marginTop: 8, padding: 14, borderRadius: 16,
+    backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.goldLine },
+  unreadRow: { backgroundColor: Colors.goldTint, borderLeftWidth: 4, borderLeftColor: ui.c.goldOnCard },
+  icon: { width: 40, height: 40, borderRadius: 20, backgroundColor: Colors.hero, alignItems: 'center',
+    justifyContent: 'center' },
+  iconGood: { backgroundColor: ui.c.success },
+  iconBad: { backgroundColor: ui.c.error },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: ui.c.goldOnCard, alignSelf: 'center' },
+
   action: { padding: 12, marginTop: 8, ...ui.action },
   actionText: ui.actionText,
-  card: {
-    flexDirection: 'row',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    padding: 14,
-    marginBottom: 10,
-    ...ui.card,
-  },
+  // The appointment and salon-search panels that open above the list.
+  card: { flexDirection: 'row', borderWidth: 1, borderColor: Colors.border, padding: 14, marginHorizontal: 12,
+    marginTop: 12, ...ui.card },
   unreadCard: ui.ticket,
-  unreadIcon: { backgroundColor: Colors.accent },
-  badge: { alignSelf: 'flex-start', backgroundColor: Colors.primary, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3, marginTop: 8 },
-  badgeText: { color: Colors.accent, fontSize: 11, fontWeight: '700' },
-  icon: { width: 40, height: 40, borderRadius: 12, backgroundColor: Colors.surfaceSecondary, alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
-  title: { flex: 1, color: Colors.text, fontSize: 14, fontWeight: '500' },
+  title: { flex: 1, color: Colors.text, fontSize: 14, fontWeight: '600' },
   unreadTitle: { fontWeight: '800' },
-  when: { ...ui.muted },
-  message: { fontSize: 13, lineHeight: 19, marginTop: 4, color: ui.c.onCardMuted },
+  when: { fontSize: 11, color: Colors.textSecondary },
+  message: { fontSize: 13, lineHeight: 18, marginTop: 3, color: ui.c.onCardMuted },
 
   more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 14 },
   link: { fontSize: 13, fontWeight: '700', color: ui.c.goldOnCard },

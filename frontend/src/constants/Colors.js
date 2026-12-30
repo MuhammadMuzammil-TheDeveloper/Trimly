@@ -15,6 +15,10 @@ const Colors = {
   goldTint: '#FBF1E0',
   goldLine: '#EDE3D3',
   goldDeep: '#81591F',
+  // The dark panel at the top of the barber's profile and request screens.
+  hero: '#2B2A29',
+  heroRaised: '#42403E', // chips and fields on the charcoal
+  heroLine: '#7D7873', // their edge: 3:1 against the charcoal
 
   // Dark Theme
   backgroundDark: '#11100F',

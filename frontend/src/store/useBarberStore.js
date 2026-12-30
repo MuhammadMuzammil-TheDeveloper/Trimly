@@ -6,6 +6,7 @@ import useAuthStore from './useAuthStore';
 import barberService from '../services/BarberService';
 
 import { accountOf, karachiDate } from '../utils/bookingUtils';
+import { requestId, requestQueue } from '../utils/incomingRequests';
 
 let dashboardRead = 0;
 let timelineRead = 0;
@@ -175,11 +176,39 @@ const useBarberStore = create((set, get) => ({
   // Incoming Booking Notification
   incomingBookingRequest: null,
   // Incoming Booking Notification Actions
+  // The request to answer first is shown; the others wait their turn.
+  waitingRequests: [],
   setIncomingBookingRequest: (booking) =>
-    set({ incomingBookingRequest: booking }),
+    set((state) => {
+      const rows = requestQueue([state.incomingBookingRequest, ...state.waitingRequests, booking]);
+      return { incomingBookingRequest: rows[0] || booking, waitingRequests: rows.slice(1) };
+    }),
 
-  clearIncomingBookingRequest: () =>
-    set({ incomingBookingRequest: null }),
+  clearIncomingBookingRequest: (id) =>
+    set((state) => {
+      const gone = typeof id === 'string' ? id : requestId(state.incomingBookingRequest);
+      const rows = requestQueue([state.incomingBookingRequest, ...state.waitingRequests]
+        .filter((row) => requestId(row) !== gone));
+      return { incomingBookingRequest: rows[0] || null, waitingRequests: rows.slice(1) };
+    }),
+
+  // Reads what the server still holds, for requests missed while the app was closed or offline.
+  fetchPendingRequests: async () => {
+    const owner = accountOf(session());
+    if (!isCurrent(owner)) return;
+    const held = () => [get().incomingBookingRequest, ...get().waitingRequests].filter(Boolean);
+    const before = new Set(held().map(requestId));
+    try {
+      const reply = await barberService.getPendingRequests(session().token);
+      const server = reply?.data?.requests;
+      if (!isCurrent(owner) || reply?.success !== true || !Array.isArray(server)) return;
+      // A request that arrived live while this was being read is kept as well.
+      const rows = requestQueue([...server, ...held().filter((row) => !before.has(requestId(row)))]);
+      set({ incomingBookingRequest: rows[0] || null, waitingRequests: rows.slice(1) });
+    } catch {
+      // The live connection still delivers new requests; the next return to the app tries again.
+    }
+  },
   // Daily Timeline state
   dailyTimeline: null,
   timelineLoading: false,
@@ -874,6 +903,7 @@ const useBarberStore = create((set, get) => ({
       todayBreaksError: null,
       breakLoading: false,
       incomingBookingRequest: null,
+      waitingRequests: [],
 
       bookingRequestDetails: null,
       bookingRequestLoading: false,
@@ -959,6 +989,7 @@ useAuthStore.subscribe?.((state, previous) => {
     todayBreaks: null,
     todayBreaksError: null,
     incomingBookingRequest: null,
+    waitingRequests: [],
   });
 });
 

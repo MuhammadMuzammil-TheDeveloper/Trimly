@@ -1,16 +1,17 @@
-import { ui, touch } from '../../theme/luxury';
-
 import React, { useEffect, useState, useRef } from 'react';
 import {
   View,
   Text,
-  StyleSheet,
+  Image,
   ScrollView,
+  StatusBar,
   ActivityIndicator,
   Pressable,
   TextInput,
   Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useNavigation, useRoute } from '@react-navigation/native';
 
 import useNotificationStore from '../../store/useNotificationStore';
@@ -21,6 +22,10 @@ import { serverNow } from '../../utils/serverClock';
 import { respondByText } from '../../utils/respondBy';
 import { t } from '../../utils/barberText';
 import { toast } from '../../utils/toast';
+import { initialsOf } from '../../utils/salonMap';
+import { useThemedStyles } from '../../theme/useTheme';
+import { InfoRow, RowGroup } from '../../components/Barber/ProfileSection';
+import Colors from '../../constants/Colors';
 
 // What a booking that is no longer waiting for an answer means for the barber.
 const OVER = {
@@ -47,6 +52,8 @@ const BookingRequestDetailsScreen = () => {
 
   const { run, working: actionLoading, current, owner } = useBarberAction(bookingId);
   const [reason, setReason] = useState('');
+  const [declining, setDeclining] = useState(false);
+  const styles = useThemedStyles(makeStyles);
   const [currentTime, setCurrentTime] = useState(serverNow());
 
   // Prevent expiration alert from appearing multiple times
@@ -80,7 +87,7 @@ const BookingRequestDetailsScreen = () => {
     return () => { active = false; };
   }, [bookingId, owner, reload, account, notificationId, sentAt, navigation]);
 
-  useEffect(() => { setReason(''); }, [bookingId]);
+  useEffect(() => { setReason(''); setDeclining(false); }, [bookingId]);
 
   // Update countdown every second
   useEffect(() => {
@@ -196,14 +203,19 @@ const BookingRequestDetailsScreen = () => {
     ]);
   };
 
+  const dim = ({ pressed }) => pressed && styles.pressed;
+  const button = (label, onPress, extra) => (
+    <Pressable style={state => [styles.button, extra, dim(state)]} onPress={onPress} accessibilityRole="button">
+      <Text style={extra ? styles.outlineText : styles.solidText}>{t(label)}</Text>
+    </Pressable>
+  );
+
   // Loading state
   if (bookingRequestLoading && !booking) {
     return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#262522" />
-        <Text style={styles.loadingText}>
-          {t('Loading booking details...')}
-        </Text>
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color={styles.accent.color} />
+        <Text style={styles.muted}>{t('Loading booking details...')}</Text>
       </View>
     );
   }
@@ -211,422 +223,201 @@ const BookingRequestDetailsScreen = () => {
   // Error state
   if (bookingRequestError && !booking) {
     return (
-      <View style={styles.centerContainer}>
+      <View style={styles.center}>
         <Text style={styles.errorText}>{bookingRequestError}</Text>
-
-        <Pressable
-          style={touch(styles.retryButton)}
-          onPress={() => setReload(value => value + 1)}
-        >
-          <Text style={styles.retryButtonText}>{t('Try Again')}</Text>
-        </Pressable>
-        <Pressable style={touch(styles.retryButton)} onPress={() => navigation.goBack()}>
-          <Text style={styles.retryButtonText}>{t('Back')}</Text>
-        </Pressable>
+        {button('Try Again', () => setReload(value => value + 1))}
+        {button('Back', () => navigation.goBack(), styles.outline)}
       </View>
     );
   }
 
   if (!booking) {
     return (
-      <View style={styles.centerContainer}>
-        <Text style={styles.errorText}>
-          {t('Booking details not available.')}
-        </Text>
+      <View style={styles.center}>
+        <Text style={styles.errorText}>{t('Booking details not available.')}</Text>
       </View>
     );
   }
 
+  const customerName = booking.customer?.name || 'N/A';
+  // The same screen shows a request to answer and, later, what became of it.
+  const paid = offPeak || ['CONFIRMED', 'IN_PROGRESS', 'COMPLETED'].includes(booking.status);
+  const good = !isPending && ['CONFIRMED', 'IN_PROGRESS', 'COMPLETED'].includes(booking.status);
+  const services = booking.services || [];
+  const rejectOff = !canAnswer;
+
   return (
-    <View style={styles.container}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <Text style={styles.heading}>{t('Booking Request')}</Text>
-          <Text style={styles.subtitle}>
-            {t("Review the customer's booking details")}
-          </Text>
-        </View>
+    <SafeAreaView style={styles.page} edges={['bottom']}>
+      <StatusBar barStyle="light-content" backgroundColor={styles.hero.backgroundColor} />
 
-        {/* Countdown */}
-        {isPending && (
-          <View style={styles.timerCard}>
-            <Text style={styles.timerLabel}>
-              {isExpired ? t('Request Expired') : offPeak ? t('Respond before') : t('Time Remaining')}
-            </Text>
-
-            {/* Off-peak: a fixed time, not a countdown that could read hundreds of minutes. */}
-            <Text
-              style={[
-                styles.timerValue,
-                offPeak && styles.timerValueSmall,
-                isExpired && styles.expiredText,
-              ]}
-            >
-              {offPeak && hasValidExpiry
-                ? respondByText(expiryTime, currentTime)
-                : formatCountdown(remainingMs)}
-            </Text>
-
-            <Text style={styles.timerHint}>
-              {offPeak ? t('Off-peak deposit received. Respond at least one hour before the visit.') : t('Please review this request before the timer expires.')}
-            </Text>
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled">
+        {/* Who is asking, and how long there is to answer. */}
+        <SafeAreaView edges={['top']} style={styles.hero}>
+          <View style={styles.bar}>
+            <Pressable style={styles.back} onPress={() => navigation.goBack()} accessibilityRole="button"
+              accessibilityLabel={t('Back')}>
+              <Ionicons name="arrow-back" size={22} color={styles.barTitle.color} />
+            </Pressable>
+            <Text style={styles.barTitle} accessibilityRole="header">{t(isPending ? 'Booking Request' : 'Booking Details')}</Text>
+            <View style={styles.back} />
           </View>
-        )}
 
-        {/* Booking Information */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{t('Booking Information')}</Text>
-
-          <InfoRow
-            label="Status"
-            value={booking.status}
-          />
-
-          <InfoRow
-            label="Date"
-            value={formatDate(booking.date)}
-          />
-
-          <InfoRow
-            label="Start Time"
-            value={formatTime(booking.startTime)}
-          />
-
-          <InfoRow
-            label="End Time"
-            value={formatTime(booking.endTime)}
-          />
-
-          <InfoRow
-            label="Duration"
-            value={`${booking.totalDuration || 0} minutes`}
-          />
-        </View>
-
-        {/* Customer Information */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{t('Customer Information')}</Text>
-
-          <InfoRow
-            label="Customer Name"
-            value={booking.customer?.name}
-          />
-
-          <InfoRow
-            label="Phone Number"
-            value={booking.customer?.phone}
-          />
-        </View>
-
-        {/* Branch Information */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{t('Salon Information')}</Text>
-
-          <InfoRow
-            label="Branch"
-            value={booking.branch?.name}
-          />
-
-          <InfoRow
-            label="Address"
-            value={booking.branch?.address}
-          />
-        </View>
-
-        {/* Services */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{t('Selected Services')}</Text>
-
-          {booking.services?.length > 0 ? (
-            booking.services.map((service, index) => (
-              <View
-                key={service.serviceId || index}
-                style={styles.serviceItem}
-              >
-                <View style={styles.serviceInfo}>
-                  <Text style={styles.serviceName}>
-                    {service.name}
-                  </Text>
-
-                  <Text style={styles.serviceDuration}>
-                    {formatDuration(service.durationMinutes)}
-                  </Text>
-                </View>
-
-                <Text style={styles.servicePrice}>
-                  Rs. {service.price}
-                </Text>
-              </View>
-            ))
+          {booking.customer?.profilePhoto ? (
+            <Image source={{ uri: booking.customer.profilePhoto }} style={styles.photo} />
           ) : (
-            <Text style={styles.emptyText}>
-              {t('No services found.')}
-            </Text>
+            <View style={[styles.photo, styles.photoEmpty]}>
+              <Text style={styles.initials}>{initialsOf(customerName)}</Text>
+            </View>
           )}
-        </View>
+          <Text style={styles.name} numberOfLines={2}>{customerName}</Text>
+          <Text style={styles.phone} selectable>{booking.customer?.phone || 'N/A'}</Text>
 
-        {/* Payment Information */}
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{t('Payment Summary')}</Text>
-
-          <InfoRow
-            label="Total Amount"
-            value={`Rs. ${booking.totalAmount ?? 0}`}
-          />
-
-          <InfoRow
-            label="Required Deposit"
-            value={`Rs. ${booking.depositAmount ?? 0}`}
-          />
-        </View>
-
-        {/* Action Buttons */}
-        {isPending && (
-          <View style={styles.actionContainer}>
-            <TextInput style={{ backgroundColor: '#fff', padding: 12, borderRadius: 10 }}
-              value={reason} onChangeText={setReason} maxLength={500} multiline
-              editable={!actionLoading} placeholder={t('Reason if rejecting (shown to customer)')}
-              accessibilityLabel="Rejection reason" />
-            <Pressable
-              style={touch([
-                styles.acceptButton,
-                !canAnswer && styles.disabledButton,
-              ])}
-              onPress={() => decide('ACCEPT')}
-              disabled={!canAnswer}
-            >
-              {actionLoading ? (
-                <ActivityIndicator color="#FFFFFF" />
-              ) : (
-                <Text style={styles.acceptButtonText}>
-                  {t('Accept Request')}
+          <View style={[styles.deadline, isExpired && styles.deadlineOver, good && styles.deadlineGood]}>
+            {isPending ? (
+              <>
+                <Ionicons name="time-outline" size={15}
+                  color={isExpired ? styles.deadlineOverText.color : styles.deadlineText.color} />
+                {/* Off-peak: a fixed time, not a countdown that could read hundreds of minutes. */}
+                <Text style={[styles.deadlineText, isExpired && styles.deadlineOverText]}>
+                  {isExpired ? t('Request Expired') : offPeak ? t('Respond before') : t('Time Remaining')}{' '}
+                  {offPeak && hasValidExpiry ? respondByText(expiryTime, currentTime) : formatCountdown(remainingMs)}
                 </Text>
-              )}
-            </Pressable>
-
-            <Pressable
-              style={touch([
-                styles.rejectButton,
-                !canAnswer && styles.disabledButton,
-              ])}
-              onPress={() => decide('REJECT')}
-              disabled={!canAnswer}
-            >
-              <Text style={styles.rejectButtonText}>
-                {t('Reject Request')}
+              </>
+            ) : (
+              <Text style={[styles.deadlineText, good && styles.deadlineGoodText]}>
+                {t(OVER[booking.status] || 'This booking request is no longer pending.')}
               </Text>
-            </Pressable>
+            )}
           </View>
-        )}
+        </SafeAreaView>
 
-        {!isPending && (
-          <View style={styles.statusMessage}>
-            <Text style={styles.statusMessageText}>
-              {t(OVER[booking?.status] || 'This booking request is no longer pending.')}
-            </Text>
+        <View style={styles.body}>
+          <RowGroup title={t('Appointment')}>
+            <InfoRow icon="calendar-outline" label={t('Date')} value={formatDate(booking.date)} />
+            <InfoRow icon="time-outline" label={t('Time')}
+              value={`${formatTime(booking.startTime)} to ${formatTime(booking.endTime)}`}
+              detail={formatDuration(booking.totalDuration)} />
+            {!!booking.branch?.name && (
+              <InfoRow icon="storefront-outline" label={t('Salon')} value={booking.branch.name}
+                detail={booking.branch.address} />
+            )}
+          </RowGroup>
+
+          <View>
+            <Text style={styles.heading} accessibilityRole="header">{t('Services')}</Text>
+            <View style={styles.sheet}>
+              {services.length > 0 ? services.map((service, index) => (
+                <View key={service.serviceId || index} style={styles.line}>
+                  <View style={styles.grow}>
+                    <Text style={styles.item}>{service.name}</Text>
+                    <Text style={styles.muted}>{formatDuration(service.durationMinutes)}</Text>
+                  </View>
+                  <Text style={styles.item}>Rs. {service.price}</Text>
+                </View>
+              )) : <Text style={[styles.muted, styles.line]}>{t('No services found.')}</Text>}
+              <View style={[styles.line, styles.total]}>
+                <Text style={[styles.totalText, styles.grow]}>{t('Total Amount')}</Text>
+                <Text style={styles.totalText}>Rs. {booking.totalAmount ?? 0}</Text>
+              </View>
+              {/* Taken already for an off-peak request and for a confirmed booking. */}
+              <View style={styles.depositLine}>
+                <Text style={[styles.muted, styles.grow]}>{t(paid ? 'Deposit paid' : 'Required Deposit')}</Text>
+                <Text style={styles.muted}>Rs. {booking.depositAmount ?? 0}</Text>
+              </View>
+            </View>
           </View>
-        )}
+        </View>
       </ScrollView>
-    </View>
+
+      {/* The answer stays in reach. Rejecting asks for its reason only once chosen. */}
+      {isPending && (
+        <View style={styles.footer}>
+          {declining && (
+            <TextInput style={styles.reason} value={reason} onChangeText={setReason} maxLength={500} multiline
+              autoFocus editable={!actionLoading} placeholder={t('Reason if rejecting (shown to customer)')}
+              placeholderTextColor={styles.muted.color} accessibilityLabel="Rejection reason" />
+          )}
+          <View style={styles.answers}>
+            <Pressable accessibilityRole="button" disabled={rejectOff}
+              style={state => [styles.button, styles.outline, styles.answer, rejectOff && styles.off, dim(state)]}
+              onPress={() => (declining ? decide('REJECT') : setDeclining(true))}>
+              <Text style={styles.rejectText}>{t(declining ? 'Confirm reject' : 'Reject')}</Text>
+            </Pressable>
+            {declining ? (
+              <Pressable accessibilityRole="button" style={state => [styles.button, styles.outline, styles.answer, dim(state)]}
+                onPress={() => setDeclining(false)}>
+                <Text style={styles.outlineText}>{t('Keep request')}</Text>
+              </Pressable>
+            ) : (
+              <Pressable accessibilityRole="button" disabled={!canAnswer}
+                style={state => [styles.button, styles.answer, !canAnswer && styles.off, dim(state)]}
+                onPress={() => decide('ACCEPT')}>
+                {actionLoading ? <ActivityIndicator color={styles.solidText.color} />
+                  : <Text style={styles.solidText}>{t('Accept')}</Text>}
+              </Pressable>
+            )}
+          </View>
+        </View>
+      )}
+    </SafeAreaView>
   );
 };
 
-// Reusable information row
-const InfoRow = ({ label, value }) => (
-  <View style={styles.infoRow}>
-    <Text style={styles.infoLabel}>{t(label)}</Text>
-    <Text style={styles.infoValue}>{value || 'N/A'}</Text>
-  </View>
-);
+function makeStyles({ colors: c, typography: t, spacing: p, radius: r, minTouchSize, luxury: l }) {
+  const label = { ...t.label, fontSize: 14 };
+  return {
+    page: { flex: 1, backgroundColor: l.canvas },
+    center: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: p.xl, gap: p.md, backgroundColor: l.canvas },
+    scroll: { paddingBottom: p.xl },
+    hero: { backgroundColor: Colors.hero, alignItems: 'center', paddingHorizontal: p.lg, paddingBottom: p.xl,
+      borderBottomLeftRadius: 30, borderBottomRightRadius: 30 },
+    bar: { flexDirection: 'row', alignItems: 'center', alignSelf: 'stretch', minHeight: 56, marginBottom: p.sm },
+    back: { width: minTouchSize, height: minTouchSize, marginHorizontal: -p.sm, alignItems: 'center',
+      justifyContent: 'center' },
+    barTitle: { ...t.label, flex: 1, textAlign: 'center', color: c.onChrome },
+    photo: { width: 84, height: 84, borderRadius: 42, borderWidth: 2, borderColor: l.gold },
+    photoEmpty: { alignItems: 'center', justifyContent: 'center' },
+    initials: { ...t.heading, color: c.onChrome },
+    name: { ...t.heading, fontSize: 21, color: c.onChrome, textAlign: 'center', marginTop: p.md },
+    phone: { ...t.caption, fontSize: 14, color: c.onChromeMuted, marginTop: 2 },
+    deadline: { flexDirection: 'row', alignItems: 'center', gap: p.sm, marginTop: p.md, paddingHorizontal: p.lg,
+      paddingVertical: p.sm, borderRadius: r.pill, backgroundColor: c.warning },
+    deadlineText: { ...t.caption, flexShrink: 1, fontWeight: '800', color: c.onWarning, textAlign: 'center',
+      fontVariant: ['tabular-nums'] },
+    deadlineOver: { backgroundColor: c.error },
+    deadlineGood: { backgroundColor: c.success },
+    deadlineGoodText: { color: c.onSuccess },
+    deadlineOverText: { color: c.onError },
+
+    body: { padding: p.lg, paddingTop: p.xl, gap: p.lg },
+    heading: { ...label, fontSize: 15, fontWeight: '800', color: c.onCard, marginBottom: p.sm },
+    grow: { flex: 1 },
+    muted: { ...t.caption, color: c.onCardMuted },
+    sheet: { ...l.panel, backgroundColor: l.paper, borderRadius: r.card, paddingHorizontal: p.lg, paddingBottom: p.md },
+    line: { flexDirection: 'row', alignItems: 'center', gap: p.md, paddingVertical: p.md },
+    item: { ...label, fontWeight: '700', color: c.onCard },
+    total: { borderTopWidth: 1, borderColor: c.cardDivider, paddingBottom: p.xs },
+    totalText: { ...label, fontSize: 17, fontWeight: '800', color: c.onCard },
+    depositLine: { flexDirection: 'row', gap: p.md },
+
+    footer: { paddingHorizontal: p.lg, paddingTop: p.md, paddingBottom: p.sm, gap: p.md,
+      borderTopWidth: 1, borderColor: c.cardDivider, backgroundColor: l.paper },
+    reason: { ...t.body, fontSize: 14, minHeight: 72, padding: p.md, textAlignVertical: 'top', color: c.onCard,
+      borderRadius: r.md, borderWidth: 1, borderColor: c.cardDivider },
+    answers: { flexDirection: 'row', gap: p.md },
+    answer: { flex: 1 },
+    button: { minHeight: minTouchSize, alignItems: 'center', justifyContent: 'center', paddingHorizontal: p.xl,
+      borderRadius: r.pill, backgroundColor: c.action },
+    solidText: { ...label, color: c.onAction },
+    outline: { backgroundColor: 'transparent', borderWidth: 1, borderColor: c.cardDivider },
+    outlineText: { ...label, color: c.onCard },
+    rejectText: { ...label, fontWeight: '800', color: c.onError },
+    errorText: { ...t.caption, color: c.onError, textAlign: 'center' },
+    accent: { color: c.goldOnCard },
+    off: { opacity: 0.45 },
+    pressed: { opacity: 0.7 },
+  };
+}
 
 export default BookingRequestDetailsScreen;
-
-const styles = StyleSheet.create({
-  container: { flex: 1, ...ui.canvas },
-
-  scrollContent: {
-    padding: 20,
-    paddingBottom: 40,
-  },
-
-  centerContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20, ...ui.canvas },
-
-  header: {
-    marginBottom: 20,
-  },
-
-  heading: {
-    fontSize: 25,
-    fontWeight: '700',
-    color: '#262522',
-  },
-
-  subtitle: {
-    fontSize: 14,
-    color: '#706A62',
-    marginTop: 5,
-  },
-
-  timerCard: { padding: 22, borderRadius: 16, alignItems: 'center', marginBottom: 20, ...ui.glass },
-
-  timerLabel: {
-    color: '#F0EBE3',
-    fontSize: 15,
-  },
-
-  timerValue: {
-    color: '#FFFFFF',
-    fontSize: 36,
-    fontWeight: '700',
-    marginVertical: 8,
-  },
-
-  timerValueSmall: {
-    fontSize: 24,
-    textAlign: 'center',
-  },
-
-  expiredText: {
-    color: '#F28B82',
-  },
-
-  timerHint: {
-    color: '#B7AA9A',
-    fontSize: 12,
-    textAlign: 'center',
-  },
-
-  card: { padding: 18, marginBottom: 16, ...ui.card },
-
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#262522',
-    marginBottom: 15,
-  },
-
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    paddingVertical: 9,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0EBE3',
-    gap: 12,
-  },
-
-  infoLabel: {
-    flex: 1,
-    fontSize: 13,
-    color: '#706A62',
-  },
-
-  infoValue: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#262522',
-    textAlign: 'right',
-  },
-
-  serviceItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F0EBE3',
-    gap: 12,
-  },
-
-  serviceInfo: {
-    flex: 1,
-  },
-
-  serviceName: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#262522',
-  },
-
-  serviceDuration: {
-    fontSize: 12,
-    color: '#706A62',
-    marginTop: 4,
-  },
-
-  servicePrice: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#262522',
-  },
-
-  emptyText: {
-    color: '#706A62',
-    fontSize: 13,
-  },
-
-  actionContainer: {
-    marginTop: 5,
-    gap: 12,
-  },
-
-  acceptButton: { padding: 16, ...ui.action },
-
-  acceptButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-
-  rejectButton: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#B7AA9A',
-    padding: 16,
-    alignItems: 'center',
-    borderRadius: ui.radius.pill,
-    minHeight: ui.minTouchSize,
-    justifyContent: "center",
-  },
-
-  rejectButtonText: {
-    color: '#262522',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-
-  disabledButton: {
-    opacity: 0.5,
-  },
-
-  statusMessage: { padding: 16, marginTop: 5, ...ui.card },
-
-  statusMessageText: {
-    color: '#706A62',
-    textAlign: 'center',
-    fontSize: 14,
-  },
-
-  loadingText: {
-    marginTop: 12,
-    color: '#706A62',
-  },
-
-  errorText: {
-    color: '#B42318',
-    fontSize: 14,
-    textAlign: 'center',
-  },
-
-  retryButton: { paddingHorizontal: 25, paddingVertical: 12, marginTop: 15, ...ui.action },
-
-  retryButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-  },
-});

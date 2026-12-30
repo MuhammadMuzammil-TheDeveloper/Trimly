@@ -6,9 +6,10 @@ import Constants from 'expo-constants';
 
 // Configure how notifications appear while the app is open
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
+  handleNotification: async notification => ({
     shouldShowAlert: true,
-    shouldPlaySound: true,
+    // With the app open, a booking request already rings from the request sheet.
+    shouldPlaySound: notification?.request?.content?.data?.type !== 'BOOKING_REQUEST',
     shouldSetBadge: true,
     shouldShowBanner: true,
     shouldShowList: true,
@@ -24,6 +25,13 @@ const pushNotificationService = {
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#C18D4E',
+      });
+      // Booking requests ring differently. Android keeps a channel's sound, so it has its own.
+      await Notifications.setNotificationChannelAsync('booking-requests', {
+        name: 'Booking requests',
+        importance: Notifications.AndroidImportance.MAX,
+        sound: 'booking_request.wav',
+        vibrationPattern: [0, 400, 200, 400, 200, 400],
       });
     }
   },

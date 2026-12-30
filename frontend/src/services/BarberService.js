@@ -184,6 +184,11 @@ const barberService = {
     return response.data;
   },
   // GET /api/barber/booking-requests/:bookingId
+  getPendingRequests: async (token) => {
+    const response = await api.get('/api/barber/booking-requests', authHeader(token));
+    return response.data;
+  },
+
   getBookingRequestDetails: async (bookingId, token) => {
     const response = await api.get(
       `/api/barber/booking-requests/${bookingId}`,

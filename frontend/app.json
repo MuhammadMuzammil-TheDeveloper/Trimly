@@ -1,4 +1,3 @@
-
 {
   "expo": {
     "name": "Trimly",
@@ -14,7 +13,8 @@
       "@react-native-firebase/auth",
       "@maplibre/maplibre-react-native",
       "./plugins/withFirebaseBom",
-      "expo-notifications"
+      ["expo-notifications", { "sounds": ["./src/assets/sounds/booking_request.wav"] }],
+      ["expo-audio", { "microphonePermission": false, "recordAudioAndroid": false }]
     ],
     "extra": {
       "eas": {

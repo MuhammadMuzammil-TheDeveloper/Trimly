@@ -170,6 +170,8 @@ const EditCustomerProfileScreen = ({ navigation }) => {
   };
 
   const hasPhoto = !!user?.profilePhoto;
+  // Under a tab bar the bar already keeps clear of the phone's own buttons, so no extra space is needed.
+  const aboveTabBar = navigation.getParent?.()?.getState?.()?.type === 'tab';
   const busy = loading || photoLoading;
 
   return (
@@ -247,25 +249,21 @@ const EditCustomerProfileScreen = ({ navigation }) => {
                   onPress={handleRemovePhoto}
                   disabled={busy}
                   hitSlop={8}
+                  style={touch([styles.removePhoto, busy && styles.disabledButton])}
+                  accessibilityRole="button"
                 >
+                  <Ionicons name="trash-outline" size={14} color={ui.c.onChrome} />
                   <Text style={styles.removePhotoText}>Remove Photo</Text>
                 </Pressable>
               )}
             </View>
           </View>
 
-          {/* Form */}
-          <View style={styles.card}>
-            <Text style={styles.heading}>Personal Information</Text>
-
-            <View style={[styles.field, focused === 'name' && styles.fieldFocused]}>
-              <Ionicons
-                name="person-outline"
-                size={19}
-                color={focused === 'name' ? Colors.secondary : Colors.textMuted}
-              />
-              <View style={styles.fieldBody}>
-                <Text style={styles.label}>Full name</Text>
+          <View style={styles.form}>
+            <View>
+              <Text style={styles.label}>Full name</Text>
+              <View style={[styles.field, focused === 'name' && styles.fieldFocused]}>
+                <View style={styles.badge}><Ionicons name="person-outline" size={16} color={Colors.accent} /></View>
                 <TextInput
                   style={styles.input}
                   value={name}
@@ -275,6 +273,7 @@ const EditCustomerProfileScreen = ({ navigation }) => {
                   placeholder="Enter your full name"
                   placeholderTextColor={Colors.textMuted}
                   autoCapitalize="words"
+                  accessibilityLabel="Full name"
                 />
               </View>
             </View>
@@ -283,33 +282,33 @@ const EditCustomerProfileScreen = ({ navigation }) => {
               ['phone', 'call-outline', 'Phone number', user?.phone || 'Phone unavailable'],
               ['email', 'mail-outline', 'Email address', user?.email || 'Email unavailable'],
             ].map(([type, icon, label, shown]) => (
-              <Pressable
-                key={type}
-                style={touch([styles.field, styles.fieldLocked])}
-                onPress={() => navigation.navigate('ChangeContact', { type })}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityLabel={`Change ${label.toLowerCase()}. Now: ${shown}`}
-              >
-                <Ionicons name={icon} size={19} color={Colors.textMuted} />
-                <View style={styles.fieldBody}>
-                  <Text style={styles.label}>{label}</Text>
-                  <Text style={styles.emailText} numberOfLines={1}>{shown}</Text>
-                </View>
-                <Text style={styles.changeText}>Change</Text>
-              </Pressable>
+              <View key={type}>
+                <Text style={styles.label}>{label}</Text>
+                <Pressable
+                  style={touch(styles.field)}
+                  onPress={() => navigation.navigate('ChangeContact', { type })}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Change ${label.toLowerCase()}. Now: ${shown}`}
+                >
+                  <View style={styles.badge}><Ionicons name={icon} size={16} color={Colors.accent} /></View>
+                  <Text style={styles.value} numberOfLines={1}>{shown}</Text>
+                  <Text style={styles.changeText}>Change</Text>
+                </Pressable>
+              </View>
             ))}
 
-            <Text style={styles.emailNote}>
+            <Text style={styles.note}>
               Changing these needs a verification code. Each can be changed once every 15 days.
             </Text>
           </View>
         </ScrollView>
 
         {/* Save bar */}
-        <SafeAreaView edges={['bottom']} style={styles.footer}>
+        <SafeAreaView edges={aboveTabBar ? [] : ['bottom']} style={styles.footer}>
           <Pressable
             style={touch([styles.saveButton, busy && styles.disabledButton])}
+            hitSlop={8}
             onPress={handleSave}
             disabled={busy}
           >
@@ -327,14 +326,10 @@ const EditCustomerProfileScreen = ({ navigation }) => {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-
   container: { flex: 1, ...ui.canvas },
+  scrollContent: { paddingBottom: 24 },
 
-  scrollContent: {
-    paddingBottom: 24,
-  },
-
-  hero: { paddingBottom: 64, overflow: 'hidden', ...ui.hero },
+  hero: { paddingBottom: 28, overflow: 'hidden', ...ui.hero },
 
   ringOuter: {
     position: 'absolute',
@@ -438,107 +433,26 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  removePhotoText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: Colors.textMuted,
-  },
+  removePhoto: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 14,
+    borderRadius: 17, borderWidth: 1, borderColor: Colors.accent, backgroundColor: Colors.surfaceDarkSecondary },
+  removePhotoText: { fontSize: 12, fontWeight: '700', color: ui.c.onChrome },
 
-  card: {
-    marginTop: -40,
-    marginHorizontal: 20,
-    padding: 20,
-    borderRadius: 22,
-    backgroundColor: Colors.surface,
-    shadowColor: '#2A1F12',
-    shadowOpacity: 0.08,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 3,
-  },
-
-  heading: {
-    fontSize: 21,
-    fontWeight: '700',
-    fontFamily: 'serif',
-    color: Colors.primary,
-    marginBottom: 18,
-  },
-
-  field: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 13,
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    marginBottom: 12,
-    ...ui.field,
-  },
-
-  fieldFocused: {
-    borderColor: Colors.secondary,
-    backgroundColor: Colors.surface,
-  },
-
-  fieldLocked: {
-    backgroundColor: Colors.surfaceSecondary,
-    borderColor: Colors.surfaceSecondary,
-    marginBottom: 0,
-  },
-
-  fieldBody: {
-    flex: 1,
-  },
-
-  label: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textSecondary,
-  },
-
-  input: {
-    paddingVertical: 2,
-    paddingHorizontal: 0,
-    fontSize: 15,
-    fontWeight: '500',
-    color: Colors.primary,
-  },
-
-  emailText: {
-    paddingVertical: 4,
-    fontSize: 15,
-    color: Colors.textSecondary,
-  },
-
+  form: { paddingHorizontal: 20, marginTop: 24, gap: 18 },
+  label: { fontSize: 13, fontWeight: '600', color: Colors.textSecondary, marginBottom: 6 },
+  field: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, ...ui.field,
+    minHeight: 52 },
+  badge: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: Colors.hero },
+  fieldFocused: { borderColor: Colors.secondary },
+  input: { flex: 1, paddingHorizontal: 0, paddingVertical: 10, fontSize: 13, color: Colors.primary },
+  value: { flex: 1, fontSize: 13, color: Colors.primary },
   changeText: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
+  note: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: Colors.primary, textAlign: 'center' },
 
-  emailNote: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    marginTop: 9,
-    marginLeft: 4,
-  },
-
-  footer: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 8,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    ...ui.canvas,
-  },
-
-  saveButton: { height: 54, ...ui.action },
-
-  disabledButton: {
-    opacity: 0.6,
-  },
-
-  saveButtonText: {
-    color: Colors.accent,
-    fontSize: 15,
-    fontWeight: '700',
-  },
+  footer: { paddingHorizontal: 20, paddingTop: 6, paddingBottom: 28, alignItems: 'center', ...ui.canvas },
+  saveButton: { ...ui.action, height: 38, minHeight: 38, paddingHorizontal: 28 },
+  disabledButton: { opacity: 0.6 },
+  saveButtonText: { color: Colors.accent, fontSize: 13, fontWeight: '700' },
 });
 
 export default EditCustomerProfileScreen;

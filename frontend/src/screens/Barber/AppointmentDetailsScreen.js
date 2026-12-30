@@ -230,6 +230,16 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
     });
   };
 
+  const hasChat = status === 'CONFIRMED' || status === 'COMPLETED';
+
+  // Chat floats over the page in the bottom right corner and stays put while it scrolls.
+  const chatButton = (
+    <TouchableOpacity style={styles.chatButton} onPress={handleOpenChat} activeOpacity={0.85}
+      accessibilityRole="button" accessibilityLabel="Chat with customer">
+      <Ionicons name="chatbubbles" size={26} color={Colors.hero} />
+    </TouchableOpacity>
+  );
+
   const renderActions = () => {
     if (status === 'PENDING_BARBER' || status === 'PENDING_BARBER_APPROVAL') {
       return (
@@ -334,59 +344,6 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
               />
             </TouchableOpacity>
           </View>
-
-          {status === 'CONFIRMED' && (
-            <TouchableOpacity
-              style={[
-                styles.primaryButton,
-                {
-                  flex: 0,
-                  backgroundColor: Colors.surface,
-                  borderWidth: 1,
-                  borderColor: Colors.accent,
-                },
-              ]}
-              onPress={handleOpenChat}
-              activeOpacity={0.85}
-            >
-              <Ionicons
-                name="chatbubble-ellipses-outline"
-                size={18}
-                color={Colors.accent}
-              />
-              <Text style={[styles.primaryText, { color: Colors.accent }]}>
-                Message Customer
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      );
-    }
-
-    if (status === 'COMPLETED') {
-      return (
-        <View style={styles.actionRow}>
-          <TouchableOpacity
-            style={[
-              styles.primaryButton,
-              {
-                backgroundColor: Colors.surface,
-                borderWidth: 1,
-                borderColor: Colors.accent,
-              },
-            ]}
-            onPress={handleOpenChat}
-            activeOpacity={0.85}
-          >
-            <Ionicons
-              name="chatbubbles-outline"
-              size={18}
-              color={Colors.accent}
-            />
-            <Text style={[styles.primaryText, { color: Colors.accent }]}>
-              View Chat
-            </Text>
-          </TouchableOpacity>
         </View>
       );
     }
@@ -447,8 +404,10 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
+      {/* A strip is kept free for the chat button, so it never sits on top of a card. */}
+      <View style={[{ flex: 1 }, hasChat && styles.chatSpace]}>
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: 160 }]}
+        contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -566,6 +525,8 @@ export default function AppointmentDetailsScreen({ navigation, route }) {
         </View>
         {status === 'CONFIRMED' && <AppointmentOptions id={appointmentId} key={appointmentId} />}
       </ScrollView>
+      {hasChat && chatButton}
+      </View>
 
       {/* Bottom Action */}
 
@@ -625,17 +586,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 24,
-  },
+  scrollContent: { padding: 14, paddingTop: 22, paddingBottom: 24 },
 
-  statusContainer: {
-    flexDirection: 'row',
+  statusContainer: { flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
-  },
+    marginBottom: 10 },
 
   statusLeft: {
     flexDirection: 'row',
@@ -661,28 +617,24 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
 
-  card: { borderWidth: 1, borderColor: Colors.border, padding: 16, marginBottom: 14, ...ui.card },
+  card: { borderWidth: 1.5, borderColor: ui.c.cardDivider, padding: 14, marginBottom: 10, ...ui.card },
 
-  sectionTitle: {
-    color: Colors.text,
-    fontSize: 15,
-    fontWeight: '700',
-    marginBottom: 16,
-  },
+  sectionTitle: { color: Colors.text,
+    fontSize: 14,
+    fontWeight: '800',
+    marginBottom: 10 },
 
   customerRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
 
-  avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+  avatar: { width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: Colors.primary,
     alignItems: 'center',
-    justifyContent: 'center',
-  },
+    justifyContent: 'center' },
 
   avatarText: {
     color: Colors.accent,
@@ -707,12 +659,10 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
 
-  infoRow: {
-    flexDirection: 'row',
+  infoRow: { flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
-  },
+    marginTop: 8 },
 
   infoLeft: {
     flexDirection: 'row',
@@ -722,14 +672,14 @@ const styles = StyleSheet.create({
 
   infoLabel: {
     color: Colors.textSecondary,
-    fontSize: 12,
+    fontSize: 13,
     marginLeft: 9,
   },
 
   infoValue: {
     color: Colors.text,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
     textAlign: 'right',
     flexShrink: 1,
     marginLeft: 12,
@@ -741,12 +691,10 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
 
-  serviceRow: {
-    flexDirection: 'row',
+  serviceRow: { flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
-  },
+    marginBottom: 8 },
 
   serviceInfo: {
     flex: 1,
@@ -777,12 +725,10 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
 
-  amountRow: {
-    flexDirection: 'row',
+  amountRow: { flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 12,
-  },
+    marginTop: 8 },
 
   amountLabel: {
     color: Colors.textSecondary,
@@ -817,8 +763,15 @@ const styles = StyleSheet.create({
 
   actionRow: {
     flexDirection: 'row',
-    gap: 10,
+    alignItems: 'center',
+    gap: 12,
   },
+
+  chatSpace: { paddingBottom: 76 },
+
+  chatButton: { position: 'absolute', right: 18, bottom: 10, width: 56, height: 56, borderRadius: 28,
+    alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.accent, borderWidth: 3,
+    borderColor: Colors.surface, elevation: 8 },
 
   primaryButton: {
     flex: 1,

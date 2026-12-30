@@ -152,18 +152,9 @@ export default function BarberAppointmentsScreen({ navigation }) {
     const s = overdue ? OVERDUE : STATUS[status] || STATUS.PENDING;
 
     return (
-      <View
-        style={[
-          styles.pill,
-          {
-            backgroundColor: s.bg,
-            borderColor: s.border,
-          },
-        ]}
-      >
-        <Text style={[styles.pillText, { color: s.color }]}>
-          {t(s.label)}
-        </Text>
+      <View style={styles.status}>
+        <View style={[styles.statusDot, { backgroundColor: s.color }]} />
+        <Text style={[styles.statusText, { color: s.color }]}>{t(s.label)}</Text>
       </View>
     );
   };
@@ -181,13 +172,13 @@ export default function BarberAppointmentsScreen({ navigation }) {
         activeOpacity={0.85}
       >
         {busy ? (
-          <ActivityIndicator size="small" color={Colors.primary} />
+          <ActivityIndicator size="small" color={Colors.accent} />
         ) : (
           <>
             <Ionicons
               name={config.icon}
-              size={15}
-              color={Colors.primary}
+              size={14}
+              color={Colors.accent}
             />
             <Text style={styles.primaryButtonText}>
               {t(config.label)}
@@ -200,57 +191,40 @@ export default function BarberAppointmentsScreen({ navigation }) {
 
   const AppointmentCard = ({ item }) => {
     const appointmentId = item._id || item.id;
+    // "Today, 10:00 AM": the time is what the barber looks for first, the day comes second.
+    const [day, time] = formatWhen(item.startTime).split(', ');
 
     return (
       <View style={styles.card}>
+        {/* When, and where it stands. */}
+        <View style={styles.cardHead}>
+          <View style={styles.when}>
+            <Text style={styles.time}>{time || day}</Text>
+            <Text style={styles.day}>{time ? `${day}, ` : ''}{getDuration(item)} min</Text>
+          </View>
+          <StatusPill status={item.status} overdue={isOverdue(item)} />
+        </View>
+
+        {/* Who, and what for. */}
         <View style={styles.cardTop}>
           {item.customer?.profilePhoto ? (
-            <Image
-              source={{ uri: item.customer.profilePhoto }}
-              style={styles.avatar}
-            />
+            <Image source={{ uri: item.customer.profilePhoto }} style={styles.avatar} />
           ) : (
             <View style={[styles.avatar, styles.avatarFallback]}>
-              <Ionicons
-                name="person"
-                size={20}
-                color={Colors.textMuted}
-              />
+              <Text style={styles.initial}>{(item.customer?.name || 'C').charAt(0).toUpperCase()}</Text>
             </View>
           )}
-
           <View style={styles.cardInfo}>
             <Text style={styles.customerName} numberOfLines={1}>
               {item.customer?.name || 'Customer'}
             </Text>
-
             <Text style={styles.serviceName} numberOfLines={2}>
               {getServicesText(item)}
             </Text>
-
-            <RiskBadge booking={item} status={item.status} style={{ marginTop: 6 }} />
           </View>
-
-          <StatusPill status={item.status} overdue={isOverdue(item)} />
         </View>
 
-        <View style={styles.timeBox}>
-          <Ionicons
-            name="time-outline"
-            size={16}
-            color={Colors.textGold}
-          />
-
-          <Text style={styles.timeText}>
-            {formatWhen(item.startTime)}
-          </Text>
-
-          <View style={styles.timeDot} />
-
-          <Text style={styles.durationText}>
-            {getDuration(item)} min
-          </Text>
-        </View>
+        <RiskBadge booking={item} status={item.status} style={styles.risk} />
 
         {item.status === 'PENDING_BARBER_APPROVAL' && (
           <Text style={styles.respondByNote}>
@@ -402,8 +376,8 @@ export default function BarberAppointmentsScreen({ navigation }) {
 /* ------------------------------------------------------------------ */
 
 const styles = StyleSheet.create({
-  respondByNote: { color: Colors.textSecondary, fontSize: 12, marginTop: 8 },
-  overdueNote: { color: '#B33A3A', fontSize: 12, marginTop: 8 },
+  respondByNote: { color: Colors.textSecondary, fontSize: 12, marginTop: 10 },
+  overdueNote: { color: '#B33A3A', fontSize: 12, fontWeight: '600', marginTop: 10 },
   safeArea: {
     flex: 1,
     backgroundColor: Colors.primary,
@@ -514,8 +488,8 @@ const styles = StyleSheet.create({
 
   tabs: {
     flexDirection: 'row',
-    borderWidth: 1,
-    borderColor: Colors.border,
+    borderWidth: 1.5,
+    borderColor: ui.c.cardDivider,
     padding: 4,
     marginBottom: 18,
     ...ui.card,
@@ -544,120 +518,34 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  card: { borderWidth: 1, borderColor: Colors.border, padding: 14, marginBottom: 14, elevation: 2, ...ui.card },
+  card: { padding: 16, marginBottom: 12, borderRadius: 18, borderWidth: 1.5, borderColor: ui.c.cardDivider, elevation: 2,
+    backgroundColor: Colors.surface },
+  cardHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10,
+    paddingBottom: 12, borderBottomWidth: 1, borderColor: ui.c.cardDivider },
+  when: { flex: 1 },
+  time: { color: Colors.text, fontSize: 20, fontWeight: '800' },
+  day: { color: Colors.textSecondary, fontSize: 12, fontWeight: '600', marginTop: 1 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 5 },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  statusText: { fontSize: 12, fontWeight: '800' },
 
-  cardTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 },
+  avatar: { width: 42, height: 42, borderRadius: 21 },
+  avatarFallback: { backgroundColor: Colors.hero, alignItems: 'center', justifyContent: 'center' },
+  initial: { color: Colors.accent, fontSize: 16, fontWeight: '800' },
+  cardInfo: { flex: 1 },
+  customerName: { color: Colors.text, fontSize: 15, fontWeight: '800' },
+  serviceName: { color: Colors.textSecondary, fontSize: 13, marginTop: 2 },
+  risk: { marginTop: 10 },
 
-  avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-  },
-
-  avatarFallback: {
-    backgroundColor: Colors.surfaceSecondary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  cardInfo: {
-    flex: 1,
-    marginLeft: 12,
-    marginRight: 8,
-  },
-
-  customerName: {
-    color: Colors.text,
-    fontSize: 16,
-    fontWeight: '700',
-    fontFamily: 'serif',
-  },
-
-  serviceName: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-    marginTop: 2,
-  },
-
-  timeBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    marginTop: 14,
-    marginBottom: 12,
-    ...ui.ticket,
-  },
-
-  timeText: {
-    color: Colors.text,
-    fontSize: 13,
-    fontWeight: '800',
-    marginLeft: 8,
-  },
-
-  timeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.textMuted,
-    marginHorizontal: 9,
-  },
-
-  durationText: {
-    color: Colors.textSecondary,
-    fontSize: 12,
-  },
-
-  actions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-
-  primaryButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.accent,
-    paddingVertical: 13,
-    gap: 7,
-    borderRadius: ui.radius.pill,
-    minHeight: ui.minTouchSize,
-    justifyContent: "center",
-  },
-
-  primaryButtonText: {
-    color: Colors.primary,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-
-  secondaryButton: {
-    flex: 1,
-    alignItems: 'center',
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    paddingVertical: 13,
-    borderRadius: ui.radius.pill,
-    minHeight: ui.minTouchSize,
-    justifyContent: "center",
-  },
-
-  fullWidthButton: {
-    flex: 1,
-  },
-
-  secondaryButtonText: {
-    color: Colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  primaryButton: { flex: 1.4, flexDirection: 'row', gap: 7, minHeight: 40, borderRadius: 12, alignItems: 'center',
+    justifyContent: 'center', backgroundColor: Colors.hero },
+  primaryButtonText: { color: Colors.accent, fontSize: 13, fontWeight: '800' },
+  secondaryButton: { flex: 1, minHeight: 40, borderRadius: 12, borderWidth: 1.5, borderColor: ui.c.cardDivider,
+    alignItems: 'center', justifyContent: 'center' },
+  fullWidthButton: { flex: 1 },
+  secondaryButtonText: { color: Colors.text, fontSize: 13, fontWeight: '800' },
 
   disabled: {
     opacity: 0.6,
@@ -675,7 +563,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
-  emptyCard: { borderWidth: 1, borderColor: Colors.border, padding: 28, alignItems: 'center', ...ui.card },
+  emptyCard: { borderWidth: 1.5, borderColor: ui.c.cardDivider, padding: 28, alignItems: 'center', ...ui.card },
 
   emptyTitle: {
     color: Colors.text,

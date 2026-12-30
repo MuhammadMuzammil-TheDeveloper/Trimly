@@ -5,7 +5,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import TodayAppointmentCard from '../../components/Barber/TodayAppointmentCard';
 import BarberHeader from '../../components/Barber/BarberHeader';
-import BarberMenu from '../../components/Barber/BarberMenu';
 import StatusChip from '../../components/Barber/StatusChip';
 import useBarberDashboard from '../../hooks/useBarberDashboard';
 import { slotKind } from '../../utils/barberSchedule';
@@ -31,10 +30,9 @@ const getGreeting = () => {
 };
 
 
-const SectionHeader = ({ title, action }) => (
+const SectionHeader = ({ title }) => (
   <View style={styles.sectionHeader}>
     <Text style={styles.sectionTitle}>{title}</Text>
-    {action ? <Text style={styles.muted}>{action}</Text> : null}
   </View>
 );
 
@@ -47,7 +45,6 @@ export default function BarberDashboardScreen({ navigation }) {
   const blocking = dashboardLoading && !refreshing;
   const state = readState({ loading: blocking, error: dashboardError, keepData: !unknown && !blocking });
   const [breakVisible, setBreakVisible] = useState(false);
-  const [menuVisible, setMenuVisible] = useState(false);
 
   // Where the barber stands right now, from existing data only: the break and today's timeline.
   const status = (() => {
@@ -158,7 +155,7 @@ export default function BarberDashboardScreen({ navigation }) {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle="light-content" backgroundColor={Colors.primary} />
-      <BarberHeader navigation={navigation} onMenuPress={() => setMenuVisible(true)} />
+      <BarberHeader navigation={navigation} />
 
       <ScrollView
         style={styles.scroll}
@@ -180,29 +177,38 @@ export default function BarberDashboardScreen({ navigation }) {
           </Text>
         )}
 
-        <View style={styles.statusRow}>
-          {status ? <StatusChip kind={status.kind} text={status.text} /> : null}
-          {canBreak && (
-            <TouchableOpacity style={styles.breakButton} activeOpacity={0.85} onPress={() => setBreakVisible(true)}
-              accessibilityRole="button">
-              <Ionicons name="cafe-outline" size={17} color={Colors.accent} />
-              <Text style={styles.breakButtonText}>{onBreak ? t('Manage break') : t('Take a break')}</Text>
-            </TouchableOpacity>
+        {/* One box for where the barber stands today: hours, break and availability. */}
+        <View style={styles.today}>
+          <View style={styles.statusRow}>
+            <View style={styles.statusText}>
+              {status ? <StatusChip kind={status.kind} text={status.text} /> : null}
+            </View>
+            {canBreak && (
+              <TouchableOpacity style={styles.breakButton} activeOpacity={0.85} onPress={() => setBreakVisible(true)}
+                hitSlop={8} accessibilityRole="button">
+                <Ionicons name="cafe-outline" size={14} color={Colors.accent} />
+                <Text style={styles.breakButtonText}>{onBreak ? t('Manage break') : t('Take a break')}</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Shown, not editable: only the salon owner switches availability. */}
+          {typeof barberProfile?.isAvailable === 'boolean' && (
+            <View style={styles.availability}>
+              <View style={styles.availabilityText}>
+                <Text style={styles.availabilityTitle}>
+                  {barberProfile.isAvailable ? t('Available for bookings') : t('Not taking bookings')}
+                </Text>
+                <View style={styles.ownerNote}>
+                  <Ionicons name="lock-closed" size={12} color={ui.c.onWarning} />
+                  <Text style={styles.ownerNoteText}>{t('Only your salon owner can change this.')}</Text>
+                </View>
+              </View>
+              <Switch value={barberProfile.isAvailable} disabled accessibilityLabel="Available for bookings, set by your salon owner"
+                trackColor={{ false: Colors.border, true: ui.c.onSuccess }} thumbColor={Colors.surface} style={styles.readOnly} />
+            </View>
           )}
         </View>
-
-        {/* Shown, not editable: only the salon owner switches availability. */}
-        {typeof barberProfile?.isAvailable === 'boolean' && (
-          <View style={styles.availability}>
-            <View style={styles.availabilityText}>
-              <Text style={styles.availabilityTitle}>
-                {barberProfile.isAvailable ? t('Available for bookings') : t('Not taking bookings')}
-              </Text>
-              <Text style={styles.muted}>{t('Only your salon owner can change this.')}</Text>
-            </View>
-            <Switch value={barberProfile.isAvailable} disabled accessibilityLabel="Available for bookings, set by your salon owner" />
-          </View>
-        )}
 
         {renderRequest()}
 
@@ -225,7 +231,7 @@ export default function BarberDashboardScreen({ navigation }) {
               </TouchableOpacity>
             )}
 
-            <SectionHeader title={t("Today's schedule")} action={sorted.length ? t('{n} total', { n: sorted.length }) : null} />
+            <SectionHeader title={t("Today's schedule")} />
             {sorted.length ? (
               sorted.map((a) => (
                 <TodayAppointmentCard
@@ -248,7 +254,6 @@ export default function BarberDashboardScreen({ navigation }) {
       </ScrollView>
 
       <BreakModal visible={breakVisible} onClose={() => setBreakVisible(false)} />
-      <BarberMenu visible={menuVisible} onClose={() => setMenuVisible(false)} navigation={navigation} />
     </SafeAreaView>
   );
 }
@@ -259,7 +264,7 @@ const styles = StyleSheet.create({
   content: { padding: 18, paddingBottom: 40 },
 
   greeting: { color: Colors.text, fontSize: 26, fontWeight: '700', fontFamily: 'serif', marginTop: 2 },
-  date: { color: Colors.textSecondary, fontSize: 13, marginTop: 2 },
+  date: { color: Colors.text, fontSize: 13, fontWeight: '700', marginTop: 2 },
   count: { color: Colors.textGold, fontSize: 14, fontWeight: '600', marginTop: 6 },
   muted: { color: Colors.textSecondary, fontSize: 12 },
   link: { color: Colors.textGold, fontSize: 13, fontWeight: '700' },
@@ -269,13 +274,21 @@ const styles = StyleSheet.create({
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   spaced: { marginTop: 22 },
 
-  availability: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, padding: 14, ...ui.ticket },
+  today: { marginTop: 16, paddingHorizontal: 14, ...ui.ticket },
+  availability: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: 1,
+    borderColor: Colors.border },
   availabilityText: { flex: 1 },
+  ownerNote: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: 4,
+    paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: ui.c.warning },
+  ownerNoteText: { flexShrink: 1, color: ui.c.onWarning, fontSize: 12, fontWeight: '700' },
+  // Faded, so it reads as something the barber cannot press.
+  readOnly: { opacity: 0.55 },
   availabilityTitle: { color: Colors.text, fontSize: 15, fontWeight: '700', marginBottom: 2 },
 
-  statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginTop: 16 },
-  breakButton: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, ...ui.action },
-  breakButtonText: { color: Colors.accent, fontSize: 13, fontWeight: '800' },
+  statusRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  statusText: { flex: 1 },
+  breakButton: { flexDirection: 'row', gap: 6, paddingHorizontal: 12, ...ui.action, minHeight: 34, paddingVertical: 6 },
+  breakButtonText: { color: Colors.accent, fontSize: 12, fontWeight: '800' },
 
   retry: { minWidth: 120, marginTop: 12, paddingHorizontal: 20, ...ui.action },
   retryText: { color: Colors.accent, fontSize: 14, fontWeight: '800' },

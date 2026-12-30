@@ -7,21 +7,27 @@ import Colors from '../../constants/Colors';
 import useBarberStore from '../../store/useBarberStore';
 import useActiveIncomingRequest from '../../hooks/useActiveIncomingRequest';
 import navigationRef from '../../navigation/navigationRef';
+import useRequestAlert from '../../hooks/useRequestAlert';
+import useRespondToRequest from '../../hooks/useRespondToRequest';
+import IncomingRequestSheet from './IncomingRequestSheet';
 import { t } from '../../utils/barberText';
 
-// Screens where the request is already visible, so no banner is needed
-const HIDDEN_ON = ['Dashboard', 'BookingRequestDetails'];
+// Where the request is already on screen with its own buttons, nothing is added on top.
+const DETAILS = 'BookingRequestDetails';
+// The dashboard has its own card, so the small banner is not repeated there.
+const NO_BANNER = ['Dashboard', DETAILS];
 
 const formatTimer = (seconds) =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
-// Floating "new booking request" alert shown on any barber screen
+// A new request on any barber screen: first a large sheet that rings, and a small
+// banner once the barber chooses to answer later.
 export default function IncomingRequestBanner() {
   const insets = useSafeAreaInsets();
   const { request, secondsLeft } = useActiveIncomingRequest();
-  const clearIncomingBookingRequest = useBarberStore(
-    (state) => state.clearIncomingBookingRequest
-  );
+  const waiting = useBarberStore((state) => state.waitingRequests?.length || 0);
+  const { respond, working } = useRespondToRequest();
+  const [laterId, setLaterId] = useState(null);
 
   const [routeName, setRouteName] = useState(null);
   const [dismissedId, setDismissedId] = useState(null);
@@ -38,23 +44,35 @@ export default function IncomingRequestBanner() {
 
   const bookingId = request?.bookingId || request?._id;
 
+  const open = !!request && !!bookingId && laterId !== bookingId && routeName !== DETAILS;
+  useRequestAlert(open ? bookingId : null);
+
   if (!request || !bookingId) return null;
-  if (dismissedId === bookingId) return null;
-  if (HIDDEN_ON.includes(routeName)) return null;
 
   const services = (request.services || [])
     .map((service) => service.name)
     .filter(Boolean)
     .join(', ');
 
+  // The request stays in the queue until it is answered or runs out.
   const handleReview = () => {
-    clearIncomingBookingRequest();
+    setLaterId(bookingId);
 
     navigationRef.navigate('Barber', {
       screen: 'BookingRequestDetails',
       params: { bookingId },
     });
   };
+
+  if (open) {
+    return (
+      <IncomingRequestSheet key={bookingId} request={request} waiting={waiting} working={working}
+        time={secondsLeft != null ? formatTimer(secondsLeft) : ''}
+        onAccept={() => respond(bookingId, 'ACCEPT')} onReject={reason => respond(bookingId, 'REJECT', reason)}
+        onLater={() => setLaterId(bookingId)} onDetails={handleReview} />
+    );
+  }
+  if (dismissedId === bookingId || NO_BANNER.includes(routeName)) return null;
 
   return (
     <View

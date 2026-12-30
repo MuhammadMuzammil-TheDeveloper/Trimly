@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Vibration } from 'react-native';
+import { AppState } from 'react-native';
 
 import { getBarberSocket } from '../services/barberSocket';
 import useBarberStore from '../store/useBarberStore';
@@ -13,11 +13,14 @@ export default function useBarberIncomingRequests() {
 
     const onRequest = (booking) => {
       useBarberStore.getState().setIncomingBookingRequest(booking);
-      Vibration.vibrate([0, 300, 150, 300]);
     };
+    // Also asked on reconnect and on return to the app, when live events may have been missed.
+    const restore = () => useBarberStore.getState().fetchPendingRequests?.();
 
     const detach = () => {
       socket?.off('booking:new-request', onRequest);
+      socket?.off('booking:status-changed', restore);
+      socket?.off('connect', restore);
       socket = null;
     };
 
@@ -31,14 +34,21 @@ export default function useBarberIncomingRequests() {
       if (current) {
         socket = current;
         socket.on('booking:new-request', onRequest);
+        socket.on('booking:status-changed', restore);
+        socket.on('connect', restore);
       }
     };
 
     sync();
+    restore();
+    const resumed = AppState?.addEventListener?.('change', (state) => {
+      if (state === 'active') restore();
+    });
     const timer = setInterval(sync, 2000);
 
     return () => {
       clearInterval(timer);
+      resumed?.remove?.();
       detach();
     };
   }, []);

@@ -94,8 +94,8 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
               {customerName}
             </Text>
 
-            <Text style={styles.appointmentCode}>
-              {appointment._id ? 'Ref ' + String(appointment._id).slice(-8) : 'Appointment'}
+            <Text style={styles.appointmentCode} numberOfLines={1}>
+              {serviceName}
             </Text>
           </View>
         </View>
@@ -111,39 +111,21 @@ const TodayAppointmentCard = ({ appointment, onPress }) => {
 
       <View style={styles.divider} />
 
-      <View style={styles.detailsRow}>
-        <View style={styles.detailItem}>
-          <Text style={styles.detailLabel}>{t('SERVICE')}</Text>
-          <Text style={styles.detailValue} numberOfLines={1}>
-            {serviceName}
-          </Text>
-        </View>
-
-        <View style={styles.detailItem}>
-          <Text style={styles.detailLabel}>{t('TIME')}</Text>
-          <Text style={styles.detailValue}>
-            {getTime(appointment.startTime)}
-          </Text>
-        </View>
-      </View>
-
       <View style={styles.bottomRow}>
-        <Text style={styles.price}>
-          Rs. {appointment.price ?? 0}
-        </Text>
-
-        <Text style={styles.duration}>
+        <Text style={styles.detailValue}>{getTime(appointment.startTime)}</Text>
+        <Text style={[styles.duration, styles.grow]}>
           {appointment.durationMinutes
             ? formatDuration(appointment.durationMinutes)
             : ''}
         </Text>
+        <Text style={styles.price}>Rs. {appointment.price ?? 0}</Text>
       </View>
     </Pressable>
   );
 };
 
 const styles = StyleSheet.create({
-  card: { padding: 16, marginBottom: 12, borderWidth: 1, borderColor: '#E8E2DA', ...ui.card },
+  card: { padding: 14, marginBottom: 10, borderWidth: 1, borderColor: '#E8E2DA', ...ui.card },
 
   risk: {
     marginTop: 10,
@@ -229,24 +211,11 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: '#EEEAE4',
-    marginVertical: 14,
+    marginVertical: 10,
   },
 
-  detailsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-
-  detailItem: {
+  grow: {
     flex: 1,
-  },
-
-  detailLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: '#969087',
-    letterSpacing: 0.7,
-    marginBottom: 5,
   },
 
   detailValue: {
@@ -257,9 +226,8 @@ const styles = StyleSheet.create({
 
   bottomRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 14,
+    gap: 10,
   },
 
   price: {

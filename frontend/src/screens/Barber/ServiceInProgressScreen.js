@@ -218,16 +218,18 @@ export default function ServiceInProgressScreen({ route, navigation }) {
                     />
                 </View>
 
-                <TouchableOpacity disabled={isBusy} onPress={() => setReload(r => r + 1)}>
-                    <Text style={{ marginVertical: 12 }}>
-                        {problem || (!detail ? t('Checking appointment...') : serviceStarted
-                            ? Number.isFinite(detail.remainingAmount) ? t('Balance: PKR {amount}', { amount: detail.remainingAmount }) : t('Balance unavailable')
-                            : detail.status !== 'CONFIRMED' ? t('Status: {status}', { status: detail.status })
-                            : tooEarly ? t('Start available at {time}', { time: detail.date + ' ' + detail.startTime + ' PKT' })
-                            : customerPresent ? t('Ready to start') : t('Tick the box below to confirm the customer is here.'))}
-                        {'  -  ' + t('Refresh')}
-                    </Text>
-                </TouchableOpacity>
+                {/* Nothing to say before the start time: the button below simply stays locked. */}
+                {(problem || !detail || detail.status !== 'CONFIRMED' || !tooEarly) && (
+                    <TouchableOpacity disabled={isBusy} onPress={() => setReload(r => r + 1)}>
+                        <Text style={{ marginVertical: 12 }}>
+                            {problem || (!detail ? t('Checking appointment...') : serviceStarted
+                                ? Number.isFinite(detail.remainingAmount) ? t('Balance: PKR {amount}', { amount: detail.remainingAmount }) : t('Balance unavailable')
+                                : detail.status !== 'CONFIRMED' ? t('Status: {status}', { status: detail.status })
+                                : customerPresent ? t('Ready to start') : t('Tick the box below to confirm the customer is here.'))}
+                            {problem ? '  -  ' + t('Refresh') : ''}
+                        </Text>
+                    </TouchableOpacity>
+                )}
                 {detail?.status === 'CONFIRMED' && (
                     <TouchableOpacity
                         style={styles.confirmationRow}
