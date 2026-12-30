@@ -166,7 +166,7 @@ The same price fields (`originalSubtotal`, `serviceDiscountAmount`, `subtotal`, 
 ```
 The app shows the new price, gets a new quote and asks the customer again. With a loyalty quote (`quoteId`) the same `PRICE_CHANGED` comes with `details.currentSubtotal` even without `expectedTotalAmount`. `expectedTotalAmount` is optional, so apps that do not send it keep working (they are charged the current price).
 
-**Queue promotion.** A queued request has no price. When the slot is promoted the booking is priced with the discounts valid for that date and time at that moment; the customer sees the amount in the booking and must pay the deposit within the usual 3 minutes (not paying cancels it). Points cannot be used when joining a queue.
+**Queue promotion.** A queued request has no price. When the slot is promoted the booking is priced with the discounts valid for that date and time at that moment; the customer sees the amount in the booking and must pay the deposit within the usual 5 minutes (not paying cancels it). Points cannot be used when joining a queue.
 
 **Rescheduling.** The price is not changed when a barber reschedules: the booking keeps the snapshot it was made with, even if the new time has a different discount.
 

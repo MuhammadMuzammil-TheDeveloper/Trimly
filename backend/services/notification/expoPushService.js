@@ -105,11 +105,12 @@ export const sendExpoPushNotification = async (notification) => {
 
     const messages = validTokens.map((token) => ({
       to: token,
-      sound: "default",
+      // A booking request rings with its own sound, on its own Android channel.
+      sound: notification.type === "BOOKING_REQUEST" ? "booking_request.wav" : "default",
       title: notification.title,
       body: previews[notification.type] || "Open Trimly to view this update.",
       data: pushData(notification),
-      channelId: "default",
+      channelId: notification.type === "BOOKING_REQUEST" ? "booking-requests" : "default",
       priority: "high",
     }));
 

@@ -1,3 +1,4 @@
+import { getPendingBookingRequests } from "../services/notification/notificationService.js";
 import * as barberService from "../services/barber/barberScheduleService.js";
 import * as barberAvailabilityService from "../services/barber/barberAvailabilityService.js";
 import * as barberDashboardService from "../services/barber/barberDashboardService.js";
@@ -157,6 +158,23 @@ export const GetDailyTimeline = async (req, res) => {
         },
       });
     }
+    return res.status(500).json({
+      success: false,
+      error: { code: "SERVER_ERROR", message: "Internal server error" },
+    });
+  }
+};
+
+export const GetPendingBookingRequests = async (req, res) => {
+  try {
+    const requests = await getPendingBookingRequests(req.user.id);
+    return res.status(200).json({
+      success: true,
+      message: "Pending booking requests",
+      data: { requests },
+    });
+  } catch (error) {
+    console.error("Pending requests error:", error.message);
     return res.status(500).json({
       success: false,
       error: { code: "SERVER_ERROR", message: "Internal server error" },

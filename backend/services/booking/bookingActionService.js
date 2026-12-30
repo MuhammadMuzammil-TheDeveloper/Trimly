@@ -1,4 +1,5 @@
 // services/booking/bookingActionService.js
+import { PAYMENT_HOLD_MINUTES } from "../../config/bookingRules.js";
 import Booking from "../../model/bookingModel.js";
 import Status from "../../model/statusModel.js";
 import {
@@ -73,7 +74,7 @@ export const acceptBooking = async (barberUserId, bookingId) => {
   }
 
   const pendingCustomerStatus = await getStatus("PENDING_CUSTOMER");
-  const newHoldExpiresAt = new Date(Date.now() + 3 * 60 * 1000);
+  const newHoldExpiresAt = new Date(Date.now() + PAYMENT_HOLD_MINUTES * 60 * 1000);
 
   const updatedBooking = await Booking.findOneAndUpdate(
     {
@@ -105,7 +106,7 @@ export const acceptBooking = async (barberUserId, bookingId) => {
     bookingId: updatedBooking._id,
     status: "PENDING_CUSTOMER",
     holdExpiresAt: newHoldExpiresAt,
-    message: "Booking accepted. Customer has 3 minutes to pay the deposit.",
+    message: `Booking accepted. Customer has ${PAYMENT_HOLD_MINUTES} minutes to pay the deposit.`,
   };
 };
 

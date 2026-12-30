@@ -73,7 +73,7 @@ const makeBooking = (statusName, minutesFromNow = 120, extra = {}) =>
 const awaitingPayment = (extra = {}) =>
   makeBooking("PENDING_CUSTOMER", 120, {
     appointmentCode: null,
-    holdExpiresAt: new Date(Date.now() + 3 * 60 * 1000),
+    holdExpiresAt: new Date(Date.now() + 5 * 60 * 1000),
     ...extra,
   });
 

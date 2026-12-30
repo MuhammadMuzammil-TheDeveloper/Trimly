@@ -18,6 +18,7 @@ import {
   GetTodayBreaks,
   CancelBreak,
   GetMyStatistics,
+  GetPendingBookingRequests,
 } from "../controller/barberController.js";
 
 import authenticate from "../middleware/Auth.js";
@@ -59,6 +60,7 @@ router.post("/schedule/send-request", validateBody(createScheduleRequestSchema),
 router.get("/schedule/my-requests", GetScheduleRequests);
 
 // Availability
+router.get("/booking-requests", GetPendingBookingRequests);
 router.get(
   "/booking-requests/:bookingId",
   getBarberBookingRequestDetails

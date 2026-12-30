@@ -15,6 +15,9 @@ export const GAP_SNAP_THRESHOLD_MINUTES = 10;
 // A booking may start before closing time and run past it, by at most this much.
 export const MAX_CLOSING_OVERSHOOT_MINUTES = 60;
 
+// How long the customer has to pay the deposit once the barber accepts.
+export const PAYMENT_HOLD_MINUTES = 5;
+
 // Statuses that always block a slot.
 export const BLOCKING_STATUSES = [
   "CONFIRMED",

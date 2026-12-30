@@ -112,7 +112,7 @@ URL: http://localhost:5000/api/bookings/<BOOKING_ID>/accept
 
 Headers: Authorization: Bearer <BARBER_TOKEN>
 
-Expected Output: 200 OK, Status ACCEPTED, aur naya holdExpiresAt (3 mins baad ka).
+Expected Output: 200 OK, Status ACCEPTED, aur naya holdExpiresAt (5 mins baad ka).
 
 8. Reject Booking (Barber)
 
@@ -195,7 +195,7 @@ DB Status: PENDING_CUSTOMER_RESCHEDULE. Timer: 5 mins.
 
 Customer PATCH /api/bookings/:id/respond-reschedule (action: ACCEPT) hit kare.
 
-DB Status: PENDING_CUSTOMER. Timer: 3 mins. Time update ho jaye.
+DB Status: PENDING_CUSTOMER. Timer: 5 mins. Time update ho jaye.
 
 
 

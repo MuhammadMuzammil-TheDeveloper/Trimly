@@ -19,7 +19,7 @@ const statuses = [
   {
     name: "PENDING_CUSTOMER",
     type: "BOOKING",
-    description: "Barber accepted, waiting for customer payment (3 min)",
+    description: "Barber accepted, waiting for customer payment (5 min)",
   },
   {
     name: "PENDING_CUSTOMER_RESCHEDULE",

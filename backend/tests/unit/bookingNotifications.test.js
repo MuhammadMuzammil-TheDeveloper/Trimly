@@ -99,7 +99,7 @@ describe("booking event notifications", () => {
     await acceptBooking(barberId, booking._id);
 
     const [note] = await noticesOf(customerId, "BOOKING_ACCEPTED");
-    expect(note.message).toMatch(/pay the deposit of PKR 240 within 3 minutes/);
+    expect(note.message).toMatch(/pay the deposit of PKR 240 within 5 minutes/);
     expect(note.data.depositAmount).toBe(240);
     expect(new Date(note.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
     expect(note.data.bookingId).toBe(String(booking._id));

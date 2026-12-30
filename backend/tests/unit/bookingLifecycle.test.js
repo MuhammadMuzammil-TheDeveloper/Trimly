@@ -241,13 +241,13 @@ describe("requests that do not go through", () => {
     expect(await statusOf(next._id)).toBe("CONFIRMED");
   });
 
-  it("expires an accepted request that is not paid in 3 minutes and moves the queue", async () => {
+  it("expires an accepted request that is not paid in 5 minutes and moves the queue", async () => {
     const [first, second] = [await newCustomer(), await newCustomer()];
     const { bookingId } = await book(first, "14:00");
     await book(second, "14:00");
     await acceptBooking(barber.userId, bookingId);
 
-    later(4);
+    later(6);
     await runQueueCycle();
 
     expect(await statusOf(bookingId)).toBe("EXPIRED");

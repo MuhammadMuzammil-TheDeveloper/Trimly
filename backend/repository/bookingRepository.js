@@ -512,6 +512,23 @@ export const findBookingNotificationById = async (bookingId) => {
     .lean();
 };
 
+// Requests this barber has not answered and that are still inside their hold.
+export const findPendingRequestsForBarber = async (barberUserId, now) => {
+  const pending = await Status.findOne({ type: "BOOKING", name: "PENDING_BARBER" }).select("_id");
+  if (!pending) return [];
+  return Booking.find({
+    barberId: barberUserId,
+    statusId: pending._id,
+    holdExpiresAt: { $gt: now },
+    deletedAt: null,
+  })
+    .populate("customerId", "name profilePhoto")
+    .populate("branchId", "name")
+    .sort({ holdExpiresAt: 1 })
+    .limit(20)
+    .lean();
+};
+
 export const findActiveBookingsForDay = async (barberUserId, dateString) => {
   const dateStart = new Date(`${dateString}T00:00:00.000Z`);
   const dateEnd = new Date(dateStart.getTime() + 24 * 60 * 60 * 1000);

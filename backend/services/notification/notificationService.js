@@ -1,4 +1,5 @@
 
+import { PAYMENT_HOLD_MINUTES } from "../../config/bookingRules.js";
 import mongoose from "mongoose";
 import Notification from "../../model/notificationModel.js";
 import Booking from "../../model/bookingModel.js";
@@ -370,39 +371,50 @@ export const notifyQueueExpired = async (entry, reason) =>
     await queueData(entry),
   );
 
+// What the barber's app needs to show one request, live or read again later.
+const bookingRequestPayload = (booking, customerId, details) => {
+  const serviceMinutes = booking.services.reduce(
+    (sum, s) => sum + s.durationMinutes,
+    0,
+  );
+  return {
+    bookingId: String(booking._id),
+    customer: {
+      id: String(customerId),
+      name: details?.customerId?.name || "Customer",
+      profilePhoto: details?.customerId?.profilePhoto || null,
+    },
+    branch: { name: details?.branchId?.name || "" },
+    services: booking.services,
+    date: bookingDay(booking),
+    startTime: booking.startTime,
+    endTime: booking.endTime,
+    totalDuration: serviceMinutes,
+    blockedDuration: serviceMinutes + booking.bufferMinutes,
+    bufferMinutes: booking.bufferMinutes,
+    totalAmount: booking.totalAmount,
+    depositAmount: booking.depositAmount,
+    holdExpiresAt: booking.holdExpiresAt,
+    exceedsWorkingHours: booking.exceedsWorkingHours,
+    status: "PENDING_BARBER",
+  };
+};
+
+// Requests still waiting for this barber, so none is lost while the app was closed or offline.
+export const getPendingBookingRequests = async (barberUserId) => {
+  const rows = await bookingRepository.findPendingRequestsForBarber(barberUserId, new Date());
+  return rows.map((row) => bookingRequestPayload(row, row.customerId?._id, row));
+};
+
 // Live "new request" card on the barber's screen.
 export const emitNewBookingRequest = async (booking) => {
   try {
     const details = await bookingRepository.findBookingNotificationById(
       booking._id,
     );
-    const serviceMinutes = booking.services.reduce(
-      (sum, s) => sum + s.durationMinutes,
-      0,
-    );
     getIO()
       .to(`barber:${String(booking.barberId)}`)
-      .emit("booking:new-request", {
-        bookingId: String(booking._id),
-        customer: {
-          id: String(booking.customerId),
-          name: details?.customerId?.name || "Customer",
-          profilePhoto: details?.customerId?.profilePhoto || null,
-        },
-        branch: { name: details?.branchId?.name || "" },
-        services: booking.services,
-        date: bookingDay(booking),
-        startTime: booking.startTime,
-        endTime: booking.endTime,
-        totalDuration: serviceMinutes,
-        blockedDuration: serviceMinutes + booking.bufferMinutes,
-        bufferMinutes: booking.bufferMinutes,
-        totalAmount: booking.totalAmount,
-        depositAmount: booking.depositAmount,
-        holdExpiresAt: booking.holdExpiresAt,
-        exceedsWorkingHours: booking.exceedsWorkingHours,
-        status: "PENDING_BARBER",
-      });
+      .emit("booking:new-request", bookingRequestPayload(booking, booking.customerId, details));
   } catch (error) {
     console.error("Booking notification error:", error.message);
   }
@@ -809,7 +821,7 @@ export const notifyBookingAccepted = (booking) =>
     booking._id,
     "BOOKING_ACCEPTED",
     "Booking accepted",
-    `Your request for ${bookingDay(booking)} at ${booking.startTime} was accepted. Please pay the deposit of PKR ${booking.depositAmount} within 3 minutes.`,
+    `Your request for ${bookingDay(booking)} at ${booking.startTime} was accepted. Please pay the deposit of PKR ${booking.depositAmount} within ${PAYMENT_HOLD_MINUTES} minutes.`,
     {
       ...bookingData(booking),
       depositAmount: booking.depositAmount,

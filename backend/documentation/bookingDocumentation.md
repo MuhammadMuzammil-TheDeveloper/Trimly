@@ -22,7 +22,7 @@ This document describes how booking works in the Trimly backend: the lifecycle, 
 | Time zone | `Asia/Karachi` (UTC+5). Dates are stored as UTC midnight (`YYYY-MM-DDT00:00:00.000Z`). Times are `HH:MM` strings. |
 | Deposit | 30% of the total price, rounded to 2 decimals (`calculateDeposit` in `config/bookingRules.js`). |
 | Barber accept timer | 2 minutes (`PENDING_BARBER`). |
-| Customer payment timer | 3 minutes (`PENDING_CUSTOMER`). |
+| Customer payment timer | 5 minutes (`PENDING_CUSTOMER`). |
 | Cleanup buffer | 15 minutes added after every booking. |
 | Booking `endTime` | `startTime + sum(service durations) + 15 min buffer`. The stored `endTime` therefore **includes** the buffer. |
 | Multiple services | A booking accepts one or more `serviceIds`. Durations and prices are summed. A snapshot (name, price, duration) is stored on the booking. |
@@ -35,7 +35,7 @@ This document describes how booking works in the Trimly backend: the lifecycle, 
 | Status | Meaning | Blocks the barber's slot? |
 | --- | --- | --- |
 | `PENDING_BARBER` | Waiting for the barber to accept (2 min hold). | Yes, while `holdExpiresAt` is in the future. |
-| `PENDING_CUSTOMER` | Barber accepted, waiting for the deposit (3 min hold). | Yes, while `holdExpiresAt` is in the future. |
+| `PENDING_CUSTOMER` | Barber accepted, waiting for the deposit (5 min hold). | Yes, while `holdExpiresAt` is in the future. |
 | `PENDING_BARBER_APPROVAL` | Off-peak booking, paid, waiting for the barber. | Yes. |
 | `PENDING_CUSTOMER_RESCHEDULE` | Barber proposed a new time, waiting for the customer. | Yes. |
 | `CONFIRMED` | Deposit paid, appointment code issued. | Yes. |
@@ -57,12 +57,12 @@ Customer picks services, date, slot
 POST /api/bookings                       -> status PENDING_BARBER (2 min hold)
         |  socket "booking:new-request" is sent to the barber
         |
-Barber:  PATCH /:id/accept   -> PENDING_CUSTOMER (3 min hold)
+Barber:  PATCH /:id/accept   -> PENDING_CUSTOMER (5 min hold)
          PATCH /:id/reject   -> REJECTED (slot released)
          (no answer in 2 min) -> EXPIRED by cron
         |
 Customer: PATCH /:id/pay      -> CONFIRMED + appointment code + deposit payment record + notifications
-          (no payment in 3 min) -> EXPIRED by cron
+          (no payment in 5 min) -> EXPIRED by cron
         |
 Barber:  PATCH /:id/start     -> IN_PROGRESS   (customerPresent = true, and the appointment time has arrived)
          PATCH /:id/complete  -> COMPLETED     (barber confirms customerPaid for the rest; loyalty only when paid: +1 point per 100 PKR, +20 on every 5th visit; once per booking)
@@ -250,7 +250,7 @@ C1 requests 09:00            -> PENDING_BARBER, slot "in progress", barber has 2
 C2 picks the same time       -> "already in progress, join queue" -> queue #1
 Barber rejects / no answer   -> C1 notified; C2 becomes a request at once (new 2 minutes)
                                 barber: new request; C2: "moved from the queue to barber approval"
-Barber accepts               -> C1 has 3 minutes to pay; the queue keeps waiting
+Barber accepts               -> C1 has 5 minutes to pay; the queue keeps waiting
 C1 pays                      -> queue closed: "slot already booked, select another slot or barber"
 C1 does not pay              -> slot released, next in queue goes to the barber
 ```
@@ -360,7 +360,7 @@ Who can end a paid booking, and what happens to the deposit:
 | Barber rejects an off-peak booking | Refunded |
 | Barber does not answer an off-peak booking by 1 hour before the start (cron) | Refunded |
 | Customer rejects a barber's reschedule | Refunded |
-| Customer does not pay within 3 minutes of the barber accepting | Nothing was paid; the request ends and the next in the queue moves up |
+| Customer does not pay within 5 minutes of the barber accepting | Nothing was paid; the request ends and the next in the queue moves up |
 | Barber after payment | Cannot cancel or reject, only reschedule (section 6) |
 
 The customer cannot reschedule. They talk to the barber in the chat; the barber reschedules, or the customer cancels (losing the deposit) and books again.
@@ -390,7 +390,7 @@ Not covered by this phase: reasons for barber and owner actions in the notificat
 
 ### 7A.1 Paying the deposit (`PATCH /api/bookings/:bookingId/pay`)
 
-- Only for a booking waiting for payment (`PENDING_CUSTOMER`) inside its 3-minute hold. The body is optional: `{ "paymentMethod": "JAZZCASH" | "EASYPAISA" }` (default `JAZZCASH`). The current app sends nothing, which still works.
+- Only for a booking waiting for payment (`PENDING_CUSTOMER`) inside its 5-minute hold. The body is optional: `{ "paymentMethod": "JAZZCASH" | "EASYPAISA" }` (default `JAZZCASH`). The current app sends nothing, which still works.
 - One step confirms the booking (`CONFIRMED`, appointment code) **and writes the deposit payment**: a `Payment` with `kind: "DEPOSIT"`, status `SUCCESS`, gateway, `transactionId` (`MOCK-...`) and the deposit amount. The gateway is a stand-in (`paymentGatewayService.js`); the real JazzCash / Easypaisa sandbox (FYP-2) only has to replace that file.
 - If the payment record cannot be saved the booking goes back to `PENDING_CUSTOMER` with its old timer, so the customer can try again.
 - **Safe to repeat:** asking again for a booking that is already `CONFIRMED` returns success with the same appointment code, `alreadyPaid: true` and no second payment, so a double tap or a retry after a lost response does no harm.
@@ -506,7 +506,7 @@ Each is saved, sent live (`new_notification`) and pushed (Expo). They are sent o
 
 | Type | To | When | Useful `data` |
 | --- | --- | --- | --- |
-| `BOOKING_ACCEPTED` | Customer | The barber accepted a timer-flow request: "pay the deposit of PKR X within 3 minutes". | `depositAmount`, `expiresAt` (the payment deadline) |
+| `BOOKING_ACCEPTED` | Customer | The barber accepted a timer-flow request: "pay the deposit of PKR X within 5 minutes". | `depositAmount`, `expiresAt` (the payment deadline) |
 | `BOOKING_REQUEST` | Barber | A new timer-flow request. Before phase 10 only the live card was sent, so a barber with the app in the background heard nothing during the 2-minute window. | `bookingId`, `startTime` |
 | `BOOKING_CANCELLED` | Barber | The customer cancelled: reason and "slot is free again". | `reason` (without the internal `LATE_CANCEL:` prefix), `isLateCancel` |
 | `BOOKING_NO_SHOW` | Customer | The barber marked a no-show: the deposit is not refunded. | `depositForfeited` |
@@ -610,7 +610,7 @@ Base paths: `/api/bookings` (bookings) and `/api/customer` (availability and dis
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/barber/booking-requests/:bookingId` | Request details. |
-| `PATCH` | `/api/bookings/:bookingId/accept` | Accept (starts the 3-minute payment hold). |
+| `PATCH` | `/api/bookings/:bookingId/accept` | Accept (starts the 5-minute payment hold). |
 | `PATCH` | `/api/bookings/:bookingId/reject` | Reject with a reason (min. 3 characters). |
 | `PATCH` | `/api/bookings/:bookingId/off-peak-respond` | Off-peak accept or reject (same as accept and reject). |
 | `PATCH` | `/api/bookings/:bookingId/barber-reschedule` | Propose a new time (`newStartTime`, optional `newDate`, required `reason`). |
@@ -902,13 +902,13 @@ The backend booking module is finished (phases 1 to 12). Sections 13.1 to 13.3 h
 | 39 | While the barber's new time is waiting, try to cancel. | Refused with `RESCHEDULE_PENDING`; the screen shows Accept / Reject only. | `PATCH /api/bookings/:bookingId/cancel`<br>`GET /api/bookings/:bookingId/cancellation-eligibility` |
 | 40 | After a cancel, open the booking's refund info. | "Deposit not refunded" for a customer cancel; the refund amount for a rejected reschedule or off-peak rejection. | `GET /api/bookings/:bookingId/refund-status`<br>`GET /api/bookings/:bookingId/cancellation-details` |
 | 41 | Pay the deposit, then tap Pay again quickly. | One payment; the second answer says the deposit is already paid, same appointment code. | `PATCH /api/bookings/:bookingId/pay` |
-| 42 | Pay after the 3-minute timer. | Refused with `TIMER_EXPIRED`; the booking is expired. | `PATCH /api/bookings/:bookingId/pay` |
+| 42 | Pay after the 5-minute timer. | Refused with `TIMER_EXPIRED`; the booking is expired. | `PATCH /api/bookings/:bookingId/pay` |
 | 43 | As the barber, try to start a confirmed appointment before its time. | Refused with `TOO_EARLY_TO_START`; start works once the time has come. | `PATCH /api/bookings/:bookingId/start` |
 | 44 | Start it and open the in-progress screen. | It shows the remaining amount (total minus deposit). | `PATCH /api/bookings/:bookingId/start` |
 | 45 | Complete it and answer "Yes, the customer paid". | Completed; the customer earns loyalty points. | `PATCH /api/bookings/:bookingId/complete`<br>`GET /api/customer/me/loyalty` |
 | 46 | Complete another and answer "No". | Completed with the unpaid amount shown; no points. | `PATCH /api/bookings/:bookingId/complete` |
 | 47 | Mark a no-show before 10 minutes past the start, then after. | Refused with the time, then allowed; the customer loses the deposit. | `PATCH /api/bookings/:bookingId/no-show` |
-| 48 | Barber accepts a request while the customer's app is in the background. | The customer gets a push "pay the deposit within 3 minutes". Tapping it opens the payment screen. | `PATCH /api/bookings/:bookingId/accept`<br>`GET /api/notifications` |
+| 48 | Barber accepts a request while the customer's app is in the background. | The customer gets a push "pay the deposit within 5 minutes". Tapping it opens the payment screen. | `PATCH /api/bookings/:bookingId/accept`<br>`GET /api/notifications` |
 | 49 | A customer requests a slot while the barber's app is in the background. | The barber gets a push within seconds (2-minute window). | `POST /api/bookings` |
 | 50 | The customer cancels a confirmed booking. | The barber gets "Booking cancelled" with the reason, and the bookings list refreshes. | `PATCH /api/bookings/:bookingId/cancel` |
 | 51 | The barber marks a no-show; then completes another visit (paid, then unpaid). | The customer gets the no-show notice, then the "points earned" or "PKR X still unpaid" notice. | `PATCH /api/bookings/:bookingId/no-show`<br>`PATCH /api/bookings/:bookingId/complete` |
