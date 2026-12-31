@@ -25,6 +25,9 @@ function Section({ title, icon: Icon, children, className = "" }) {
   );
 }
 
+// "storefrontPhoto" -> "storefront photo"
+const fieldLabel = (name) => name.replace(/([A-Z])/g, " $1").toLowerCase();
+
 const Field = ({ label, value, mono }) => (
   <div>
     <dt className="text-xs font-medium uppercase tracking-wide text-ink-400">{label}</dt>
@@ -115,7 +118,7 @@ export default function SalonApplicationDetailsPage() {
       {isPending && a.missingFields.length > 0 && (
         <div className="flex items-start gap-3 rounded-2xl border border-gold-200 bg-gold-50 p-4 text-sm text-gold-900">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0" />
-          <p>Some details are missing: {a.missingFields.join(", ")}. Consider rejecting with a clear reason.</p>
+          <p>Some details are missing: {a.missingFields.map(fieldLabel).join(", ")}. Consider rejecting with a clear reason.</p>
         </div>
       )}
 

@@ -77,7 +77,7 @@ export default function SalonApplicationsPage() {
       </div>
 
       <div className="rounded-2xl border border-sand bg-white shadow-sm">
-        <div className="flex flex-col gap-4 border-b border-sand/70 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-4 border-b border-sand/70 p-4 sm:p-5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex gap-1 overflow-x-auto rounded-xl bg-cream p-1" role="tablist">
             {TABS.map((t) => {
               const active = t.value === status;
@@ -95,7 +95,7 @@ export default function SalonApplicationsPage() {
               );
             })}
           </div>
-          <div className="relative w-full lg:max-w-sm">
+          <div className="relative w-full xl:max-w-sm">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
             <input value={searchInput} onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search salon, area, owner, phone or CNIC"

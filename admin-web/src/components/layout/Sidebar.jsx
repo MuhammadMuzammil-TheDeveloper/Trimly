@@ -17,8 +17,8 @@ export default function Sidebar({ open, onClose, onLogout, loggingOut }) {
       />
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-ink-900 text-ink-100 transition-transform duration-200 lg:transtone-x-0 ${
-          open ? "transtone-x-0" : "-transtone-x-full"
+        className={`fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-ink-900 text-ink-100 transition-transform duration-200 lg:translate-x-0 ${
+          open ? "translate-x-0" : "-translate-x-full"
         }`}
         aria-label="Main navigation"
       >
