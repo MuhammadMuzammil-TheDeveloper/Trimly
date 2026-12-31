@@ -22,7 +22,12 @@ export const getSalons = async (query = {}) => {
   const salons =
     await branchRepository.findAllActiveBranches(filters);
 
-  return salons;
+  // Without page or limit the whole list is returned, as the app expects.
+  if (query.page === undefined && query.limit === undefined) return salons;
+
+  const limit = Math.min(Math.max(parseInt(query.limit, 10) || 20, 1), 100);
+  const page = Math.max(parseInt(query.page, 10) || 1, 1);
+  return salons.slice((page - 1) * limit, page * limit);
 };
 
 export const searchSalons = async (searchText) => {

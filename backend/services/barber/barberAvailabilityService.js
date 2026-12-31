@@ -1,6 +1,8 @@
 // backend/services/barber/barberAvailabilityService.js
 import * as barberProfileRepository from "../../repository/barberProfileRepository.js";
 import * as barberLeaveRepository from "../../repository/barberLeaveRepository.js";
+import * as bookingRepository from "../../repository/bookingRepository.js";
+import { isBlockingStatus } from "../../config/bookingRules.js";
 
 const toMinutes = (time) => {
   const [hours, minutes] = time.split(":").map(Number);
@@ -40,6 +42,29 @@ export const addTemporaryLeave = async (userId, leaveData) => {
     )
   ) {
     throw new Error("LEAVE_OVERLAP");
+  }
+
+  // A leave cannot cover a booking the barber still has to serve, including a
+  // new time the barber proposed and the customer has not answered yet.
+  const dateStart = day;
+  const dateEnd = new Date(day.getTime() + 24 * 60 * 60 * 1000);
+  const [bookings, rescheduleHolds] = await Promise.all([
+    bookingRepository.findBookingsForDate(userId, dateStart, dateEnd),
+    bookingRepository.findRescheduleHoldsOnDate({
+      barberUserId: userId,
+      dateStart,
+      dateEnd,
+    }),
+  ]);
+  const hasBooking = [...bookings, ...rescheduleHolds].some(
+    (booking) =>
+      booking.statusId?.name !== "COMPLETED" &&
+      isBlockingStatus(booking.statusId?.name, booking.holdExpiresAt) &&
+      toMinutes(booking.startTime) < toMinutes(endTime) &&
+      toMinutes(booking.endTime) > toMinutes(startTime),
+  );
+  if (hasBooking) {
+    throw new Error("LEAVE_HAS_BOOKINGS");
   }
 
   const leavePayload = {

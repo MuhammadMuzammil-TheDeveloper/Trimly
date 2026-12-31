@@ -1,3 +1,4 @@
+import { escapeRegex } from "../utils/escapeRegex.js";
 import Service from "../model/serviceModel.js";
 import Category from "../model/categoryModel.js";
 import mongoose from "mongoose";
@@ -165,7 +166,7 @@ export const findServicesByBranchPaginated = async (branchId, options = {}) => {
   };
 
   if (search) {
-    filter.name = { $regex: search, $options: "i" };
+    filter.name = { $regex: escapeRegex(search), $options: "i" };
   }
   if (categoryId) {
     filter.categoryId = categoryId;
@@ -200,7 +201,7 @@ export const createServiceRecord = async (data) => {
 export const findServiceByName = async (branchId, name) => {
   return await Service.findOne({
     branchId,
-    name: { $regex: `^${name}$`, $options: "i" }, // case-insensitive exact match
+    name: { $regex: `^${escapeRegex(name)}$`, $options: "i" }, // case-insensitive exact match
     deletedAt: null,
   });
 };

@@ -21,6 +21,7 @@ import {
 import { withLock } from "../../utils/keyedLock.js";
 import { priceServicesForSlot } from "./servicePricingService.js";
 import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
+import { loadSalonHours, salonRefusal } from "./salonHoursService.js";
 
 // Timers and queue entries older than this are closed without telling anyone,
 // so starting the job does not flood users about old records.
@@ -140,6 +141,10 @@ const handleEntry = async (entry) => {
 
   const start = toMinutes(entry.startTime);
   const serviceEnd = toMinutes(entry.endTime) - BUFFER_MINUTES;
+  const salon = await loadSalonHours(entry.branchId);
+  if (salonRefusal(salon, date, start, serviceEnd)) {
+    return drop(entry, "The salon is closed at that time. Please book another slot.");
+  }
   const { flow, leaves } = await getBookingFlow(barber);
   if (overlapsLeave(leaveWindowsOn(leaves, date), start, serviceEnd)) {
     return drop(entry, unavailable);

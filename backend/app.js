@@ -1,9 +1,11 @@
 
 import "./config/env.js";
 import express from "express";
+import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import cors from "cors";
 import helmet from "helmet";
 import http from "http";
+import mongoose from "mongoose";
 
 import connectDB from "./config/db.js";
 import { initializeSocket } from "./config/socket.js";
@@ -25,12 +27,27 @@ import {
   startInAppNotificationJob,
 } from "./jobs/inAppNotificationJob.js";
 import { startCronJobs } from "./utils/cronJob.js";
+import { startWhatsAppReminderJob } from "./jobs/whatsappReminderJob.js";
+
+const missing = ["MONGO_URI", "JWT_ACCESS_SECRET"].filter(
+  (name) => !process.env[name],
+);
+if (missing.length > 0) {
+  console.error(`Missing required settings: ${missing.join(", ")}`);
+  process.exit(1);
+}
 
 const app = express();
 const httpServer = http.createServer(app);
 
 app.use(helmet());
-app.use(cors());
+// CORS_ORIGINS="https://admin.example.com,http://localhost:5173" limits which
+// websites may call the API. The mobile app sends no Origin, so it is unaffected.
+const allowedOrigins = (process.env.CORS_ORIGINS || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors(allowedOrigins.length > 0 ? { origin: allowedOrigins } : undefined));
 
 // WhatsApp webhook before JSON middleware.
 app.use("/api/webhooks/whatsapp", whatsappWebhookRoute);
@@ -53,11 +70,20 @@ app.use("/api/admin", adminRoute);
 app.use("/auth", authRoutes);
 
 app.get("/api/v1/health", (req, res) => {
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      success: false,
+      error: { code: "DATABASE_UNAVAILABLE", message: "Database is not connected" },
+    });
+  }
   res.status(200).json({
     success: true,
     message: "Trimly API is live and running!",
   });
 });
+
+app.use(notFound);
+app.use(errorHandler);
 
 const PORT = process.env.PORT || 5000;
 
@@ -67,6 +93,7 @@ connectDB()
 
     startInAppNotificationJob();
     startCronJobs();
+    startWhatsAppReminderJob();
 
     httpServer.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);

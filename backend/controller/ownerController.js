@@ -108,6 +108,18 @@ export const GetBarberSchedule = async (req, res) => {
         success: false,
         message: "Barber does not belong to your salon",
       });
+    if (error.message === "NOT_FOUND")
+      return res.status(404).json({
+        success: false,
+        message: "Barber not found",
+        error: { code: "BARBER_NOT_FOUND", message: "Barber not found" },
+      });
+    if (error.message === "BRANCH_NOT_APPROVED")
+      return res.status(403).json({
+        success: false,
+        message: "Your salon is not approved yet",
+        error: { code: "BRANCH_NOT_APPROVED", message: "Your salon is not approved yet" },
+      });
     return res
       .status(500)
       .json({ success: false, message: "Internal server error" });

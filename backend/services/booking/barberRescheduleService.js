@@ -7,6 +7,11 @@ import * as refundRepository from "../../repository/refundRepository.js";
 import * as notifications from "../notification/notificationService.js";
 import { leaveWindowsOn, overlapsLeave } from "./bookingFlowService.js";
 import {
+  isDateTooFar,
+  loadSalonHours,
+  salonRefusal,
+} from "./salonHoursService.js";
+import {
   advanceQueue,
   barberLockKey,
   closeQueueForBooking,
@@ -92,6 +97,9 @@ const validateNewSlot = async ({
   if (startsAt(date, startTime).getTime() - Date.now() < leadMinutes * 60000) {
     throw slotError("NEW_TIME_TOO_SOON");
   }
+  if (isDateTooFar(date)) {
+    throw slotError("DATE_TOO_FAR");
+  }
 
   const length = toMinutes(booking.endTime) - toMinutes(booking.startTime);
   const buffer = booking.bufferMinutes ?? BUFFER_MINUTES;
@@ -131,6 +139,14 @@ const validateNewSlot = async ({
   ) {
     throw slotError("OUTSIDE_WORKING_HOURS");
   }
+
+  const salonProblem = salonRefusal(
+    await loadSalonHours(booking.branchId),
+    date,
+    start,
+    serviceEnd,
+  );
+  if (salonProblem) throw slotError(salonProblem);
 
   // The weekly scheduled break (schedule.breakStart / breakEnd) is deliberately
   // not checked: it is on hold pending a team decision.

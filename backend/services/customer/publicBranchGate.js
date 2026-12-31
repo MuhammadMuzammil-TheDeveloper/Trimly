@@ -1,4 +1,5 @@
 import * as branchRepository from "../../repository/branchRepository.js";
+import * as userRepository from "../../repository/userRepository.js";
 
 // Customers can only reach APPROVED, non-deleted salons. An unapproved salon
 // looks exactly like one that does not exist, so its existence is not leaked.
@@ -19,5 +20,8 @@ export const assertBranchIsPublic = async (
 export const isBarberBranchPublic = async (barber) => {
   const branchId = barber?.currentBranchId?._id ?? barber?.currentBranchId;
   if (!branchId) return false;
+  // A barber whose account was deleted takes no more bookings.
+  const userId = barber.userId?._id ?? barber.userId;
+  if (await userRepository.isDeletedUser(userId)) return false;
   return branchRepository.isBranchApprovedById(branchId);
 };

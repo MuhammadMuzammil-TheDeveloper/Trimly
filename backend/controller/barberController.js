@@ -60,6 +60,15 @@ export const AddLeave = async (req, res) => {
               : "Leave date is not a valid date",
         },
       });
+    if (error.message === "LEAVE_HAS_BOOKINGS")
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: error.message,
+          message:
+            "You have a booking in this time. Ask your salon owner to give it to another barber or cancel it first",
+        },
+      });
     if (error.message === "LEAVE_OVERLAP")
       return res.status(409).json({
         success: false,

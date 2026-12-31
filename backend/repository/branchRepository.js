@@ -1,3 +1,4 @@
+import { escapeRegex } from "../utils/escapeRegex.js";
 import Branch from "../model/branchModel.js";
 import mongoose from "mongoose";
 import { approvedBranchFilter } from "../config/branchVisibility.js";
@@ -18,14 +19,14 @@ export const findAllActiveBranches = async (filters = {}) => {
 
   if (filters.city) {
     query.city = {
-      $regex: filters.city,
+      $regex: escapeRegex(filters.city),
       $options: "i",
     };
   }
 
   if (filters.area) {
     query.area = {
-      $regex: filters.area,
+      $regex: escapeRegex(filters.area),
       $options: "i",
     };
   }
@@ -61,6 +62,12 @@ export const findApprovedBranchById = async (branchId) => {
   );
 };
 
+// What the booking rules need to know about a salon.
+export const findBranchHours = async (branchId) => {
+  if (!mongoose.Types.ObjectId.isValid(branchId)) return null;
+  return await Branch.findById(branchId).select("openingHours isOpen").lean();
+};
+
 // ObjectIds of every approved salon, for queries that span all salons.
 export const findAllApprovedBranchObjectIds = async () =>
   Branch.distinct("_id", publicBranchQuery());
@@ -87,25 +94,25 @@ export const searchBranches = async (searchText) => {
     $or: [
       {
         name: {
-          $regex: searchText,
+          $regex: escapeRegex(searchText),
           $options: "i",
         },
       },
       {
         area: {
-          $regex: searchText,
+          $regex: escapeRegex(searchText),
           $options: "i",
         },
       },
       {
         city: {
-          $regex: searchText,
+          $regex: escapeRegex(searchText),
           $options: "i",
         },
       },
       {
         address: {
-          $regex: searchText,
+          $regex: escapeRegex(searchText),
           $options: "i",
         },
       },
@@ -121,7 +128,7 @@ export const searchBranches = async (searchText) => {
 export const findBranchesByArea = async (area) => {
   return await Branch.find(publicBranchQuery({
     area: {
-      $regex: area,
+      $regex: escapeRegex(area),
       $options: "i",
     },
   }))

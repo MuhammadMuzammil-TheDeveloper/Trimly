@@ -10,6 +10,10 @@ export const findByIdWithPassword = async (userId) => {
   );
 };
 
+export const isDeletedUser = async (userId) => {
+  return !!(await User.exists({ _id: userId, deletedAt: { $ne: null } }));
+};
+
 export const isActiveUser = async (userId) => {
   return !!(await User.exists({ _id: userId, deletedAt: null }));
 };

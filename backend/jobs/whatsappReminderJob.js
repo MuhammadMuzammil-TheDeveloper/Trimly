@@ -4,6 +4,12 @@ import { runWhatsAppReminderCycle } from "../services/whatsapp/whatsappReminderS
 let isRunning = false;
 
 export const startWhatsAppReminderJob = () => {
+  // These are real messages to real phone numbers, so sending is opt-in.
+  if (process.env.WHATSAPP_REMINDERS_ENABLED !== "true") {
+    console.log("WhatsApp reminders are off (set WHATSAPP_REMINDERS_ENABLED=true to send them)");
+    return;
+  }
+
   const execute = async () => {
     if (isRunning) return;
 

@@ -1,5 +1,6 @@
 import * as barberScheduleRepository from "../../repository/barberScheduleRepository.js";
 import * as barberLeaveRepository from "../../repository/barberLeaveRepository.js";
+import { isSalonClosedOn, loadSalonHours } from "./salonHoursService.js";
 
 // Decides how a booking made right now is handled, from the barber's situation:
 // TIMER    the barber is on duty and can answer within minutes.
@@ -80,6 +81,7 @@ const hasFreeTime = (windows, from, to) => {
 export const getBookingFlow = async (barber) => {
   const now = getKarachiNow();
   const leaves = await barberLeaveRepository.findLeavesByProfileId(barber._id);
+  const salon = await loadSalonHours(barber.currentBranchId);
 
   for (let offset = 0; offset < SEARCH_DAYS; offset += 1) {
     const date = addDays(now.date, offset);
@@ -90,7 +92,10 @@ export const getBookingFlow = async (barber) => {
     const works =
       schedule &&
       schedule.isWorkingDay !== false &&
-      !isOwnerUnavailable(barber, date);
+      !isOwnerUnavailable(barber, date) &&
+      // A salon that is switched off is refused elsewhere; only its closed
+      // weekdays move the next duty day.
+      !(salon?.isOpen !== false && isSalonClosedOn(salon, date));
 
     if (offset === 0 && works) {
       const onDutyNow =

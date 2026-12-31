@@ -1,3 +1,4 @@
+import { escapeRegex } from "../utils/escapeRegex.js";
 import BarberProfile from "../model/barberProfileModel.js";
 import mongoose from "mongoose";
 
@@ -200,9 +201,9 @@ export const findBarbersByBranchIdPaginated = async (
     const users = await User.find({
       deletedAt: null,
       $or: [
-        { name: { $regex: search, $options: "i" } },
-        { phone: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { phone: { $regex: escapeRegex(search), $options: "i" } },
+        { email: { $regex: escapeRegex(search), $options: "i" } },
       ],
     })
       .select("_id")

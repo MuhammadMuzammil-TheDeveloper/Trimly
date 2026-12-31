@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import {
   submitReview,
   getCustomerReviewList,
@@ -19,6 +20,9 @@ const httpError = (message, statusCode) => {
 
 export const getBarberReviews = async (barberProfileId, query = {}) => {
   try {
+    if (!mongoose.isValidObjectId(barberProfileId)) {
+      throw new Error("INVALID_BARBER_PROFILE_ID");
+    }
     const barber = await barberProfileRepository.findBarberProfile(barberProfileId);
     if (barber?.currentBranchId && !(await isBarberBranchPublic(barber))) {
       throw new Error("BARBER_NOT_FOUND");

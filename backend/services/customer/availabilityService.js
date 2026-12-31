@@ -6,6 +6,12 @@ import * as barberScheduleRepository from "../../repository/barberScheduleReposi
 import * as bookingRepository from "../../repository/bookingRepository.js";
 import * as barberBreakRepository from "../../repository/barberBreakRepository.js";
 import {
+  isDateTooFar,
+  isSalonClosedOn,
+  loadSalonHours,
+  salonRefusal,
+} from "../booking/salonHoursService.js";
+import {
   getBookingFlow,
   leaveWindowsOn,
   overlapsLeave,
@@ -171,6 +177,7 @@ export const loadAvailabilityContext = async (barberId, serviceIds) => {
     flow,
     offPeakDate,
     leaves,
+    salon: await loadSalonHours(branchId),
   };
 };
 
@@ -186,6 +193,7 @@ export const computeDayAvailability = async (context, date) => {
     flow,
     offPeakDate,
     leaves,
+    salon,
   } = context;
 
   const selectedDate = new Date(`${date}T00:00:00.000Z`);
@@ -223,6 +231,21 @@ export const computeDayAvailability = async (context, date) => {
           barber.unavailabilityReason || "Barber is unavailable on this date",
       };
     }
+  }
+
+  const tooFar = isDateTooFar(date);
+  if (tooFar || isSalonClosedOn(salon, date)) {
+    return {
+      barberId,
+      branchId,
+      date,
+      isAvailable: false,
+      totalAvailableSlots: 0,
+      availableSlots: [],
+      message: tooFar
+        ? "This date is too far ahead to book"
+        : "The salon is closed on this day",
+    };
   }
 
   // While the barber is off duty only the next duty day can be booked.
@@ -363,6 +386,10 @@ export const computeDayAvailability = async (context, date) => {
     }
 
     if (overlapsLeave(leaveWindows, start, serviceEnd)) {
+      continue;
+    }
+
+    if (salonRefusal(salon, date, start, serviceEnd)) {
       continue;
     }
 

@@ -14,6 +14,11 @@ import {
   overlapsLeave,
 } from "./bookingFlowService.js";
 import mongoose from "mongoose";
+import {
+  isDateTooFar,
+  loadSalonHours,
+  salonRefusal,
+} from "./salonHoursService.js";
 import { isBarberBranchPublic } from "../customer/publicBranchGate.js";
 import {
   BUFFER_MINUTES,
@@ -103,6 +108,9 @@ const createRequest = async (customerId, payload) => {
     new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) !== date
   ) {
     throw new Error("INVALID_DATE");
+  }
+  if (isDateTooFar(date)) {
+    throw new Error("DATE_TOO_FAR");
   }
 
   const barber =
@@ -201,6 +209,16 @@ const createRequest = async (customerId, payload) => {
     serviceEndMin - scheduleEndMin > MAX_CLOSING_OVERSHOOT_MINUTES
   ) {
     throw new Error("OUTSIDE_WORKING_HOURS");
+  }
+
+  const salonProblem = salonRefusal(
+    await loadSalonHours(barber.currentBranchId),
+    date,
+    serviceStartMin,
+    serviceEndMin,
+  );
+  if (salonProblem) {
+    throw new Error(salonProblem);
   }
 
   const exceedsWorkingHours = serviceEndMin > scheduleEndMin;

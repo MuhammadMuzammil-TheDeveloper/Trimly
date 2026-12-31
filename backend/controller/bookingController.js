@@ -125,6 +125,9 @@ export const createCustomerBooking = async (req, res) => {
       ],
       SLOT_NOT_AVAILABLE: [409, "This slot is already booked. Please select another slot or barber."],
       START_TIME_PASSED: [400, "This time has already passed. Please choose another slot."],
+      DATE_TOO_FAR: [400, "You can book at most 30 days ahead."],
+      SALON_CLOSED: [409, "The salon is closed on this day."],
+      OUTSIDE_SALON_HOURS: [409, "Selected time is outside the salon's opening hours."],
       QUEUE_FULL: [409, "The queue for this slot is full. Please choose another slot."],
     };
     if (refusals[error.message]) {
@@ -513,6 +516,9 @@ const RESCHEDULE_REFUSALS = {
   BARBER_ON_BREAK: [409, "The barber has a break at the new time."],
   BARBER_ON_LEAVE: [409, "The barber is on leave at the new time."],
   BARBER_UNAVAILABLE_ON_DATE: [409, "The barber is unavailable on that date."],
+  DATE_TOO_FAR: [400, "You can book at most 30 days ahead."],
+  SALON_CLOSED: [409, "The salon is closed on that day."],
+  OUTSIDE_SALON_HOURS: [409, "The new time is outside the salon's opening hours."],
   NEW_SLOT_NOT_AVAILABLE: [409, "The new time is already booked or on hold."],
   RESCHEDULE_REQUEST_EXPIRED: [
     400,

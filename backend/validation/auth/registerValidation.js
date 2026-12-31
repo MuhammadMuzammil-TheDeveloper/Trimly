@@ -36,7 +36,7 @@ export const registerSchema = Joi.object({
   cnic: Joi.string()
     .pattern(/^\d{5}-\d{7}-\d$/)
     .when("roles", {
-      is: Joi.array().items(Joi.string().valid(ROLES.SALON_OWNER)),
+      is: Joi.array().items(Joi.string().valid(ROLES.SALON_OWNER)).required(),
       then: Joi.required(),
       otherwise: Joi.optional(),
     })
